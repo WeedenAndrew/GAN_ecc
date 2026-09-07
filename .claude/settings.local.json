@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__GAN__gent__list_allowed_directories",
+      "mcp__GAN__gent__directory_tree",
+      "mcp__mcp-registry__list_connectors",
+      "mcp__GAN__gent__search_files"
+    ]
+  }
+}

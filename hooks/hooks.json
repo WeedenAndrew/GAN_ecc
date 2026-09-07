@@ -1,0 +1,17 @@
+{
+  "description": "Enforce role-specific file scopes before read-capable tools run.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read|Grep|Glob|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/scope-guard.js\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

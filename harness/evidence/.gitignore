@@ -1,0 +1,14 @@
+# Intentionally carries no rules. The root .gitignore governs this directory,
+# and that is correct.
+#
+# This file previously held `!**/` and `!**`, added to force compiled bytecode
+# into the repository after `__pycache__/` excluded it. That inverted the
+# question. The evidence here is `report.xml`, the implementation, the tests,
+# and the README — artifacts that prove a result. Bytecode proves nothing: it
+# is interpreter-specific (two versions were captured), unreadable, and
+# regenerated on every run.
+#
+# A blanket negation is also a standing exception. It does not just admit the
+# files someone was looking at; it admits whatever lands here afterwards, in
+# silence. Retaining evidence and disabling exclusion are different intentions,
+# and only one of them was wanted.

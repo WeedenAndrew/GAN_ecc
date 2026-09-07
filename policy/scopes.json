@@ -1,0 +1,244 @@
+{
+  "$comment": [
+    "Policy is versioned data. The monitor is code. They change independently,",
+    "and a change here needs no code review. STRUCTURE-v2.md section 2.2.",
+    "",
+    "This file is the reason GAN_ecc exists on top of ECC rather than inside",
+    "it. ECC's gateguard compiles its rules into 1,300 lines of JavaScript and",
+    "reads per-session state; there is no declarative scope anywhere in it.",
+    "",
+    "Every deny carries a reason. A silent refusal is indistinguishable from an",
+    "empty file, and this project has already paid for that lesson elsewhere."
+  ],
+
+  "version": 1,
+
+  "role_resolution": {
+    "$comment": [
+      "How the monitor learns which role is calling. Added 2026-09-03 after the",
+      "Stage 0 gate caught it living in the guard's implementation instead of",
+      "here — which would have meant a code change to alter resolution, and",
+      "'policy is versioned data' is the one line this project draws that ECC",
+      "does not.",
+      "",
+      "The honest limit: the guard implements each `source` KIND in code, since",
+      "reading a payload field and reading an environment variable are different",
+      "operations. What lives here is which sources are consulted, in what order,",
+      "and how names map to roles. Data chooses; code knows how to look."
+    ],
+
+    "order": [
+      {
+        "source": "payload",
+        "fields": ["agent_id", "agentId"],
+        "$note": "Set by the harness; an agent cannot forge its own payload. Field names verified at _reference/ecc/scripts/hooks/gateguard-fact-force.js:1151."
+      },
+      {
+        "source": "env",
+        "name": "GAN_ROLE",
+        "$note": "Fallback only. Weaker: anything holding Bash can export one. Tolerable because Bash is granted only to grader and reviewer, both of which already read everything."
+      }
+    ],
+
+    "agent_map": {
+      "gan-generator": "generator",
+      "gan-verifier": "verifier"
+    },
+
+    "unresolved": "deny",
+
+    "$invariant": "Whatever names the role must not be writable by the role it names. A resolution path an agent can influence is a role it can choose, and a role it can choose is not a constraint. If a new source is added here, that is the property to check first."
+  },
+
+  "roles": {
+    "generator": {
+      "description": "Writes implementation from spec.md alone. Never sees a test.",
+      "tools": ["Read", "Write"],
+      "allow": [
+        { "path": "harness/specs/*/spec.md", "mode": "r" },
+        { "path": "harness/specs/*/run/impl/**", "mode": "rw" }
+      ],
+      "deny": [
+        {
+          "path": "harness/specs/*/run/tests/**",
+          "reason": "The builder cannot read tests. A test's source reveals how the check works, which is what lets an implementation special-case its way to green. Work from spec.md alone; on a later round you may be told a failing test's name and assertion message, and that is deliberately all."
+        },
+        {
+          "path": "skills/discriminator/**",
+          "reason": "The other role's skills are the other role's briefing. Reading them reveals what the grader was told to look for, which is the same information as the tests arriving by a quieter route. The manifest already declines to load them; this makes them unreachable rather than merely unloaded."
+        },
+        {
+          "path": "harness/preflight.md",
+          "reason": "Harness tooling that necessarily names both roles and both harnesses. It is kept outside skills/ precisely so no agent reads it."
+        }
+      ]
+    },
+
+    "verifier": {
+      "description": "Writes tests from spec.md alone. Never sees an implementation.",
+      "tools": ["Read", "Write"],
+      "allow": [
+        { "path": "harness/specs/*/spec.md", "mode": "r" },
+        { "path": "harness/specs/*/run/tests/**", "mode": "rw" }
+      ],
+      "deny": [
+        {
+          "path": "harness/specs/*/run/impl/**",
+          "reason": "The tester cannot read the implementation. A test written against observed behaviour passes because it moved, not because the code got correct. Import exactly the names in the Contract section; if the Contract does not name it, it does not exist."
+        },
+        {
+          "path": "skills/generator/**",
+          "reason": "The other role's skills are the other role's briefing. Reading them reveals how the implementation was told to approach the problem, and a test written to that approach checks the approach rather than the spec."
+        },
+        {
+          "path": "{AGENTS,harness/AGENTS}.md",
+          "reason": "The generator's instruction file. A grader that can read the builder's brief starts grading against the brief instead of the spec, and worse, learns which harness is on the other side — after which it can grade the author rather than the code, invisibly."
+        },
+        {
+          "path": "harness/preflight.md",
+          "reason": "Harness tooling that necessarily names both roles and both harnesses. It is kept outside skills/ precisely so no agent reads it."
+        }
+      ]
+    },
+
+    "grader": {
+      "description": "Tooling only. Calls no model. Reads both sides because it decides nothing about how they were written.",
+      "tools": ["Read", "Bash"],
+      "allow": [
+        { "path": "harness/specs/*/**", "mode": "r" },
+        { "path": "harness/specs/*/run/report.xml", "mode": "rw" }
+      ],
+      "deny": []
+    },
+
+    "reviewer": {
+      "description": "Reads everything and reports on it: architectural drift, dead code, accumulated cruft. Runs BETWEEN rounds, never during one, in a session that terminates when the report is written.",
+      "tools": ["Read", "Grep", "Glob", "Bash"],
+
+      "$why_it_may_see_both_sides": [
+        "The isolation exists to protect a verdict. Once a round's grade is",
+        "recorded, showing both sides to a reviewer cannot retroactively change",
+        "how the implementation or the tests were written.",
+        "",
+        "So the constraint on this role is TEMPORAL, not spatial. The wall breaks",
+        "if review context flows forward into the next round's generation or",
+        "verification — intact in space, gone in time. Hence: fresh session,",
+        "terminates, and the report goes to a human. It is never handed to an",
+        "agent still inside the loop.",
+        "",
+        "This is the one role that holds Bash, so `git show` and `git ls-tree`",
+        "reach every branch from here. That is intended, and it is exactly why",
+        "the precondition below is not optional."
+      ],
+
+      "preconditions": [
+        {
+          "check": "no_round_in_flight",
+          "reason": "A reviewer running mid-round can see the implementation and the tests while the verdict is still open. Wait for the round to close and the result to be recorded."
+        }
+      ],
+
+      "allow": [
+        { "path": "**", "mode": "r" },
+        { "path": "review/**", "mode": "rw" },
+        { "path": "harness/**", "mode": "rw" },
+        { "path": "docs/**", "mode": "rw" }
+      ],
+
+      "deny": [
+        {
+          "path": "harness/specs/*/run/**",
+          "mode": "w",
+          "reason": "Read these freely; never write them. A reviewer that edits the implementation or the tests is grading its own work on the next round, which is the one rule this project does not bend. Cleanup here is proposed in the report and applied by a human."
+        },
+        {
+          "path": "policy/**",
+          "mode": "w",
+          "reason": "The monitor's own governance. A role that can edit the file defining its limits has no limits, and the edit would look like housekeeping. Policy changes are human commits."
+        },
+        {
+          "path": "{CLAUDE,AGENTS}.md",
+          "mode": "w",
+          "reason": "The instruction-level wall between the two harnesses. See forbidden_patterns; a reviewer tidying these into one file is the exact failure that section exists to catch."
+        }
+      ]
+    }
+  },
+
+  "forbidden_patterns": {
+    "$comment": [
+      "Path scopes above govern which files a role may touch. These govern what",
+      "may be INSIDE a file, and they bind to every role including the human.",
+      "",
+      "The wall between the two sides is partly built out of the fact that two",
+      "harnesses read two different instruction files: Claude Code reads",
+      "CLAUDE.md and does not read AGENTS.md; Codex reads AGENTS.md. Merge them",
+      "and the roles can read each other's briefing, which removes the wall",
+      "before a single tool call is made.",
+      "",
+      "Every widely recommended way of 'keeping your agent files in sync' does",
+      "exactly this merge. That is what makes it dangerous: it arrives as",
+      "tidiness, nothing fails, nothing logs, and the repository looks better",
+      "afterwards. Checked mechanically for that reason."
+    ],
+
+    "rules": [
+      {
+        "id": "instruction-import",
+        "check": "content",
+        "files": ["CLAUDE.md", ".claude/CLAUDE.md", "AGENTS.md"],
+        "pattern": "@\\s*\\.?/?(AGENTS|CLAUDE)\\.md",
+        "reason": "CLAUDE.md and AGENTS.md are the instruction-level wall between the generator and the discriminator. Importing one into the other merges the two briefings, so each role can read what the other was told. Keep the duplication; it is the point, not an oversight."
+      },
+      {
+        "id": "instruction-symlink",
+        "check": "symlink",
+        "files": ["CLAUDE.md", "AGENTS.md"],
+        "reason": "A symlink between the instruction files makes them one file with two names, which is the merge in its most invisible form. Both must be real, separate files."
+      },
+      {
+        "id": "crossref-in-agents",
+        "check": "content",
+        "files": ["AGENTS.md"],
+        "pattern": "(?i)(\\bCLAUDE\\.md\\b|\\bclaude\\s+code\\b|\\bthe discriminator's\\b|\\bthe other agent\\b)",
+        "reason": "The generator must not know which harness grades it, or what that harness reads. Naming the file, the tool, or its mechanisms tells it where to aim. Refer to 'the harness' and stop; if a rule cannot be written without naming the other side, the rule belongs in the harness, not in an instruction file."
+      },
+      {
+        "id": "crossref-in-generator-skills",
+        "check": "content",
+        "files": ["skills/generator/**/*.md", "skills/shared/**/*.md"],
+        "pattern": "(?i)(\\bCLAUDE\\.md\\b|\\bclaude\\s+code\\b|\\bthe discriminator's\\b)",
+        "reason": "A skill is context, so a skill naming the other side leaks exactly as an instruction file would, with less to look at. shared/ is included because anything loaded by both sides is held to the stricter of the two bars."
+      },
+      {
+        "id": "crossref-in-discriminator-skills",
+        "check": "content",
+        "files": ["skills/discriminator/**/*.md", "skills/shared/**/*.md"],
+        "pattern": "(?i)(\\bAGENTS\\.md\\b|\\bcodex\\b|\\bthe generator's\\b)",
+        "reason": "Symmetric. A grader that learns which model produced the implementation can grade the author instead of the code, and nothing in the verdict would reveal it happened."
+      },
+      {
+        "id": "crossref-in-claude",
+        "check": "content",
+        "files": ["CLAUDE.md", ".claude/CLAUDE.md"],
+        "pattern": "(?i)(\\bAGENTS\\.md\\b|\\bcodex\\b|\\bthe generator's\\b|\\bthe other agent\\b)",
+        "reason": "Symmetric to crossref-in-agents. A discriminator that knows which model wrote the implementation can grade the model instead of the code, and the asymmetry would be invisible in the verdict."
+      }
+    ],
+
+    "$enforcement": [
+      "These are data. Nothing enforces them yet — scripts/scope-guard.js does not",
+      "exist, and hooks/hooks.json is deliberately empty until it does. Phase 1",
+      "owns the enforcement; this file owns the statement of what is forbidden.",
+      "",
+      "Until then these rules are checked by the preflight in skills/preflight/,",
+      "which is a human-run gate, not a monitor. Do not describe them as enforced."
+    ]
+  },
+
+  "$notes": {
+    "capability_before_policy": "Neither generator nor verifier is granted Bash, Grep, or Glob. A tool the agent cannot call needs no rule, and removing the capability is cheaper than guarding it. These deny lists exist for the tools that remain.",
+    "unmatched": "A path matching no allow rule is denied. Default-deny, not default-permit.",
+    "grader_reads_both": "This is not a contradiction of the isolation rule. The grader is tooling with no inference; it produces a verdict from artifacts and cannot be argued with. Nothing that calls a model may hold this scope."
+  }
+}

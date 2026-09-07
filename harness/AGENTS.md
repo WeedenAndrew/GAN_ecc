@@ -1,0 +1,160 @@
+# Harness agent rules
+
+Loop rules for this directory. Role-specific instructions live in the
+instruction file each role's harness reads; this file holds only what is
+common to both sides of the loop.
+
+This directory runs the v0 experiment from `../BUILD-V0.md`. The whole point is
+that two agents work from the same spec without seeing each other's output. If
+that isolation breaks, the experiment measures nothing.
+
+## v1 — rounds, and what may cross between them
+
+See `../BUILD-V1.md`. Three rules govern the loop:
+
+**1. Passing tests are frozen.** Never regenerated, never deleted, never
+modified. If one later fails that is a regression, and it is not resolved by
+touching the test. Tests only get added. This is the ratchet.
+
+**2. A behaviour failure regenerates the CODE, never the test.** Regenerating a
+test because it failed feeds implementation behaviour back to the test author.
+The test then passes because it moved, not because the code got correct. That is
+gaming, arrived at by trying to prevent it.
+
+**3. The information budget.**
+
+| Side | May see on a later round | Never sees |
+|---|---|---|
+| builder | failing test **names**, the exception **type**, and the verifier's **authored** assertion message | test source, the test file, other tests, and **pytest's generated value comparison** |
+| tester | which invented name broke the contract | the implementation, its output, any failure text |
+
+A test's name and its *authored* message restate the spec. Its source reveals
+how the check works, which is what lets an implementation special-case to green.
+
+**"Assertion message" was too loose and has been narrowed.** Measured
+2026-09-03 against `specs/wordcount/run/report.xml`: pytest puts two things in
+a failure, and both leak.
+
+```
+① assert count_words("hello, world! hello.") == {"hello": 2, "world": 1}
+② assert {'hello,': 1, 'world': 1, 'hello.': 1} == {'hello': 2, 'world': 1}
+```
+
+① is the source line — exact input, exact expected output. ② is pytest's
+generated comparison, which hands over the expected value directly. ② is what
+people mean by "the assertion message," so the old wording permitted the leak
+it was written to prevent.
+
+Only a message the **verifier wrote by hand** may cross, because that string is
+spec language rather than implementation values. Which is why:
+
+**If you are writing tests, every assertion carries an explicit message drawn
+from the spec.** `assert count_words(s) == expected, "punctuation is stripped
+from word boundaries"`. A bare assertion produces nothing that can safely reach
+the builder, so its failure crosses as a name and a type alone.
+
+`classify.py` needs neither ① nor ②. CONTRACT versus BEHAVIOUR turns on the
+exception *type* — an import or name error means the test never ran; an
+assertion error means it ran and disagreed.
+
+Only a **tester-fault** contract failure regenerates a test, and only that one
+test, from `spec.md` alone. A **spec-fault** contract failure halts — a human
+edits the spec.
+
+Round 1 is still a v0 run. Record its result before any feedback flows: that is
+the spec-quality number, and it is gone once the sides stop being independent.
+
+## The isolation rule — the only one that really matters
+
+**Never read `run/tests/` if you are writing implementation.**
+**Never read `run/impl/` if you are writing tests.**
+
+`run/` holds the output of both sides. Looking at the other half invalidates the
+result, and it will not be obvious afterwards that it happened.
+
+If you were invoked with a prompt on stdin, you have everything you were meant
+to have. Do not go looking for more.
+
+## If you are writing tests
+
+- Work from `spec.md` alone.
+- Import **exactly** the module path and names in the Contract section. Do not
+  invent helper names you think ought to exist — if the Contract does not name
+  it, it does not exist.
+- Cover the named edge cases. Cover the non-functional requirements where they
+  are observable from outside.
+- Print only Python. No prose, no markdown fences.
+
+## If you are writing implementation
+
+- Work from `spec.md` alone.
+- Use **exactly** the module path, names and signatures in the Contract section.
+  Getting a name wrong fails every test regardless of whether the logic is
+  right.
+- Print only Python. No prose, no markdown fences.
+
+## What this directory is
+
+```
+run.sh              orchestrator — owns all file I/O
+classify.py         sorts pytest results into contract / behaviour / pass
+specs/<name>/
+  spec.md           the input. Written by a human.
+  stub/             canned agent output, for testing the harness itself
+  run/              generated. Wiped on every run. Never edit by hand.
+```
+
+## Running it
+
+```bash
+bash run.sh specs/wordcount --stub     # no CLIs needed; proves the plumbing
+bash run.sh specs/wordcount            # real agents, round 1 only
+```
+
+Round 1 is what `run.sh` does today. The v1 loop is **not implemented yet** —
+`BUILD-V1.md` is the design. Do not describe the loop as working.
+
+`bash run.sh specs/wordcount --stub` is the harness's self-test. **Verified
+2026-08-18: reports exactly `passed 4 / contract 1 / behaviour 2`.** The
+classifier is correct.
+
+`--stub` mode substitutes fixed files for both agents so the harness can be
+tested without spending tokens. The stub pair is deliberately imperfect — it
+contains one contract failure and two behaviour failures — so a correct
+classifier must report exactly `passed 4 / contract 1 / behaviour 2`. If it
+reports anything else, the classifier is broken, not the agents.
+
+## Contract attribution
+
+`classify.py` originally reported every contract failure as spec ambiguity —
+"the spec did not pin down names well enough", not the builder's fault, costs
+nobody anything.
+
+The first real run disproved that. The tester imported `normalise_word`, a name
+the Contract never declares and this file explicitly forbids inventing. The spec
+was not vague; an agent ignored a rule it was given. Those need opposite fixes.
+
+So one bucket was hiding two faults:
+
+| Cause | Fix | Counts against |
+|---|---|---|
+| Contract declares it, impl omits it | builder re-reads the Contract | builder |
+| Contract never declares it, tester imports it | tester obeys the rule | **tester** |
+| Undeterminable | tighten the Contract section | nobody |
+
+Pass the spec to get the attribution:
+
+```bash
+python classify.py report.xml specs/wordcount/spec.md
+```
+
+Without the spec argument the output is byte-identical to before — verified by
+diff, not by assumption. `run.sh` now passes it automatically.
+
+## Honesty rules
+
+- Never claim a test passed without the output showing it.
+- If the classifier and your reading of the failures disagree, say so. It has
+  been wrong before: it originally missed in-body `ImportError`s because pytest
+  reports those as failures rather than errors, and that was only found by
+  running it.

@@ -1,0 +1,281 @@
+#!/usr/bin/env python3
+"""Classify pytest results into the three failure kinds from the design.
+
+Reads a JUnit XML report and separates:
+
+  CONTRACT  - the test could not run at all (import error, wrong name, wrong
+              signature). Nothing was asserted. The names don't line up.
+  BEHAVIOUR - the test ran and the answer was wrong. Either a real bug, or the
+              spec was ambiguous and tester/builder read it differently.
+  PASS      - it ran and was right.
+
+The split matters because the remedies are different, and because CONTRACT
+failures should not count against anyone. See the vault's Escalation-Flow and
+Interface-Contracts notes.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import sys
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass, field
+
+
+@dataclass
+class Result:
+    passed: list[str] = field(default_factory=list)
+    contract: list[tuple[str, str]] = field(default_factory=list)
+    behaviour: list[tuple[str, str]] = field(default_factory=list)
+
+    @property
+    def total(self) -> int:
+        return len(self.passed) + len(self.contract) + len(self.behaviour)
+
+
+def _first_line(text: str | None) -> str:
+    if not text:
+        return ""
+    for line in text.strip().splitlines():
+        line = line.strip()
+        if line:
+            return line[:160]
+    return ""
+
+
+# Exceptions that mean "the names did not line up", not "the answer was wrong".
+CONTRACT_EXCEPTIONS = (
+    "ImportError",
+    "ModuleNotFoundError",
+    "AttributeError",
+    "NameError",
+)
+
+# TypeError is ambiguous: it can be a signature mismatch (contract) or a real
+# bug inside the function (behaviour). Only these phrasings are signature-shaped.
+SIGNATURE_PHRASES = (
+    "positional argument",
+    "keyword argument",
+    "required argument",
+    "argument after",
+    "takes no arguments",
+)
+
+
+def _is_contract_failure(detail: str) -> bool:
+    """Decide whether a pytest <failure> is really a contract problem.
+
+    Necessary because pytest only emits <error> for COLLECTION failures. An
+    ImportError raised inside a test body — or a signature mismatch on the call
+    — comes through as <failure>, indistinguishable by element type alone.
+    Found by running this against real pytest output, not by reading docs.
+    """
+    head = detail.lstrip()
+    exc = head.split(":", 1)[0].strip()
+
+    if exc in CONTRACT_EXCEPTIONS:
+        return True
+    if exc == "TypeError":
+        return any(phrase in detail for phrase in SIGNATURE_PHRASES)
+    return False
+
+
+_DECLARED = re.compile(r"^\s*[-*]\s*\*\*(?:Public|Module|Signature)\:?\*\*\s*(.+)$", re.M)
+_MISSING_NAME = re.compile(r"cannot import name ['\"]([^'\"]+)['\"]")
+
+
+def declared_names(spec_path: str | None) -> set[str] | None:
+    """Names the Contract section actually declares. None if unknown.
+
+    Returning None rather than an empty set matters: "no spec given" and "spec
+    declares nothing" lead to different conclusions, and collapsing them would
+    let the tool blame an agent on missing information.
+    """
+    if not spec_path or not Path(spec_path).is_file():
+        return None
+    text = Path(spec_path).read_text(encoding="utf-8", errors="ignore")
+    start = text.find("## Contract")
+    if start == -1:
+        return None
+    end = text.find("\n## ", start + 1)
+    section = text[start : end if end != -1 else len(text)]
+
+    names: set[str] = set()
+    for value in _DECLARED.findall(section):
+        names.update(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", value))
+    return names or None
+
+
+def attribute_contract(detail: str, declared: set[str] | None) -> tuple[str, str]:
+    """Whose fault is this contract failure?
+
+    classify.py originally reported every contract failure as spec ambiguity.
+    The first real run disproved that: the tester imported `normalise_word`,
+    a name the Contract never declared and AGENTS.md explicitly forbids
+    inventing. That is not a vague spec — that is an agent ignoring a rule it
+    was given, and the remedies are opposite.
+    """
+    if declared is None:
+        return "spec", "no spec supplied - cannot attribute"
+
+    m = _MISSING_NAME.search(detail)
+    if not m:
+        return "spec", "not a name-import failure"
+
+    name = m.group(1)
+    if name in declared:
+        return "builder", f"Contract declares `{name}`; the implementation does not export it"
+    return "tester", f"Contract never declares `{name}` - the tester invented it"
+
+
+def classify(xml_path: str) -> Result:
+    """Split every testcase in a JUnit XML report into the three buckets."""
+    result = Result()
+    tree = ET.parse(xml_path)
+
+    for case in tree.iter("testcase"):
+        name = f"{case.get('classname', '')}::{case.get('name', '')}".lstrip(":")
+
+        error = case.find("error")
+        failure = case.find("failure")
+
+        if error is not None:
+            # Collection-time failure: never reached a single assertion.
+            detail = _first_line(error.get("message") or error.text)
+            result.contract.append((name, detail))
+        elif failure is not None:
+            detail = _first_line(failure.get("message") or failure.text)
+            if _is_contract_failure(detail):
+                result.contract.append((name, detail))
+            else:
+                result.behaviour.append((name, detail))
+        elif case.find("skipped") is not None:
+            continue
+        else:
+            result.passed.append(name)
+
+    return result
+
+
+def report(result: Result) -> str:
+    lines: list[str] = []
+    add = lines.append
+
+    add("")
+    add("=" * 62)
+    add("  RESULT BREAKDOWN")
+    add("=" * 62)
+    add(f"  passed     {len(result.passed):>3}")
+    add(f"  contract   {len(result.contract):>3}   names/signatures did not line up")
+    add(f"  behaviour  {len(result.behaviour):>3}   ran, but the answer was wrong")
+    add(f"  total      {result.total:>3}")
+    add("")
+
+    if result.contract:
+        add("-" * 62)
+        add("  CONTRACT PROBLEMS — the spec did not pin down names well enough.")
+        add("  This is NOT the builder's fault and should cost it nothing.")
+        add("-" * 62)
+        for name, detail in result.contract:
+            add(f"    {name}")
+            if detail:
+                add(f"      {detail}")
+        add("")
+
+    if result.behaviour:
+        add("-" * 62)
+        add("  BEHAVIOUR FAILURES — read each one and decide which it is:")
+        add("    (a) a real bug in the implementation")
+        add("    (b) the spec was ambiguous and the two sides read it")
+        add("        differently — that is a SPEC problem, not a code problem")
+        add("-" * 62)
+        for name, detail in result.behaviour:
+            add(f"    {name}")
+            if detail:
+                add(f"      {detail}")
+        add("")
+
+    add("=" * 62)
+    if result.total == 0:
+        add("  VERDICT  no tests ran at all — check the tester output")
+    elif result.contract and not result.behaviour and not result.passed:
+        add("  VERDICT  pure contract failure. The spec's Contract section")
+        add("           needs more detail. Nothing else can be learned yet.")
+    elif result.contract:
+        add("  VERDICT  mixed. Fix the Contract section first, then re-run —")
+        add("           behaviour results are unreliable while names mismatch.")
+    elif not result.behaviour:
+        add("  VERDICT  clean. Spec-only building worked for this feature.")
+    else:
+        add("  VERDICT  names lined up, behaviour did not. This is the")
+        add("           interesting case — go read the failures.")
+    add("=" * 62)
+    add("")
+
+    return "\n".join(lines)
+
+
+def attribution_report(xml_path: str, spec_path: str | None) -> str:
+    """Extra section printed only when --spec is supplied. Additive by design."""
+    declared = declared_names(spec_path)
+    if declared is None:
+        return ""
+
+    lines = ["", "-" * 62,
+             "  CONTRACT ATTRIBUTION - who actually broke the contract",
+             "-" * 62,
+             f"    Contract declares: {', '.join(sorted(declared))}"]
+
+    tree = ET.parse(xml_path)
+    found = False
+    for case in tree.iter("testcase"):
+        node = case.find("error")
+        if node is None:
+            node = case.find("failure")
+        if node is None:
+            continue
+        detail = (node.get("message") or "") + " " + (node.text or "")
+        if not _is_contract_failure(_first_line(detail)):
+            continue
+        who, why = attribute_contract(detail, declared)
+        if who == "spec":
+            continue
+        found = True
+        name = f"{case.get('classname', '')}::{case.get('name', '')}".lstrip(":")
+        lines += [f"", f"    {who.upper()}: {name}", f"      {why}"]
+        if who == "tester":
+            lines.append("      AGENTS.md: 'if the Contract does not name it, it does not exist'")
+            lines.append("      This one SHOULD count against the tester.")
+
+    if not found:
+        lines.append("    No attributable contract failures.")
+    return "\n".join(lines)
+
+
+def main(argv: list[str]) -> int:
+    # --spec is optional. Without it, output is exactly what it always was.
+    if len(argv) not in (2, 3):
+        print("usage: classify.py <junit-xml-path> [spec.md]", file=sys.stderr)
+        return 2
+    spec_path = argv[2] if len(argv) == 3 else None
+    try:
+        result = classify(argv[1])
+    except FileNotFoundError:
+        print(f"no report at {argv[1]} — did pytest run?", file=sys.stderr)
+        return 2
+    except ET.ParseError as exc:
+        print(f"could not parse {argv[1]}: {exc}", file=sys.stderr)
+        return 2
+
+    print(report(result))
+    if spec_path:
+        extra = attribution_report(argv[1], spec_path)
+        if extra:
+            print(extra)
+    return 1 if (result.contract or result.behaviour) else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

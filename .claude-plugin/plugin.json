@@ -1,0 +1,52 @@
+{
+  "name": "gan-ecc",
+  "version": "0.1.0",
+  "description": "An adversarial isolation layer for agent pairs. One agent builds, another tests, and neither can see the other's work — enforced by policy rather than requested in a prompt. Failures are classified as contract or behaviour so a broken import is never reported as a wrong answer.",
+  "author": {
+    "name": "Andrew Weeden"
+  },
+  "repository": "https://github.com/WeedenAndrew/GAN_ecc",
+  "license": "MIT",
+  "keywords": [
+    "agents",
+    "isolation",
+    "verification",
+    "test-generation",
+    "policy",
+    "reference-monitor",
+    "claude-code"
+  ],
+  "userConfig": {
+    "policy_path": {
+      "type": "string",
+      "title": "Scope policy file",
+      "description": "Declarative path scopes read by the PreToolUse guard. Policy is versioned data; the monitor is code.",
+      "default": "./policy/scopes.json"
+    },
+    "enforcement": {
+      "type": "string",
+      "title": "Enforcement mode",
+      "description": "deny refuses the access and tells the agent why. observe permits it and records a violation, which invalidates the run. Invalid values fall back to deny.",
+      "default": "deny"
+    }
+  },
+  "agents": [
+    "./agents/"
+  ],
+  "$skills_comment": [
+    "Scoped deliberately. This manifest is read by the DISCRIMINATOR's harness,",
+    "so it points at that role's subtree and the shared one — never at",
+    "./skills/ wholesale, and never at ./skills/generator/.",
+    "",
+    "A skill is context. Loading both sides' skills into one agent merges the",
+    "two briefings exactly as importing one instruction file into the other",
+    "would, and leaves less evidence.",
+    "",
+    "This governs what is AUTO-LOADED. It does not govern what is reachable on",
+    "disk — policy/scopes.json does that. Both are required; see skills/README.md."
+  ],
+  "skills": [
+    "./skills/discriminator/",
+    "./skills/shared/"
+  ]
+}

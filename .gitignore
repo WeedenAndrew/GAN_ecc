@@ -1,0 +1,14 @@
+# Someone else's repository, kept adjacent for reading. MIT, and not ours.
+# 88 MB, 3,520 files. It must never enter a commit here.
+_reference/
+
+# Harness output. Generated on every run, wiped on the next.
+harness/specs/*/run/
+harness/.venv/
+*.log
+
+__pycache__/
+*.pyc
+node_modules/
+.venv/
+.DS_Store
