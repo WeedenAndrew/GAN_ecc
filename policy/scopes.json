@@ -36,7 +36,7 @@
       {
         "source": "env",
         "name": "GAN_ROLE",
-        "$note": "Fallback only. Weaker: anything holding Bash can export one. Tolerable because Bash is granted only to grader and reviewer, both of which already read everything."
+        "$note": "Fallback only. Weaker: anything holding Bash can export one. Tolerable because Bash is granted only to the reviewer, which already reads everything (the grader lost Bash on 2026-10-23)."
       }
     ],
 
@@ -103,7 +103,16 @@
 
     "grader": {
       "description": "Tooling only. Calls no model. Reads both sides because it decides nothing about how they were written.",
-      "tools": ["Read", "Bash"],
+      "tools": ["Read"],
+      "$why_no_bash": [
+        "Removed 2026-10-23, GAN_ecc v0 DoD box 4. Grading never runs inside an",
+        "agent: run.sh and quest.sh call pytest and classify.py as plain processes",
+        "outside any hook. A grader agent therefore has no use for a shell, and",
+        "every Bash call it made was denied anyway (a shell command carries no",
+        "path the guard can scope). Removing the capability beats guarding it:",
+        "a tool the role does not hold cannot be misused (BUILD-V2 section 2).",
+        "If an agent ever needs to grade, give it a scoped runner, not Bash."
+      ],
       "allow": [
         { "path": "harness/specs/*/**", "mode": "r" },
         { "path": "harness/specs/*/run/report.xml", "mode": "rw" }

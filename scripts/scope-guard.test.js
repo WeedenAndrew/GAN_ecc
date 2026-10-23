@@ -234,3 +234,24 @@ test('hook registration covers every tool the guard can decide', () => {
     }
   }
 });
+
+// DoD v0 box 4, 2026-10-23: the grader role holds no Bash. Grading runs as
+// plain processes outside any hook (run.sh, quest.sh), so a grader agent has
+// no use for a shell. A Bash request is refused as a tool the role was never
+// granted, not as an unscoped path.
+test('grader role holds no Bash, and still reads the spec', () => {
+  assert.deepEqual(POLICY.roles.grader.tools, ['Read']);
+
+  const bash = guard.evaluate(
+    { tool_name: 'Bash', tool_input: { command: 'python -m pytest' } },
+    { env: { GAN_ROLE: 'grader' } }
+  );
+  assert.equal(bash.allowed, false);
+  assert.match(reason(bash), /tool "Bash" is not granted to role "grader"/);
+
+  const read = guard.evaluate(
+    { tool_name: 'Read', tool_input: { file_path: 'harness/specs/wordcount/spec.md' } },
+    { env: { GAN_ROLE: 'grader' } }
+  );
+  assert.deepEqual(read, { allowed: true });
+});
