@@ -84,6 +84,11 @@ def _is_contract_failure(detail: str) -> bool:
 
 _DECLARED = re.compile(r"^\s*[-*]\s*\*\*(?:Public|Module|Signature)\:?\*\*\s*(.+)$", re.M)
 _MISSING_NAME = re.compile(r"cannot import name ['\"]([^'\"]+)['\"]")
+# The other way Python reports a missing module-level name: `feature.X` in a
+# test body raises AttributeError, not ImportError. Matched only for a module
+# the Contract declares, so an AttributeError on some object inside the
+# builder's own code is never mistaken for a name the tester invented.
+_MISSING_ATTR = re.compile(r"module ['\"]([^'\"]+)['\"] has no attribute ['\"]([^'\"]+)['\"]")
 
 
 def declared_names(spec_path: str | None) -> set[str] | None:
@@ -121,10 +126,14 @@ def attribute_contract(detail: str, declared: set[str] | None) -> tuple[str, str
         return "spec", "no spec supplied - cannot attribute"
 
     m = _MISSING_NAME.search(detail)
-    if not m:
-        return "spec", "not a name-import failure"
+    if m:
+        name = m.group(1)
+    else:
+        a = _MISSING_ATTR.search(detail)
+        if not a or a.group(1) not in declared:
+            return "spec", "not a missing-name failure"
+        name = a.group(2)
 
-    name = m.group(1)
     if name in declared:
         return "builder", f"Contract declares `{name}`; the implementation does not export it"
     return "tester", f"Contract never declares `{name}` - the tester invented it"
@@ -175,8 +184,9 @@ def report(result: Result) -> str:
 
     if result.contract:
         add("-" * 62)
-        add("  CONTRACT PROBLEMS — the spec did not pin down names well enough.")
-        add("  This is NOT the builder's fault and should cost it nothing.")
+        add("  CONTRACT PROBLEMS — names or signatures did not line up, so")
+        add("  nothing was asserted. Whose fault: see CONTRACT ATTRIBUTION")
+        add("  (needs the spec). Unattributed ones are presumed spec gaps.")
         add("-" * 62)
         for name, detail in result.contract:
             add(f"    {name}")
@@ -201,10 +211,10 @@ def report(result: Result) -> str:
     if result.total == 0:
         add("  VERDICT  no tests ran at all — check the tester output")
     elif result.contract and not result.behaviour and not result.passed:
-        add("  VERDICT  pure contract failure. The spec's Contract section")
-        add("           needs more detail. Nothing else can be learned yet.")
+        add("  VERDICT  pure contract failure. Nothing was asserted, so")
+        add("           nothing else can be learned yet. Check attribution.")
     elif result.contract:
-        add("  VERDICT  mixed. Fix the Contract section first, then re-run —")
+        add("  VERDICT  mixed. Fix the contract mismatch first, then re-run —")
         add("           behaviour results are unreliable while names mismatch.")
     elif not result.behaviour:
         add("  VERDICT  clean. Spec-only building worked for this feature.")
@@ -237,7 +247,10 @@ def attribution_report(xml_path: str, spec_path: str | None) -> str:
         if node is None:
             continue
         detail = (node.get("message") or "") + " " + (node.text or "")
-        if not _is_contract_failure(_first_line(detail)):
+        # An <error> is a collection failure: classify() already counts every
+        # one as CONTRACT, so attribution must look at it too. Its message is
+        # the generic "collection failure"; the name is in the traceback text.
+        if node.tag != "error" and not _is_contract_failure(_first_line(detail)):
             continue
         who, why = attribute_contract(detail, declared)
         if who == "spec":

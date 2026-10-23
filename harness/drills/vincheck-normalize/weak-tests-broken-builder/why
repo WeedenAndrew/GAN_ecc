@@ -1,0 +1,1 @@
+Tests that cover every worked example except the exact-half rule, against the upper-median builder. Expected to grade clean and pass the gate, so the gate would push wrong code.

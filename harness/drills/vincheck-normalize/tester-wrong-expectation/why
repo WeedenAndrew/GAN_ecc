@@ -1,0 +1,1 @@
+Tester misreads the weighted median in the Acura example and expects the lighter row's value. The code is right; the test is wrong.

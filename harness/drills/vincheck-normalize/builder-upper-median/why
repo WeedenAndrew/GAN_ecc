@@ -1,0 +1,1 @@
+Builder misreads 'greater than or equal to T/2' as 'greater than'. An exact half now takes the upper value.

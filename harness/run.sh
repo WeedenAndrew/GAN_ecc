@@ -63,9 +63,11 @@ mkdir -p "$RUN_DIR/tests" "$RUN_DIR/impl"
 # holds instead: neither side's output exists on disk while the other runs.
 # The tester's output is held in memory until the builder has finished, and
 # each agent starts in an empty directory of its own. The tester's file tools
-# are also switched off. Residual: anything already on disk elsewhere (old
+# are also switched off, and --strict-mcp-config with no config loads no MCP
+# servers (a user-level filesystem MCP was found loading on 2026-10-23;
+# --disallowedTools does not cover MCP tools). Residual: anything already on disk elsewhere (old
 # evidence, stub files) is reachable by a determined agent; a new spec has none.
-TESTER_CMD=${TESTER_CMD:-"claude -p --disallowedTools Read Write Edit Bash Glob Grep NotebookEdit WebFetch WebSearch Agent Task"}
+TESTER_CMD=${TESTER_CMD:-"claude -p --strict-mcp-config --disallowedTools Read Write Edit Bash Glob Grep NotebookEdit WebFetch WebSearch Agent Task"}
 BUILDER_CMD=${BUILDER_CMD:-"codex exec --sandbox read-only --skip-git-repo-check --ephemeral -"}
 
 strip_fences() {

@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+# quest.sh — the Gated Quest: push a run only if it earned it.
+#
+#   ./quest.sh specs/<name>                  check the latest run, push on pass
+#   ./quest.sh specs/<name> --dry-run        check, show what would be pushed
+#   ./quest.sh --run-dir DIR --spec FILE --dry-run --no-selfcheck --no-publish
+#                                           judge an arbitrary graded run dir on
+#                                           its verdict alone (used by drill.sh;
+#                                           both flags refuse to run without
+#                                           --dry-run)
+#
+# Steps, all hard stops. Anything missing is a failure, never a pass.
+#   1  harness self-check  guard suite passes; wordcount stub is exactly 4/1/2
+#   2  run verdict         report.xml exists, has tests, classify.py says clean
+#   3  spec anchors        NOT BUILT (stack idea 2)
+#   4  mutation score      NOT BUILT (stack idea 3)
+#   5  publish             evidence -> commit on quest/<spec>-<stamp> -> push
+#
+# Where it pushes: a branch, never main. main and the working tree are never
+# touched — the commit is built in a temporary index. A human merges. That is
+# the last grader, and 24-Project-Index's rule survives in that form.
+#
+# Steps 3 and 4 are not built, so a clean verdict here still means only "the
+# tester's tests passed on the builder's code". drills/ shows the case that
+# gets through: weak tests plus wrong code.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(cd "$HERE/.." && pwd)"
+
+runnable() { [[ -x "$1" ]] && "$1" -c "import sys" >/dev/null 2>&1; }
+if runnable "$HERE/.venv/Scripts/python.exe"; then PYBIN="$HERE/.venv/Scripts/python.exe"
+elif runnable "$HERE/.venv/bin/python"; then PYBIN="$HERE/.venv/bin/python"
+else PYBIN="$(command -v python3 || command -v python)"; fi
+PYBIN="${PYBIN_OVERRIDE:-$PYBIN}"
+
+SPEC_DIR=""; RUN_DIR=""; SPEC=""; DRY=0; SELFCHECK=1; PUBLISH=1
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --dry-run) DRY=1 ;;
+    --no-selfcheck) SELFCHECK=0 ;;
+    --no-publish) PUBLISH=0 ;;
+    --run-dir) RUN_DIR="$2"; shift ;;
+    --spec) SPEC="$2"; shift ;;
+    -*) echo "unknown option $1" >&2; exit 2 ;;
+    *) SPEC_DIR="$1" ;;
+  esac
+  shift
+done
+
+say()  { printf '  %-22s %s\n' "$1" "$2"; }
+fail() { say "$1" "FAIL — $2"; echo; echo "QUEST: BLOCKED. Nothing was committed or pushed."; exit 1; }
+
+if [[ ( $SELFCHECK -eq 0 || $PUBLISH -eq 0 ) && $DRY -eq 0 ]]; then
+  echo "--no-selfcheck and --no-publish are only allowed with --dry-run" >&2; exit 2
+fi
+if [[ -n "$SPEC_DIR" ]]; then
+  SPEC_DIR="$(cd "$SPEC_DIR" 2>/dev/null && pwd)" || { echo "no such spec dir" >&2; exit 2; }
+  RUN_DIR="$SPEC_DIR/run"; SPEC="$SPEC_DIR/spec.md"
+fi
+[[ -n "$RUN_DIR" && -n "$SPEC" ]] || { echo "usage: quest.sh specs/<name> [--dry-run]" >&2; exit 2; }
+
+echo "== gated quest: $(basename "$(dirname "$SPEC")") $( [[ $DRY -eq 1 ]] && echo '(dry run)')"
+
+# --- 1 harness self-check ---------------------------------------------------
+if [[ $SELFCHECK -eq 1 ]]; then
+  node --test "$REPO/scripts/scope-guard.test.js" >/dev/null 2>&1 \
+    || fail "1 guard suite" "scripts/scope-guard.test.js does not pass"
+  say "1 guard suite" "pass"
+  STUB_TMP="$(mktemp -d)"; cp -r "$HERE/specs/wordcount" "$STUB_TMP/"
+  STUB_OUT="$(cd "$HERE" && bash run.sh "$STUB_TMP/wordcount" --stub 2>&1)"; rm -rf "$STUB_TMP"
+  counts="$(printf '%s\n' "$STUB_OUT" | awk '($1=="passed"||$1=="contract"||$1=="behaviour") && $2~/^[0-9]+$/ {printf "%s/", $2}')"
+  [[ "$counts" == "4/1/2/" ]] || fail "1 stub baseline" "wordcount stub gave ${counts:-nothing}, expected 4/1/2/"
+  say "1 stub baseline" "4/1/2"
+else
+  say "1 self-check" "skipped (dry run only)"
+fi
+
+# --- 2 run verdict ----------------------------------------------------------
+[[ -f "$RUN_DIR/report.xml" ]] || fail "2 run verdict" "no report.xml — the run never reached grading"
+[[ -f "$SPEC" ]] || fail "2 run verdict" "no spec at $SPEC"
+CLS="$("$PYBIN" "$HERE/classify.py" "$RUN_DIR/report.xml" "$SPEC" 2>&1)"; CLS_RC=$?
+read -r P C B < <(printf '%s\n' "$CLS" | awk '$2!~/^[0-9]+$/{next} $1=="passed"{p=$2} $1=="contract"{c=$2} $1=="behaviour"{b=$2} END{print p+0, c+0, b+0}')
+[[ $((P + C + B)) -gt 0 ]] || fail "2 run verdict" "report contains no tests"
+[[ $CLS_RC -eq 0 ]] || fail "2 run verdict" "passed $P / contract $C / behaviour $B"
+say "2 run verdict" "clean ($P passed)"
+
+say "3 spec anchors" "not built — does not count as a pass"
+say "4 mutation score" "not built — does not count as a pass"
+
+# --- 5 publish --------------------------------------------------------------
+if [[ $PUBLISH -eq 0 ]]; then
+  echo; echo "QUEST: PASS on verdict (dry run, publish not evaluated)."; exit 0
+fi
+cd "$REPO" || fail "5 publish" "cannot enter repo"
+HARNESS="harness/run.sh harness/classify.py harness/quest.sh scripts policy hooks .claude/settings.json"
+if [[ -n "$(git status --porcelain -- $HARNESS 2>/dev/null)" ]]; then
+  fail "5 publish" "harness has uncommitted changes; evidence from it could not be reproduced from any commit. Commit the harness first."
+fi
+NAME="$(basename "$(dirname "$SPEC")")"
+STAMP="$(date +%Y%m%d-%H%M%S)"
+BRANCH="quest/$NAME-$STAMP"
+EV="harness/evidence/$NAME-$STAMP"
+SHA="$(git rev-parse --short HEAD)"
+
+if [[ $DRY -eq 1 ]]; then
+  say "5 publish" "would commit $EV and $(realpath --relative-to="$REPO" "$SPEC" 2>/dev/null || echo spec) to $BRANCH (from $SHA) and push it"
+  echo; echo "QUEST: PASS (dry run). Nothing was committed or pushed."; exit 0
+fi
+
+# Evidence is assembled in a scratch tree, not the working tree: the repo's
+# checked-out files stay exactly as they were.
+STAGE="$(mktemp -d)"; SPEC_REL="$(realpath --relative-to="$REPO" "$SPEC")"
+mkdir -p "$STAGE/$EV/impl" "$STAGE/$EV/tests" "$STAGE/$(dirname "$SPEC_REL")"
+cp "$SPEC" "$STAGE/$SPEC_REL"
+cp "$RUN_DIR/report.xml" "$STAGE/$EV/"
+cp "$RUN_DIR/impl/feature.py" "$STAGE/$EV/impl/"; cp "$RUN_DIR/tests/test_feature.py" "$STAGE/$EV/tests/"
+for f in impl/.err tests/.err; do [[ -f "$RUN_DIR/$f" ]] && cp "$RUN_DIR/$f" "$STAGE/$EV/$f"; done
+printf '%s\n' "$CLS" > "$STAGE/$EV/classify.txt"
+printf 'Published by quest.sh (Gated Quest) from %s at %s.\nSteps passed: 1 self-check, 2 verdict clean.\nSteps NOT built: 3 anchors, 4 mutation. A clean verdict means the tester'"'"'s tests passed on the builder'"'"'s code, nothing more.\n' "$SHA" "$STAMP" > "$STAGE/$EV/QUEST.txt"
+
+IDX="$(mktemp)"; rm -f "$IDX"
+export GIT_INDEX_FILE="$IDX"
+git read-tree HEAD || fail "5 publish" "cannot read HEAD"
+git --work-tree="$STAGE" add -f -- "$EV" "$SPEC_REL" || fail "5 publish" "cannot stage evidence"
+TREE="$(git write-tree)"; unset GIT_INDEX_FILE; rm -f "$IDX"; rm -rf "$STAGE"
+MSG="Quest pass: $NAME ($P passed)
+
+Steps passed: harness self-check, clean verdict.
+Not built: spec anchors, mutation score.
+Evidence: $EV"
+COMMIT="$(git commit-tree "$TREE" -p HEAD -m "$MSG")" || fail "5 publish" "commit-tree failed"
+git update-ref "refs/heads/$BRANCH" "$COMMIT" || fail "5 publish" "cannot create $BRANCH"
+say "5 commit" "$BRANCH -> $(git rev-parse --short "$COMMIT")"
+git push origin "$BRANCH" >/dev/null 2>&1 || fail "5 push" "push of $BRANCH failed (the branch exists locally; main is untouched)"
+say "5 push" "origin/$BRANCH"
+echo; echo "QUEST: PASS. Pushed $BRANCH. main is unchanged — merge it if you agree."
