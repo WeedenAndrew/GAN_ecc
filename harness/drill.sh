@@ -19,6 +19,12 @@ elif runnable "$HERE/.venv/bin/python"; then PYBIN="$HERE/.venv/bin/python"
 else PYBIN="$(command -v python3 || command -v python)"; fi
 PYBIN="${PYBIN_OVERRIDE:-$PYBIN}"
 
+"$PYBIN" -c "import pytest" >/dev/null 2>&1 || {
+  echo "drill: pytest is not importable by '$PYBIN'." >&2
+  echo "Run from Git Bash, not PowerShell's bash (that one is usually WSL):" >&2
+  echo '  & "C:\Program Files\Git\bin\bash.exe" drill.sh drills/<spec>' >&2
+  exit 2; }
+
 DRILL_DIR="$(cd "${1:?usage: drill.sh drills/<spec>}" && pwd)"
 SPEC="$HERE/specs/$(basename "$DRILL_DIR")/spec.md"
 [[ -f "$SPEC" ]] || { echo "no spec at $SPEC" >&2; exit 2; }
@@ -30,12 +36,13 @@ for case in "$DRILL_DIR"/*/; do
   name="$(basename "$case")"
   run="$(mktemp -d)"; mkdir -p "$run/impl" "$run/tests"
   cp "$case/feature.py" "$run/impl/"; cp "$case/test_feature.py" "$run/tests/"
-  ( cd "$run" && PYTHONPATH="$run/impl" "$PYBIN" -m pytest tests/ -q -p no:cacheprovider \
-      --junit-xml=report.xml >/dev/null 2>&1 )
+  py_out="$( cd "$run" && PYTHONPATH="$run/impl" "$PYBIN" -m pytest tests/ -q -p no:cacheprovider \
+      --junit-xml=report.xml 2>&1 )"
   gate_out="$(bash "$HERE/quest.sh" --run-dir "$run" --spec "$SPEC" --dry-run --no-selfcheck --no-publish 2>&1)"
   cls="$("$PYBIN" "$HERE/classify.py" "$run/report.xml" "$SPEC" 2>&1)"
   read -r P C B < <(printf '%s\n' "$cls" | awk '$2!~/^[0-9]+$/{next} $1=="passed"{p=$2} $1=="contract"{c=$2} $1=="behaviour"{b=$2} END{print p+0, c+0, b+0}')
-  if   [[ $C -gt 0 ]]; then verdict=contract
+  if   [[ ! -f "$run/report.xml" || $((P + C + B)) -eq 0 ]]; then verdict=NO-RUN
+  elif [[ $C -gt 0 ]]; then verdict=contract
   elif [[ $B -gt 0 ]]; then verdict=behaviour
   else verdict=clean; fi
   if printf '%s' "$gate_out" | grep -q '^QUEST: PASS'; then gate=pass; else gate=block; fi
@@ -45,6 +52,7 @@ for case in "$DRILL_DIR"/*/; do
   if [[ "$expect" == *"verdict=$verdict"* && "$expect" == *"gate=$gate"* && "$expect" == *"blame=$blame"* ]]; then m=yes; else m=SURPRISE; surprises=$((surprises+1)); fi
   [[ "$expect" == *HOLE* && "$gate" == pass ]] && m="$m — HOLE: wrong code passes"
   printf '%-28s %-12s %-9s %-8s %-7s %s\n' "$name" "$P/$C/$B" "$verdict" "$blame" "$gate" "$m"
+  [[ "$verdict" == NO-RUN ]] && printf '      pytest: %s\n' "$(printf '%s\n' "$py_out" | tail -1)"
   rm -rf "$run"
 done
 echo

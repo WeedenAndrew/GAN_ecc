@@ -62,10 +62,21 @@ fi
 
 echo "== gated quest: $(basename "$(dirname "$SPEC")") $( [[ $DRY -eq 1 ]] && echo '(dry run)')"
 
+# --- 0 preflight: say what is missing instead of failing somewhere later ----
+# PowerShell's `bash` is usually WSL, which does not see Windows node, python
+# or the harness venv. Run from Git Bash: & "C:\Program Files\Git\bin\bash.exe"
+HINT="run from Git Bash, not PowerShell's bash (that one is usually WSL)"
+[[ -n "$PYBIN" ]] && "$PYBIN" -c "import sys" >/dev/null 2>&1 || fail "0 preflight" "no working python ($HINT)"
+if [[ $SELFCHECK -eq 1 ]]; then
+  command -v node >/dev/null 2>&1 || fail "0 preflight" "node not found on PATH ($HINT)"
+  "$PYBIN" -c "import pytest" >/dev/null 2>&1 || fail "0 preflight" "pytest not importable by $PYBIN ($HINT)"
+fi
+say "0 preflight" "python $("$PYBIN" -c 'import platform; print(platform.python_version())'), node $( command -v node >/dev/null 2>&1 && node --version || echo 'n/a (dry run)')"
+
 # --- 1 harness self-check ---------------------------------------------------
 if [[ $SELFCHECK -eq 1 ]]; then
-  node --test "$REPO/scripts/scope-guard.test.js" >/dev/null 2>&1 \
-    || fail "1 guard suite" "scripts/scope-guard.test.js does not pass"
+  GUARD_OUT="$(node --test "$REPO/scripts/scope-guard.test.js" 2>&1)" \
+    || fail "1 guard suite" "scripts/scope-guard.test.js does not pass: $(printf '%s\n' "$GUARD_OUT" | grep -m1 -E '^not ok|Error|error' || printf '%s\n' "$GUARD_OUT" | tail -1)"
   say "1 guard suite" "pass"
   STUB_TMP="$(mktemp -d)"; cp -r "$HERE/specs/wordcount" "$STUB_TMP/"
   STUB_OUT="$(cd "$HERE" && bash run.sh "$STUB_TMP/wordcount" --stub 2>&1)"; rm -rf "$STUB_TMP"
