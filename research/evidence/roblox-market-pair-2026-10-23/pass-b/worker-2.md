@@ -1,0 +1,11 @@
+Q1: **Exact Roblox comparables: not found.** The Roblox page results I found for “Ratty Catty” were unrelated or described the PC game; I could not verify a Roblox experience’s creator, launch date, visits, current players, or favourites. The official [Hide and Seek Extreme page](https://www.roblox.com/games/205224386/Hide-and-Seek-Extreme) identifies creator @Tim7775 and describes one player as “It” hunting the others; a current count of 3.4B+ visits, 2,226 players, and 6,935,325 favourites appeared on a [localized Roblox page](https://www.roblox.com/id/games/205224386/Hide-and-Seek-Extreme). Launch date: not found. The [Forsaken page](https://www.roblox.com/games/18687417158/Forsaken) identifies Forsaken Dev Team, 1-vs-All play, 5.8B+ visits, and 42,108 active players; launch date and favourites: not found. Roblox-page figures for Piggy, Flee the Facility, and Survive the Killer: not found.
+
+Q2: Roblox’s [charts page](https://www.roblox.com/charts?SortFilter=1&nl=true) listed Forsaken among top games with 46.3K players when crawled; a third-party [Forsaken tracker](https://spawnscope.com/games/forsaken/) reports 43.7K current players and a 156.1K recorded peak on Aug. 30, 2026. This supports current demand for at least one asymmetric title, but does not establish whether the genre overall is rising or saturated.
+
+Q3: [Burglin’ Gnomes’ Steam page](https://store.steampowered.com/app/3844970/Burglin_Gnomes/) states it sold over 500,000 copies in its first three weeks. Its release date, price, and review count were not verified here. Kill It With Fire: not found.
+
+Q4: **Comparable-game revenue figures: not found.** Roblox IR was not identified as a source for any game-specific revenue figure here; no creator-originated Piggy revenue statement was verified. Treat untraced figures as unverified estimates or echoes, not confirmed earnings.
+
+Q5: RoMonitor’s own [site](https://romonitorstats.com/) says it is unaffiliated with Roblox and links an “About” section; its estimate method and operator: not found. Rolimons ownership and estimate methodology: not found.
+
+Uncertain: Current counts are time-sensitive; the Roblox pages and tracker show different snapshots. The six-fetch limit for Q1 prevented checking every requested experience individually.
