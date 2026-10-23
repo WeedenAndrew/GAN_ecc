@@ -1,0 +1,19 @@
+
+==============================================================
+  RESULT BREAKDOWN
+==============================================================
+  passed     188
+  contract     0   names/signatures did not line up
+  behaviour    0   ran, but the answer was wrong
+  total      188
+
+==============================================================
+  VERDICT  clean. Spec-only building worked for this feature.
+==============================================================
+
+
+--------------------------------------------------------------
+  CONTRACT ATTRIBUTION - who actually broke the contract
+--------------------------------------------------------------
+    Contract declares: dict, feature, list, normalize_rows, rows
+    No attributable contract failures.
