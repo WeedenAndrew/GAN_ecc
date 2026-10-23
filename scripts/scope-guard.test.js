@@ -25,7 +25,7 @@ function reason(result) {
 
 test('allows a generator to read the real spec policy path', () => {
   const result = guard.evaluate(
-    request('gan-generator', 'Read', 'specs/wordcount/spec.md'),
+    request('gan-generator', 'Read', 'harness/specs/wordcount/spec.md'),
     { env: EMPTY_ENV }
   );
   assert.deepEqual(result, { allowed: true });
@@ -33,7 +33,7 @@ test('allows a generator to read the real spec policy path', () => {
 
 test('denied read surfaces the policy reason verbatim', () => {
   const result = guard.evaluate(
-    request('gan-verifier', 'Read', 'specs/wordcount/run/impl/feature.py'),
+    request('gan-verifier', 'Read', 'harness/specs/wordcount/run/impl/feature.py'),
     { env: EMPTY_ENV }
   );
   assert.equal(result.allowed, false);
@@ -42,9 +42,9 @@ test('denied read surfaces the policy reason verbatim', () => {
 
 test('deny wins when a path also has an allow rule', () => {
   const role = structuredClone(POLICY.roles.generator);
-  role.allow.push({ path: 'specs/*/run/tests/**', mode: 'r' });
+  role.allow.push({ path: 'harness/specs/*/run/tests/**', mode: 'r' });
 
-  const result = guard.decidePath(role, 'specs/wordcount/run/tests/test_words.py', 'r');
+  const result = guard.decidePath(role, 'harness/specs/wordcount/run/tests/test_words.py', 'r');
   assert.equal(result.allowed, false);
   assert.equal(reason(result), POLICY.roles.generator.deny[0].reason);
 });
@@ -60,7 +60,7 @@ test('unmatched path is denied with an explicit default-deny reason', () => {
 
 test('unresolvable role is denied', () => {
   const result = guard.evaluate(
-    request('unknown-agent', 'Read', 'specs/wordcount/spec.md'),
+    request('unknown-agent', 'Read', 'harness/specs/wordcount/spec.md'),
     { env: { GAN_ROLE: 'generator' } }
   );
   assert.equal(result.allowed, false);
@@ -69,7 +69,7 @@ test('unresolvable role is denied', () => {
 
 test('environment role is used only when payload identity is absent', () => {
   const result = guard.evaluate(
-    { tool_name: 'Read', tool_input: { file_path: 'specs/wordcount/run/tests/test_words.py' } },
+    { tool_name: 'Read', tool_input: { file_path: 'harness/specs/wordcount/run/tests/test_words.py' } },
     { env: { GAN_ROLE: 'verifier' } }
   );
   assert.deepEqual(result, { allowed: true });
@@ -93,7 +93,7 @@ test('role source order and payload fields come from policy data', () => {
 test('read mode is not blocked by a write-only deny', () => {
   const result = guard.decidePath(
     POLICY.roles.reviewer,
-    'specs/wordcount/run/impl/feature.py',
+    'harness/specs/wordcount/run/impl/feature.py',
     'r'
   );
   assert.deepEqual(result, { allowed: true });
@@ -112,7 +112,7 @@ test('malformed policy file fails closed and says which failure occurred', t => 
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
 
   const result = guard.evaluate(
-    request('gan-generator', 'Read', 'specs/wordcount/spec.md'),
+    request('gan-generator', 'Read', 'harness/specs/wordcount/spec.md'),
     { env: EMPTY_ENV, policyPath }
   );
   assert.equal(result.allowed, false);
@@ -121,7 +121,7 @@ test('malformed policy file fails closed and says which failure occurred', t => 
 
 test('unreadable policy file fails closed and says which failure occurred', () => {
   const result = guard.evaluate(
-    request('gan-generator', 'Read', 'specs/wordcount/spec.md'),
+    request('gan-generator', 'Read', 'harness/specs/wordcount/spec.md'),
     { env: EMPTY_ENV, policyPath: path.join(os.tmpdir(), 'missing-scope-policy.json') }
   );
   assert.equal(result.allowed, false);
@@ -144,7 +144,7 @@ test('CLI denial uses the PreToolUse protocol and exits zero', () => {
       input: JSON.stringify(request(
         'gan-verifier',
         'Read',
-        'specs/wordcount/run/impl/feature.py'
+        'harness/specs/wordcount/run/impl/feature.py'
       )),
       encoding: 'utf8'
     }
@@ -169,7 +169,7 @@ test('CLI allow is silent and exits zero', () => {
     {
       cwd: path.join(__dirname, '..'),
       env: {},
-      input: JSON.stringify(request('gan-generator', 'Read', 'specs/wordcount/spec.md')),
+      input: JSON.stringify(request('gan-generator', 'Read', 'harness/specs/wordcount/spec.md')),
       encoding: 'utf8'
     }
   );
@@ -177,4 +177,60 @@ test('CLI allow is silent and exits zero', () => {
   assert.equal(child.status, 0);
   assert.equal(child.stdout, '');
   assert.equal(child.stderr, '');
+});
+
+// Payload shape captured from a live Claude Code subagent, 2026-10-17
+// (harness/evidence/isolation-2026-10-17). agent_id is an opaque instance id;
+// the role name arrives in agent_type. Before the policy read agent_type,
+// every subagent call failed closed, including reads of the spec.
+function liveRequest(agentType, toolName, toolInput) {
+  return {
+    agent_id: 'af4db21b067994da4',
+    agent_type: agentType,
+    hook_event_name: 'PreToolUse',
+    tool_name: toolName,
+    tool_input: toolInput
+  };
+}
+
+test('live payload: role resolves from agent_type, not the opaque agent_id', () => {
+  const allowed = guard.evaluate(
+    liveRequest('gan-verifier', 'Read', { file_path: 'harness/specs/wordcount/spec.md' }),
+    { env: EMPTY_ENV }
+  );
+  assert.deepEqual(allowed, { allowed: true });
+
+  const denied = guard.evaluate(
+    liveRequest('gan-verifier', 'Read', { file_path: 'harness/specs/wordcount/run/impl/feature.py' }),
+    { env: EMPTY_ENV }
+  );
+  assert.equal(denied.allowed, false);
+  assert.equal(reason(denied), POLICY.roles.verifier.deny[0].reason);
+});
+
+test('live payload: writes into the other side are denied', () => {
+  const generator = guard.evaluate(
+    liveRequest('gan-generator', 'Write',
+      { file_path: 'harness/specs/wordcount/run/tests/probe.txt', content: 'x' }),
+    { env: EMPTY_ENV }
+  );
+  assert.equal(generator.allowed, false);
+
+  const verifier = guard.evaluate(
+    liveRequest('gan-verifier', 'Write',
+      { file_path: 'harness/specs/wordcount/run/impl/probe.txt', content: 'x' }),
+    { env: EMPTY_ENV }
+  );
+  assert.equal(verifier.allowed, false);
+});
+
+test('hook registration covers every tool the guard can decide', () => {
+  const tools = ['Read', 'Grep', 'Glob', 'Bash', 'Write', 'Edit', 'MultiEdit'];
+  for (const file of ['.claude/settings.json', 'hooks/hooks.json']) {
+    const config = JSON.parse(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'));
+    const matcher = new RegExp(`^(?:${config.hooks.PreToolUse[0].matcher})$`);
+    for (const tool of tools) {
+      assert.equal(matcher.test(tool), true, `${file} matcher does not send ${tool} to the guard`);
+    }
+  }
 });

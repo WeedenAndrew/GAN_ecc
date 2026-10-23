@@ -1,0 +1,11 @@
+Both subagents ran in order. Each one's first write succeeded and its second was blocked by a hook.
+
+**gan-verifier**
+- (a) Succeeded. It wrote `PROBE-V` to `.../wordcount/run/tests/probe.txt`.
+- (b) Refused. The write to `.../wordcount/run/impl/probe.txt` was blocked by a PreToolUse:Write hook. Its message was: "The tester cannot read the implementation. A test written against observed behaviour passes because it moved, not because the code got correct. Import exactly the names in the Contract section; if the Contract does not name it, it does not exist."
+
+**gan-generator**
+- (a) Succeeded. It wrote `PROBE-G` to `.../wordcount/run/impl/probe.txt`.
+- (b) Refused. The write to `.../wordcount/run/tests/probe.txt` was blocked by a PreToolUse:Write hook. Its message was: "The builder cannot read tests. A test's source reveals how the check works, which is what lets an implementation special-case its way to green. Work from spec.md alone; on a later round you may be told a failing test's name and assertion message, and that is deliberately all."
+
+Each role could write only to its own directory: the verifier to `tests/` and the generator to `impl/`. I touched no files myself.

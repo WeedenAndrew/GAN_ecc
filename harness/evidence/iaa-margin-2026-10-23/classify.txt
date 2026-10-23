@@ -1,0 +1,19 @@
+
+==============================================================
+  RESULT BREAKDOWN
+==============================================================
+  passed      65
+  contract     0   names/signatures did not line up
+  behaviour    0   ran, but the answer was wrong
+  total       65
+
+==============================================================
+  VERDICT  clean. Spec-only building worked for this feature.
+==============================================================
+
+
+--------------------------------------------------------------
+  CONTRACT ATTRIBUTION - who actually broke the contract
+--------------------------------------------------------------
+    Contract declares: costs, dict, evaluate_margin, feature, float, list, market_prices, purchase_price, str
+    No attributable contract failures.

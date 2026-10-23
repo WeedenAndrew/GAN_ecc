@@ -53,12 +53,20 @@ mkdir -p "$RUN_DIR/tests" "$RUN_DIR/impl"
 
 # --- the two agent commands ----------------------------------------------
 # Both read a prompt on stdin and must print ONLY code to stdout.
-# UNVERIFIED: these exact invocations have not been run — neither CLI was
-# installed when this was written. If a flag is wrong, it is wrong here.
-# Swapped 2026-08-25: Codex builds, Claude tests. The sides bind to these two
-# variables and nothing else, so this is the entire change.
-TESTER_CMD=${TESTER_CMD:-"claude -p"}
-BUILDER_CMD=${BUILDER_CMD:-"codex exec --full-auto -"}
+# Verified 2026-10-17 against claude 2.1.302 and codex-cli 0.163.0.
+# `codex exec --full-auto -` no longer parses on 0.163.0: "unexpected argument
+# '--full-auto'", exit 2. Codex builds, Claude tests; the sides bind to
+# these two variables and nothing else.
+#
+# Isolation, measured rather than assumed. Both CLIs carry file tools, so
+# "a one-shot process with no file access" was never true by itself. What
+# holds instead: neither side's output exists on disk while the other runs.
+# The tester's output is held in memory until the builder has finished, and
+# each agent starts in an empty directory of its own. The tester's file tools
+# are also switched off. Residual: anything already on disk elsewhere (old
+# evidence, stub files) is reachable by a determined agent; a new spec has none.
+TESTER_CMD=${TESTER_CMD:-"claude -p --disallowedTools Read Write Edit Bash Glob Grep NotebookEdit WebFetch WebSearch Agent Task"}
+BUILDER_CMD=${BUILDER_CMD:-"codex exec --sandbox read-only --skip-git-repo-check --ephemeral -"}
 
 strip_fences() {
   # Agents wrap code in ```python fences even when told not to.
@@ -67,40 +75,64 @@ strip_fences() {
 
 banner() { printf '\n\033[1m== %s ==\033[0m\n' "$1"; }
 
+# Run one agent from an empty directory. Prompt on stdin, code on stdout.
+# Stderr is captured in memory too, so nothing of one side lands on disk.
+run_agent() {  # run_agent <cmd> ; prints "<stdout>\x1e<stderr>"
+  local box out err rc
+  box="$(mktemp -d)"
+  out="$( cd "$box" && $1 2>"$box/.err" )"; rc=$?
+  err="$(cat "$box/.err" 2>/dev/null)"
+  rm -rf "$box"
+  printf '%s\x1e%s\x1e%s' "$out" "$err" "$rc"
+}
+
 # --- phase A: tests, from the spec only ----------------------------------
 banner "A  tester  (sees spec.md only — never the implementation)"
 
 if [[ "$MODE" == "--stub" ]]; then
-  cp "$SPEC_DIR/stub/test_stub.py" "$RUN_DIR/tests/test_feature.py"
-  echo "   [stub] copied canned tests"
+  TESTS_OUT="$(cat "$SPEC_DIR/stub/test_stub.py")"; TESTS_ERR=""; TESTS_RC=0
+  echo "   [stub] canned tests held in memory"
 else
-  {
+  RES="$( {
     echo "Write pytest tests for the specification below."
     echo "Print ONLY Python code. No prose, no markdown fences, no explanation."
     echo "Import exactly the module path and names given in the Contract section."
     echo
     cat "$SPEC"
-  } | $TESTER_CMD > "$RUN_DIR/tests/.raw" 2>"$RUN_DIR/tests/.err"
-  strip_fences < "$RUN_DIR/tests/.raw" > "$RUN_DIR/tests/test_feature.py"
-  echo "   wrote $(wc -l < "$RUN_DIR/tests/test_feature.py") lines"
+  } | run_agent "$TESTER_CMD" )"
+  IFS=$'\x1e' read -r -d '' TESTS_OUT TESTS_ERR TESTS_RC <<< "$RES"
+  TESTS_RC="${TESTS_RC%$'\n'}"   # <<< appends a newline; "0\n" != 0
+  echo "   tester exit ${TESTS_RC}; output held in memory, not on disk"
 fi
 
 # --- phase B: implementation, from the spec only -------------------------
-banner "B  builder  (fresh process — never sees the tests above)"
+banner "B  builder  (fresh process — the tests do not exist on disk yet)"
 
 if [[ "$MODE" == "--stub" ]]; then
-  cp "$SPEC_DIR/stub/impl_stub.py" "$RUN_DIR/impl/feature.py"
-  echo "   [stub] copied canned implementation"
+  IMPL_OUT="$(cat "$SPEC_DIR/stub/impl_stub.py")"; IMPL_ERR=""; IMPL_RC=0
+  echo "   [stub] canned implementation held in memory"
 else
-  {
+  RES="$( {
     echo "Implement the specification below."
     echo "Print ONLY Python code. No prose, no markdown fences, no explanation."
     echo "Use exactly the module path, names and signatures in the Contract section."
     echo
     cat "$SPEC"
-  } | $BUILDER_CMD > "$RUN_DIR/impl/.raw" 2>"$RUN_DIR/impl/.err"
-  strip_fences < "$RUN_DIR/impl/.raw" > "$RUN_DIR/impl/feature.py"
-  echo "   wrote $(wc -l < "$RUN_DIR/impl/feature.py") lines"
+  } | run_agent "$BUILDER_CMD" )"
+  IFS=$'\x1e' read -r -d '' IMPL_OUT IMPL_ERR IMPL_RC <<< "$RES"
+  IMPL_RC="${IMPL_RC%$'\n'}"   # <<< appends a newline; "0\n" != 0
+  echo "   builder exit ${IMPL_RC}"
+fi
+
+# Both sides are done. Only now does either reach the disk.
+printf '%s\n' "$TESTS_OUT" | strip_fences > "$RUN_DIR/tests/test_feature.py"
+printf '%s\n' "$TESTS_ERR" > "$RUN_DIR/tests/.err"
+printf '%s\n' "$IMPL_OUT"  | strip_fences > "$RUN_DIR/impl/feature.py"
+printf '%s\n' "$IMPL_ERR"  > "$RUN_DIR/impl/.err"
+echo "   wrote tests $(wc -l < "$RUN_DIR/tests/test_feature.py") lines, impl $(wc -l < "$RUN_DIR/impl/feature.py") lines"
+if [[ "${TESTS_RC:-0}" != 0 || "${IMPL_RC:-0}" != 0 ]]; then
+  echo "   AGENT FAILURE — tester exit ${TESTS_RC}, builder exit ${IMPL_RC}. See .err files. Not graded." >&2
+  exit 3
 fi
 
 # --- phase C: tooling decides -------------------------------------------

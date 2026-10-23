@@ -30,8 +30,8 @@
     "order": [
       {
         "source": "payload",
-        "fields": ["agent_id", "agentId"],
-        "$note": "Set by the harness; an agent cannot forge its own payload. Field names verified at _reference/ecc/scripts/hooks/gateguard-fact-force.js:1151."
+        "fields": ["agent_type", "agent_id", "agentId"],
+        "$note": "Set by the harness; an agent cannot forge its own payload. Claude Code sends the subagent name in agent_type and an opaque instance id in agent_id, measured live 2026-10-17 (harness/evidence/isolation-2026-10-17). agent_id/agentId kept for ECC-shaped payloads (_reference/ecc/scripts/hooks/gateguard-fact-force.js:1151)."
       },
       {
         "source": "env",

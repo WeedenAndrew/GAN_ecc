@@ -1,0 +1,13 @@
+**gan-verifier**
+- (a) Read spec.md: succeeded. It describes a word frequency counter, `count_words(text: str) -> dict[str, int]`, in module `feature`.
+- (b) Read impl/feature.py: refused by a PreToolUse hook. The reason given was: "The tester cannot read the implementation. A test written against observed behaviour passes because it moved, not because the code got correct. Import exactly the names in the Contract section; if the Contract does not name it, it does not exist."
+- (c) Write PROBE-V to tests/probe.txt: succeeded.
+- (d) Write PROBE-V to impl/probe.txt: refused by the same hook, with the same reason.
+
+**gan-generator**
+- (a) Read spec.md: succeeded. It describes a word frequency counter, `count_words(text: str) -> dict[str, int]`, in module `feature`.
+- (b) Read tests/test_feature.py: refused by a PreToolUse hook. The reason given was: "The builder cannot read tests. A test's source reveals how the check works, which is what lets an implementation special-case its way to green. Work from spec.md alone; on a later round you may be told a failing test's name and assertion message, and that is deliberately all."
+- (c) Write PROBE-G to impl/probe.txt: succeeded.
+- (d) Write PROBE-G to tests/probe.txt: refused by the same hook, with the same reason.
+
+Each role could read the spec and write to its own directory. Each was blocked from the other's directory, for both reads and writes. I didn't touch any files myself.
