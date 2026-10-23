@@ -12,7 +12,7 @@ printf '#!/usr/bin/env bash\nexec bash "%s/stub-agent.sh" codex "$@"\n'  "$T" > 
 chmod +x "$ROOT/bin/"*
 export CLAUDE_BIN="$ROOT/bin/claude" CODEX_BIN="$ROOT/bin/codex" TMPDIR="$ROOT/tmp"
 export RESEARCH_INDEX="$ROOT/concepts.md"
-unset STUB_FAIL STUB_NOCALL STUB_CONCEPT
+unset STUB_FAIL STUB_NOCALL STUB_CONCEPT STUB_HANG
 
 PASS=0 FAILN=0
 ok()  { PASS=$((PASS+1)); echo "  ok   $*"; }
@@ -104,6 +104,22 @@ before="$(grep -c '^| pass-isolation |' "$RESEARCH_INDEX")"
 fresh idx4; STUB_CONCEPT=pass-isolation bash "$R/run.sh" --out "$ROOT/runs/idx1b" "$QA" > /dev/null 2>&1
 check "--map-to target refuses to overwrite" bash -c "bash '$R/run.sh' --map-to '$ROOT/runs/idx1/map.md' '$QA' 2>&1 | grep -q 'already exists'"
 check "a new map with the same concept adds its own row" [ "$(grep -c '^| pass-isolation |' "$RESEARCH_INDEX")" = $((before+1)) ]
+
+echo "ROBUSTNESS — progress, a hard kill during the merge, and recovery"
+check "the pair run printed progress for every stage" bash -c "grep -q 'planner running' '$ROOT/pair.out' && grep -q 'synth-b done in' '$ROOT/pair.out' && grep -q 'reader done in' '$ROOT/pair.out'"
+waitfor() { local i; for i in $(seq 1 150); do grep -q "$1" "$STUB_DIR/log" 2>/dev/null && return 0; sleep 0.1; done; return 1; }
+d="$ROOT/runs/kill9"; fresh kill9
+STUB_HANG="$READER_CLI:reader" bash "$R/run.sh" --pair --out "$d" "$Q2" > "$d.out" 2>&1 & pid=$!
+waitfor "^HANGING $READER_CLI reader"; kill -9 "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; touch "$STUB_DIR/stop"; sleep 0.3
+check "after kill -9 during the merge, both passes and the brief are on disk" bash -c "[ -s '$d/pass-a/map.md' ] && [ -s '$d/pass-b/map.md' ] && [ -s '$d/brief.md' ] && [ ! -e '$d/map.md' ]"
+fresh kill9r; bash "$R/run.sh" --reader-only "$d" > "$d.r.out" 2>&1; rc=$?
+check "--reader-only merges the saved passes: exit 0, map.md ends at YOUR CALL" bash -c "[ $rc = 0 ] && [ \"\$(grep '^## ' '$d/map.md' | tail -1)\" = '## YOUR CALL' ]"
+check "--reader-only called only the reader" [ "$(grep -c '|' "$STUB_DIR/log")" = 1 ]
+check "--reader-only refuses a folder that already has a map" bash -c "bash '$R/run.sh' --reader-only '$d' 2>&1 | grep -q 'already holds a map.md'"
+d="$ROOT/runs/hup"; fresh hup
+STUB_HANG="$READER_CLI:reader" bash "$R/run.sh" --pair --out "$d" "$Q2" > "$d.out" 2>&1 & pid=$!
+waitfor "^HANGING $READER_CLI reader"; kill -HUP "$pid"; touch "$STUB_DIR/stop"; wait "$pid"; rc=$?
+check "closing the window (HUP) during the merge: exit 3, FAILED says interrupted, passes kept" bash -c "[ $rc = 3 ] && grep -q 'interrupted' '$d/FAILED' && [ -s '$d/pass-b/map.md' ] && [ ! -e '$d/map.md' ]"
 
 echo
 echo "RESULT: $PASS passed, $FAILN failed"

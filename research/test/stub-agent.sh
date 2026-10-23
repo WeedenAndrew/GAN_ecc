@@ -31,6 +31,11 @@ if [ "$role" = worker ] || [ "$role" = synth ]; then
   [ -z "$(ls -A "$PWD")" ] || echo "DIRTY-CWD $cli $role $(ls -A "$PWD" | tr '\n' ' ')" >> "$STUB_DIR/log"
 fi
 
+# STUB_HANG=cli:role: stay "running" until the test drops a stop file
+if [ "${STUB_HANG:-}" = "$cli:$role" ]; then
+  echo "HANGING $cli $role" >> "$STUB_DIR/log"
+  while [ ! -e "$STUB_DIR/stop" ]; do sleep 0.2; done
+fi
 [ "${STUB_FAIL:-}" = "$cli:$role" ] && { echo "stub: injected failure in $cli:$role" >&2; exit 1; }
 
 call="## YOUR CALL

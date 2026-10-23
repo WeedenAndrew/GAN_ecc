@@ -30,6 +30,13 @@ bash research/run.sh --pair research/my-question.md \
   `pass-a/worker-N.md`, `pass-a/map.md`, `pass-b/…`, `reader-input.md`,
   `map.md`, `run.log`. On a failure there is a `FAILED` file naming the stage,
   and **no `map.md`**. Exit codes: 0 map written, 2 usage, 3 a stage failed.
+- It prints one progress line per stage (`planner running…`, `done in 94s`),
+  so a long run never looks frozen. A pair run takes about 10 minutes.
+- **Don't close the window mid-run.** If it does get closed, or you press
+  Ctrl+C, whatever finished is saved and `FAILED` says it was interrupted.
+  Once both passes are done they are saved to disk before the merge starts,
+  so a lost merge is redone on its own, at the cost of one reader call:
+  `bash research/run.sh --reader-only research/runs/<folder> --map-to …`
 - Codex: if `CODEX_BIN` is unset, the script prefers npm's copy over an older
   one earlier on PATH.
 
@@ -61,13 +68,16 @@ Edit `models.sh` to change one. The stub suite checks every stage against it.
 - A pass's answers and map are held in memory. Its temp files are deleted
   before the other pass starts, so a read-only Codex agent can't find them on
   disk. Nothing goes into the run folder until the end.
+- The two passes are saved to the run folder only after **both** have
+  finished, just before the merge.
 - The reader gets "Map 1" and "Map 2" in random order. Vendor and model names
   are replaced with `[model]` everywhere except inside URLs. The order goes
   into `run.log` only after the reader has finished.
 - Known gap: the scrub is a word list. A map that names a vendor through a
   word not on the list would slip through. Also, if `models.sh` ever moves
   the reader to Codex, its read-only sandbox could read `run.log` from the
-  temp folder, which names the CLI of each pass (but not which map is which).
+  temp folder or the saved pass folders, which name the CLI of each pass.
+  Keep the reader on Claude, which has no file tools.
 
 ## Concept index — `concepts.md`
 
@@ -93,7 +103,9 @@ Stand-in `claude` and `codex` CLIs record every call. The suite covers DoD
 boxes 1–4: every stage file is written; pair isolation, including a control
 that plants a leak and checks it gets caught; the anonymised reader; every
 stage's model against `models.sh`; one injected fault per stage; a map
-without YOUR CALL being refused; and the concept index round trip.
+without YOUR CALL being refused; the concept index round trip; progress
+output; a `kill -9` and a window close (HUP) during the merge, with both
+passes kept; and `--reader-only` recovering the merge.
 
 ## Not built here
 

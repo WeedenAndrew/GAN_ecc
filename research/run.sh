@@ -9,6 +9,7 @@
 #   -> concepts appended to the index -> stop at YOUR CALL
 #
 # Usage:  research/run.sh [--pair] [--out DIR] [--map-to FILE] <question-file>
+#         research/run.sh --reader-only <run-folder> [--map-to FILE]   (redo only the merge)
 #
 # The question file is free markdown. Lines of the form
 #   file: <path>     inline that file's text for every stage (relative to the question file)
@@ -26,19 +27,28 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$HERE/models.sh"
 INDEX="${RESEARCH_INDEX:-$HERE/concepts.md}"
 
-usage() { sed -n '11,16p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
-PAIR=0 OUT="" MAPTO="" Q=""
+usage() { sed -n '11,17p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+PAIR=0 OUT="" MAPTO="" Q="" RONLY=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --pair)   PAIR=1 ;;
     --out)    OUT="${2:-}"; [ -n "$OUT" ] || usage; shift ;;
     --map-to) MAPTO="${2:-}"; [ -n "$MAPTO" ] || usage; shift ;;
+    --reader-only) RONLY="${2:-}"; [ -n "$RONLY" ] || usage; shift ;;
     -h|--help) usage ;;
     -*) echo "unknown flag: $1" >&2; usage ;;
     *)  [ -z "$Q" ] || usage; Q="$1" ;;
   esac
   shift
 done
+if [ -n "$RONLY" ]; then
+  # Recovery: both passes finished and were saved, but the merge did not.
+  [ -z "$Q" ] || usage
+  for f in question.md brief.md pass-a/map.md pass-b/map.md; do
+    [ -s "$RONLY/$f" ] || { echo "--reader-only needs $RONLY/$f (a pair run whose passes both finished)" >&2; exit 2; }
+  done
+  Q="$RONLY/question.md"; OUT="$(cd "$RONLY" && pwd)"; PAIR=1
+fi
 [ -n "$Q" ] && [ -f "$Q" ] || usage
 [ -z "$MAPTO" ] || [ ! -e "$MAPTO" ] || { echo "refusing: $MAPTO already exists" >&2; exit 2; }
 
@@ -70,7 +80,7 @@ while IFS= read -r line; do
     [ -d "$p" ] || { echo "question names a missing folder: $p" >&2; exit 2; }
     FILES_TXT+=$'\n'"=== LISTING: ${line#*: } ==="$'\n'"$(cd "$p" && find . -maxdepth 3 -not -path '*/.git*' | sort | head -300)"$'\n'
   fi
-done < <(grep -E '^(file|dir):' "$Q" || true)
+done < <([ -n "$RONLY" ] || grep -E '^(file|dir):' "$Q" || true)   # --reader-only needs no files
 [ "${#FILES_TXT}" -le 120000 ] || { echo "inlined files exceed 120000 chars; point at fewer files" >&2; exit 2; }
 
 STAMP="$(date +%Y%m%d-%H%M%S)"
@@ -81,7 +91,11 @@ OUT="${OUT:-$HERE/runs/${SLUG:-run}-$STAMP}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/research.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 LOGF="$WORK/run.log"
+[ -z "$RONLY" ] || [ ! -f "$OUT/run.log" ] || cat "$OUT/run.log" > "$LOGF"
 log() { printf '%s %s\n' "$(date +%H:%M:%S)" "$*" >> "$LOGF"; }
+exec 3>&2   # progress goes here, so a long run never looks frozen
+say() { printf '[%s] %s\n' "$(date +%H:%M:%S)" "$*" >&3; }
+say "run folder: $OUT"
 log "question=$Q pair=$PAIR out=$OUT"
 
 # ---------- concept index ----------
@@ -126,6 +140,7 @@ run_stage() {  # NAME CLI MODEL EFFORT web|noweb PARENT ; prompt on stdin -> ans
   # captured beside it in $dir, never inside the folder the agent can see.
   local name=$1 cli=$2 model=$3 effort=$4 web=$5 parent=$6 dir rc t0
   dir="$(mktemp -d "$parent/$name.XXXX")"; mkdir "$dir/cwd"; t0=$(date +%s)
+  say "$name running ($cli $model, $effort effort)..."
   case "$cli" in
     claude)
       if [ "$web" = web ]; then
@@ -143,6 +158,7 @@ run_stage() {  # NAME CLI MODEL EFFORT web|noweb PARENT ; prompt on stdin -> ans
     *) echo "unknown CLI '$cli' in models.sh" > "$dir/err"; rc=9 ;;
   esac
   log "stage=$name cli=$cli model=$model effort=$effort $web rc=$rc secs=$(( $(date +%s) - t0 ))"
+  if [ "$rc" -eq 0 ]; then say "$name done in $(( $(date +%s) - t0 ))s"; else say "$name FAILED (exit $rc)"; fi
   if [ "$rc" -ne 0 ]; then echo "exit $rc: $(tail -c 600 "$dir/err" | tr '\n' ' ')" >&2; rm -rf "$dir"; return 1; fi
   if [ ! -s "$dir/answer.md" ]; then echo "empty answer" >&2; rm -rf "$dir"; return 1; fi
   cat "$dir/answer.md"; rm -rf "$dir"
@@ -153,7 +169,7 @@ BRIEF="" READER_IN="" FINAL=""
 declare -A ANS MAPS NW
 write_held() {
   mkdir -p "$OUT"
-  cp "$Q" "$OUT/question.md"
+  [ "$Q" -ef "$OUT/question.md" ] || cp "$Q" "$OUT/question.md"
   [ -z "$BRIEF" ] || printf '%s\n' "$BRIEF" > "$OUT/brief.md"
   local k side i
   for k in "${!ANS[@]}"; do side="${k%%:*}"; i="${k#*:}"; mkdir -p "$OUT/pass-$side"; printf '%s\n' "${ANS[$k]}" > "$OUT/pass-$side/worker-$i.md"; done
@@ -170,8 +186,17 @@ fail() {  # STAGE REASON
   exit 3
 }
 has_call() { printf '%s\n' "$1" | grep -q '^## YOUR CALL'; }
+CUR=start
+on_signal() {  # window closed, Ctrl+C, kill: save what finished, mark it, stop
+  trap - HUP INT TERM
+  kill $(jobs -p) 2>/dev/null
+  fail "$CUR" "interrupted (window closed, Ctrl+C or kill) while '$CUR' ran"
+}
+trap on_signal HUP INT TERM
 
+if [ -z "$RONLY" ]; then
 # ---------- 1. planner ----------
+CUR=planner
 { cat "$HERE/prompts/planner.md"
   printf '\n\n# QUESTION\n\n%s\n\n# FILES\n%s\n\n# KNOWN LIMITS\n\n' "$QTEXT" "${FILES_TXT:-(none)}"
   cat "$HERE/limits.md"
@@ -197,7 +222,7 @@ run_pass() {  # a|b
   S="$(printf '%s' "$side" | tr 'a-z' 'A-Z')"
   wc="WORKER_${S}_CLI"; wm="WORKER_${S}_MODEL"; we="WORKER_${S}_EFFORT"
   sc="SYNTH_${S}_CLI";  sm="SYNTH_${S}_MODEL";  se="SYNTH_${S}_EFFORT"
-  P="$WORK/pass-$side"; mkdir -p "$P"
+  P="$WORK/pass-$side"; mkdir -p "$P"; CUR="workers-$side"
   for i in $(seq 1 "$N"); do
     { cat "$HERE/prompts/worker.md"
       printf '\n\n# YOUR SECTION\n\n'; cat "$WORK/sec$i"
@@ -217,7 +242,7 @@ run_pass() {  # a|b
     for i in $(seq 1 "$N"); do printf '\n## Worker %s\n\n%s\n' "$i" "${ANS[$side:$i]}"; done
     printf '\n\n# PRIOR RESEARCH\n\n%s\n\n# KNOWN CONCEPTS\n\n%s\n' "$PRIOR" "$KNOWN"
   } > "$P/synth.in"
-  local map
+  local map; CUR="synth-$side"
   map="$(run_stage "synth-$side" "${!sc}" "${!sm}" "${!se}" noweb "$P" < "$P/synth.in" 2> "$P/synth.err")" \
     || { local why; why="$(cat "$P/synth.err")"; rm -rf "$P"; fail "synth-$side" "$why"; }
   rm -rf "$P"   # nothing of this pass stays on disk
@@ -228,7 +253,20 @@ run_pass() {  # a|b
 run_pass a
 if [ "$PAIR" = 1 ]; then
   run_pass b
-  # ---------- 3. blind reader ----------
+  # Both passes are done, so neither can read the other any more. Save them
+  # now: if the merge is interrupted, `--reader-only` redoes just the merge.
+  write_held
+  say "both passes saved in $OUT"
+fi
+else
+  BRIEF="$(cat "$OUT/brief.md")"; MAPS[a]="$(cat "$OUT/pass-a/map.md")"; MAPS[b]="$(cat "$OUT/pass-b/map.md")"
+  [ ! -e "$OUT/FAILED" ] || mv "$OUT/FAILED" "$OUT/FAILED.before-reader-only"
+  log "reader-only: merging the saved passes in $OUT"
+fi
+
+# ---------- 3. blind reader (pair runs only) ----------
+if [ "$PAIR" = 1 ]; then
+  CUR=reader
   scrub() {  # vendor and model names -> [model], URLs left intact
     perl -pe 's{(https?://\S+)|\b(claude|anthropic|opus|sonnet|haiku|codex|openai|chatgpt|gpt(?:-[a-z0-9.]+)*|luna|sol)\b}{defined $1 ? $1 : "[model]"}gie'
   }
@@ -244,6 +282,7 @@ if [ "$PAIR" = 1 ]; then
 else
   FINAL="${MAPS[a]}"
 fi
+CUR=write
 
 # ---------- 4. write, index, stop ----------
 write_held

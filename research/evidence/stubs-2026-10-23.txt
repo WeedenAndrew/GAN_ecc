@@ -1,4 +1,4 @@
-# research/test/stubs.sh — 2026-10-23 18:18 UTC, on the device VM (Linux, bash 5.1.16(1)-release)
+# research/test/stubs.sh — 2026-10-23 22:52 UTC, device VM (Linux bash 5.1.16(1)-release). Rerun after the interruption fix.
 BOX 1 — one pass writes every stage file and a map ending in YOUR CALL
   ok   exit 0
   ok   stage file question.md
@@ -56,5 +56,12 @@ BOX 4 — concept index: written by one run, handed to the next
   ok   an unrelated question gets no prior rows
   ok   --map-to target refuses to overwrite
   ok   a new map with the same concept adds its own row
+ROBUSTNESS — progress, a hard kill during the merge, and recovery
+  ok   the pair run printed progress for every stage
+  ok   after kill -9 during the merge, both passes and the brief are on disk
+  ok   --reader-only merges the saved passes: exit 0, map.md ends at YOUR CALL
+  ok   --reader-only called only the reader
+  ok   --reader-only refuses a folder that already has a map
+  ok   closing the window (HUP) during the merge: exit 3, FAILED says interrupted, passes kept
 
-RESULT: 52 passed, 0 failed
+RESULT: 58 passed, 0 failed
