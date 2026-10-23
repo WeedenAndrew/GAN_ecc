@@ -104,7 +104,7 @@ if [[ $PUBLISH -eq 0 ]]; then
   echo; echo "QUEST: PASS on verdict (dry run, publish not evaluated)."; exit 0
 fi
 cd "$REPO" || fail "5 publish" "cannot enter repo"
-HARNESS="harness/run.sh harness/classify.py harness/quest.sh scripts policy hooks .claude/settings.json"
+HARNESS="harness/run.sh harness/models.sh harness/classify.py harness/quest.sh scripts policy hooks .claude/settings.json"
 if [[ -n "$(git status --porcelain -- $HARNESS 2>/dev/null)" ]]; then
   fail "5 publish" "harness has uncommitted changes; evidence from it could not be reproduced from any commit. Commit the harness first."
 fi

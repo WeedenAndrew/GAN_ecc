@@ -67,8 +67,10 @@ mkdir -p "$RUN_DIR/tests" "$RUN_DIR/impl"
 # servers (a user-level filesystem MCP was found loading on 2026-10-23;
 # --disallowedTools does not cover MCP tools). Residual: anything already on disk elsewhere (old
 # evidence, stub files) is reachable by a determined agent; a new spec has none.
-TESTER_CMD=${TESTER_CMD:-"claude -p --strict-mcp-config --disallowedTools Read Write Edit Bash Glob Grep NotebookEdit WebFetch WebSearch Agent Task"}
-BUILDER_CMD=${BUILDER_CMD:-"codex exec --sandbox read-only --skip-git-repo-check --ephemeral -"}
+# Models and effort are pinned in models.sh, one place for every role.
+source "$HERE/models.sh"
+TESTER_CMD=${TESTER_CMD:-"claude -p --model $TESTER_MODEL --effort $TESTER_EFFORT --strict-mcp-config --disallowedTools Read Write Edit Bash Glob Grep NotebookEdit WebFetch WebSearch Agent Task"}
+BUILDER_CMD=${BUILDER_CMD:-"codex exec -m $BUILDER_MODEL -c model_reasoning_effort=$BUILDER_EFFORT --sandbox read-only --skip-git-repo-check --ephemeral -"}
 
 strip_fences() {
   # Agents wrap code in ```python fences even when told not to.
@@ -87,6 +89,10 @@ run_agent() {  # run_agent <cmd> ; prints "<stdout>\x1e<stderr>"
   rm -rf "$box"
   printf '%s\x1e%s\x1e%s' "$out" "$err" "$rc"
 }
+
+if [[ "$MODE" != "--stub" ]]; then
+  echo "   tester  $TESTER_MODEL ($TESTER_EFFORT)    builder $BUILDER_MODEL ($BUILDER_EFFORT)"
+fi
 
 # --- phase A: tests, from the spec only ----------------------------------
 banner "A  tester  (sees spec.md only — never the implementation)"
