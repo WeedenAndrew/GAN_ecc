@@ -1,0 +1,60 @@
+# research/test/stubs.sh — 2026-10-23 18:18 UTC, on the device VM (Linux, bash 5.1.16(1)-release)
+BOX 1 — one pass writes every stage file and a map ending in YOUR CALL
+  ok   exit 0
+  ok   stage file question.md
+  ok   stage file brief.md
+  ok   stage file pass-a/worker-1.md
+  ok   stage file pass-a/worker-2.md
+  ok   stage file pass-a/map.md
+  ok   stage file map.md
+  ok   stage file run.log
+  ok   map.md ends at YOUR CALL
+  ok   planner saw the inlined file
+  ok   two workers ran, one per brief section
+  ok   no FAILED marker
+BOX 2 — --pair: isolated passes, anonymised blind reader
+  ok   exit 0
+  ok   stage file pass-a/map.md
+  ok   stage file pass-b/map.md
+  ok   stage file pass-b/worker-1.md
+  ok   stage file reader-input.md
+  ok   stage file map.md
+  ok   pass b ran on the other CLI
+  ok   no pass saw the other's output on disk (no LEAK)
+  ok   every worker and synth started in an empty dir
+  ok   reader input has no vendor words outside URLs
+  ok   the probe itself works: the raw pass maps DO hold vendor words
+  ok   reader input keeps URLs intact
+  ok   reader input holds Map 1 and Map 2
+  ok   the saved reader-input.md matches what the reader got
+  ok   run.log records the map order after the reader
+  ok   merged map.md ends at YOUR CALL
+  ok   control: a planted pass-a file on disk IS caught as a LEAK
+  ok   and a clean pair run after it has none
+BOX 3a — every stage's model, effort and web access come from models.sh
+  ok   planner  claude claude-opus-5-5 high web
+  ok   worker a claude claude-haiku-5-5 low web
+  ok   synth a  claude claude-opus-5-5 high noweb
+  ok   worker b codex gpt-6-luna low web
+  ok   synth b  codex gpt-6.1-sol high noweb
+  ok   reader   claude claude-opus-5-5 high web
+  ok   no call used a model outside the pins
+BOX 3b — a failing stage stops the run, names it, writes no map.md
+  ok   fault in claude:planner: exit 3, names 'planner', no map.md
+  ok   fault in claude:worker: exit 3, names 'worker-a', no map.md
+  ok   fault in claude:synth: exit 3, names 'synth-a', no map.md
+  ok   fault in codex:worker: exit 3, names 'worker-b', no map.md
+  ok   fault in codex:synth: exit 3, names 'synth-b', no map.md
+  ok   fault in claude:reader: exit 3, names 'reader', no map.md
+  ok   a map without YOUR CALL is refused (exit 3, no map.md)
+  ok   no failed run touched the concept index
+BOX 4 — concept index: written by one run, handed to the next
+  ok   run 1 appended its concept row
+  ok   run 2's planner got run 1's row as prior research
+  ok   run 2's synthesis got it too
+  ok   run 2's planner was told the known concept names
+  ok   an unrelated question gets no prior rows
+  ok   --map-to target refuses to overwrite
+  ok   a new map with the same concept adds its own row
+
+RESULT: 52 passed, 0 failed

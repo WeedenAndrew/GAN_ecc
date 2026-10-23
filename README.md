@@ -155,6 +155,18 @@ uncommitted code cannot be reproduced.
 quest: `drill.sh` includes that exact case. Until steps 3 and 4 exist, a pass
 means only "the tester's tests passed on the builder's code".
 
+## Research before a spec — `research/`
+
+`bash research/run.sh [--pair] <question-file>` runs one whole
+`/deep-research` pass. A strong model writes the tool brief, cheap models
+read, and a strong model writes the map. With `--pair`, a second pass runs on
+the other CLI, and a fresh reader merges the two blind. It stops at YOUR
+CALL, and each map's concepts go into a small index that the next run reads.
+How it works, its models and its stub suite are in `research/README.md`.
+
+**Planned next, not built:** one layer over research → `/grill-me` → this
+loop → the Gated Quest, from "what do I want" to a pushed branch.
+
 ## What is not built
 
 - **The reviewer.** Designed and its model pinned; not yet run by any script.
@@ -178,6 +190,10 @@ harness/drills/        the canned breaks
 policy/scopes.json     who may read and write what (data)
 scripts/scope-guard.js the hook that enforces it (code)
 docs/archive/          the earlier plan-README and design history
+research/run.sh        one /deep-research run: brief, workers, map, pair, reader
+research/models.sh     which model fills each research stage
+research/concepts.md   the concept index each finished map adds to
+research/test/stubs.sh proves the research DoD boxes 1–4 with stand-in CLIs
 ```
 
 MIT licensed. See `LICENSE` and `NOTICE.md`.
