@@ -1,11 +1,14 @@
 # research/ — one command for a whole `/deep-research` run
 
 ```
-  PLANNER   strongest tier   reads your question + files, writes the tool brief
-  WORKERS   cheapest tier    one per brief section, in parallel; one URL per claim
+  SPLIT     the script       cuts each file at its headings into sections -> CATALOG
+  PLANNER   strongest tier   sees the catalog (not the text), writes the tool brief,
+                             gives every section exactly one owning worker
+  WORKERS   cheapest tier    in parallel; each reads ONLY its own sections, in full
   SYNTH     strongest tier   map · ≤ 3 routes · 11-vector grid · one pick · concepts
   --pair    the same brief, run again on the other CLI, fully isolated
   READER    fresh, strongest tier, wrote neither map; gets both anonymised; merges
+  COVERAGE  the script       adds a table to the map: every section -> who read it
   INDEX     the final map's concepts go into concepts.md for the next run
   ─► stops at YOUR CALL. You pick a route in your own words.
 ```
@@ -26,7 +29,8 @@ bash research/run.sh --pair research/my-question.md \
 - Without `--pair`, only pass a runs: cheaper, no second opinion.
 - `--map-to FILE` copies the final map into the vault. It refuses to overwrite.
 - `--out DIR` sets the run folder. The default is `research/runs/<question>-<stamp>/`.
-- The run folder keeps every stage: `question.md`, `brief.md`,
+- The run folder keeps every stage: `question.md`, `catalog.tsv`, `brief.md`
+  (plus `brief-rejected.md` if the first was sent back), `coverage.md`,
   `pass-a/worker-N.md`, `pass-a/map.md`, `pass-b/…`, `reader-input.md`,
   `map.md`, `run.log`. On a failure there is a `FAILED` file naming the stage,
   and **no `map.md`**. Exit codes: 0 map written, 2 usage, 3 a stage failed.
@@ -42,11 +46,41 @@ bash research/run.sh --pair research/my-question.md \
 
 ## The question file
 
-Free markdown. The first line names the run. Lines starting `file:` inline
-that file for every stage, and `dir:` inlines a folder listing. Paths are
-relative to the question file, or absolute (`/c/...` or `C:/...`). Workers
-get web search and page fetch only, so anything they must read from disk has
-to be named here. 20 000 characters per file at most, and 120 000 in total.
+Free markdown. The first line names the run. A line starting `file:` adds a
+source file, and `dir:` adds a folder listing. Paths are relative to the
+question file, or absolute (`/c/...` or `C:/...`). Workers have web search and
+page fetch only, so anything they must read from disk has to be named here.
+
+## Sections and ownership (v1)
+
+- **Split.** `split.awk` cuts every markdown file at its `#` and `##`
+  headings, ignoring headings inside code fences. A section over 12 000
+  characters is cut again at line boundaries into parts (`F3.S10.1`,
+  `F3.S10.2`, ...). Other files are cut by size only. Nothing is truncated:
+  the parts joined back together give the file byte for byte.
+- **Catalog.** The planner sees one row per section: id, file, heading, size,
+  and first line. It does not see the text.
+- **Ownership.** Under each worker in the brief, an `Owns:` line names its
+  sections (`F3.*` means every section of file 3). The script checks four
+  things:
+  - every section is owned by exactly one worker, or is listed under
+    "Sections not needed" with a reason;
+  - no id is unknown;
+  - no section is claimed twice;
+  - no worker owns more than 60 000 characters.
+  If any check fails, the planner is asked once more, with the exact problems
+  listed. If the second brief also fails, the run stops at `planner`. The
+  rejected brief is kept as `brief-rejected.md`.
+- **Reading.** Each worker gets its own sections in full, and nothing else
+  from the files. It ends with a short "From my sections" list, so material
+  no question asked about still reaches the map.
+- **Synthesis** gets the workers' answers and the catalog of who read what,
+  not the files.
+- **Coverage.** The script, not a model, puts a COVERAGE table just before
+  YOUR CALL: each section, its size, and who read it, or "not needed" with
+  the reason. A gap can't hide.
+- Limits: 600 000 characters across all sources. Change the per-section and
+  per-worker caps with `RESEARCH_SECTION_CAP` / `RESEARCH_WORKER_CAP`.
 
 ## Models — `models.sh`, the only pins file
 
@@ -106,6 +140,16 @@ stage's model against `models.sh`; one injected fault per stage; a map
 without YOUR CALL being refused; the concept index round trip; progress
 output; a `kill -9` and a window close (HUP) during the merge, with both
 passes kept; and `--reader-only` recovering the merge.
+
+v1 adds:
+- a 60 000+ character file split at its headings and rejoined byte for byte;
+- a fenced heading that is ignored;
+- the planner seeing no body text;
+- each worker holding exactly its own sections and nothing else;
+- the synthesis seeing owners, not text;
+- the COVERAGE table and its rows;
+- a gap, a double claim and an over-cap worker, each fixed on the retry;
+- a brief bad twice that stops the run.
 
 ## Not built here
 

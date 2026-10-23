@@ -42,19 +42,41 @@ call="## YOUR CALL
 Which route, in your own words?"
 [ "${STUB_NOCALL:-}" = "$cli:$role" ] && call=""
 case "$role" in
-  planner) out='## Task
+  planner)
+    # Own the CATALOG's sections round-robin between the two workers. If there
+    # are more than three, the last one goes under "Sections not needed".
+    # STUB_OWN breaks it on purpose: gap | double | hog fail on the first
+    # brief only (the retry is good); bad fails every time.
+    ids=($(printf '%s\n' "$in" | awk '/^# CATALOG/{f=1;next} /^# /{f=0} f && /^\| F[0-9]/ {print $2}'))
+    retry=0; printf '%s' "$in" | grep -q '^# YOUR FIRST BRIEF WAS REJECTED' && retry=1
+    mode="${STUB_OWN:-good}"; [ "$retry" = 1 ] && [ "$mode" != bad ] && mode=good
+    A=() B=() NN=()
+    for k in "${!ids[@]}"; do
+      id="${ids[$k]}"
+      if [ "${#ids[@]}" -gt 3 ] && [ "$k" = $(( ${#ids[@]} - 1 )) ] && [ "$mode" != hog ]; then NN+=("$id"); continue; fi
+      if [ "$mode" = hog ] || [ $((k % 2)) = 0 ]; then A+=("$id"); else B+=("$id"); fi
+    done
+    case "$mode" in
+      gap|bad) [ "${#A[@]}" -gt 0 ] && A=("${A[@]:1}") ;;
+      double)  [ "${#A[@]}" -gt 0 ] && B+=("${A[0]}") ;;
+    esac
+    own() { local IFS=,; [ $# -gt 0 ] && echo "$*" || echo "(none)"; }
+    nn=""; for id in "${NN[@]}"; do nn+="- $id — boilerplate, nothing about the task"$'\n'; done
+    out="## Task
 stub task
-## Files to read first
-- ctx.txt
 ## Worker briefs
 ### Worker A — GROUND · GATES · FIT
+- **Owns:** $(own "${A[@]}")
 - **Q1:** where does it stand?
 ### Worker B — PITFALLS · PROOF
+- **Owns:** $(own "${B[@]}")
 - **Q1:** what broke for others?
 ## Known tool limits
 - none
+## Sections not needed
+${nn:-(none)}
 ## Return format, for every worker
-Q1: <facts> — <URL>' ;;
+Q1: <facts> — <URL>" ;;
   worker) out="Q1: stub fact from $cli — https://example.com/claude-and-codex-docs
 MARK-PASS-$cli
 Uncertain: none" ;;

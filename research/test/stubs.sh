@@ -12,7 +12,7 @@ printf '#!/usr/bin/env bash\nexec bash "%s/stub-agent.sh" codex "$@"\n'  "$T" > 
 chmod +x "$ROOT/bin/"*
 export CLAUDE_BIN="$ROOT/bin/claude" CODEX_BIN="$ROOT/bin/codex" TMPDIR="$ROOT/tmp"
 export RESEARCH_INDEX="$ROOT/concepts.md"
-unset STUB_FAIL STUB_NOCALL STUB_CONCEPT STUB_HANG
+unset STUB_FAIL STUB_NOCALL STUB_CONCEPT STUB_HANG STUB_OWN RESEARCH_WORKER_CAP RESEARCH_SECTION_CAP
 
 PASS=0 FAILN=0
 ok()  { PASS=$((PASS+1)); echo "  ok   $*"; }
@@ -120,6 +120,69 @@ d="$ROOT/runs/hup"; fresh hup
 STUB_HANG="$READER_CLI:reader" bash "$R/run.sh" --pair --out "$d" "$Q2" > "$d.out" 2>&1 & pid=$!
 waitfor "^HANGING $READER_CLI reader"; kill -HUP "$pid"; touch "$STUB_DIR/stop"; wait "$pid"; rc=$?
 check "closing the window (HUP) during the merge: exit 3, FAILED says interrupted, passes kept" bash -c "[ $rc = 3 ] && grep -q 'interrupted' '$d/FAILED' && [ -s '$d/pass-b/map.md' ] && [ ! -e '$d/map.md' ]"
+
+echo "V1 BOX 1 — files are cut at headings; the planner sees a catalog, not the text"
+# a 60 000+ char design doc: nine '##' sections, section 5 alone is ~20 000 chars,
+# and a fenced '## not a heading' that must not split anything
+big="$ROOT/big.md"
+{ for k in 1 2 3 4 5 6 7 8 9; do
+    echo "## Section $k"; echo "first line of section $k"
+    n=110; [ $k = 5 ] && n=330
+    for j in $(seq 1 $n); do
+      [ $j = 50 ] && echo "BODY-$k-MID marker deep inside section $k"
+      echo "filler text for section $k line $j, long enough to add up quickly"
+    done
+    [ $k = 3 ] && { echo '```'; echo "## not a heading"; echo '```'; }
+    echo "END-$k last line of section $k"
+  done; } > "$big"
+printf '{"note": "a small non-markdown source"}\n' > "$ROOT/notes.json"
+check "the test file is over 60 000 chars" [ "$(wc -c < "$big")" -gt 60000 ]
+fresh v1; QV="$(q v1 'How should the spiders earn money?
+file: big.md
+file: notes.json')"
+bash "$R/run.sh" --out "$ROOT/runs/v1" "$QV" > "$ROOT/v1.out" 2>&1; rc=$?
+check "exit 0" [ "$rc" = 0 ]
+PIN="$(cat "$STUB_DIR"/calls/claude-planner.*)"
+check "catalog lists F1.S1..S9, with S5 cut into parts, plus F2.S1" bash -c '
+  c=$(printf "%s" "$1" | grep -oE "^\| F[0-9]+\.S[0-9]+(\.[0-9]+)? " | tr -d "| " | tr "\n" " ")
+  [ "$c" = "F1.S1 F1.S2 F1.S3 F1.S4 F1.S5.1 F1.S5.2 F1.S6 F1.S7 F1.S8 F1.S9 F2.S1 " ]' _ "$PIN"
+check "a heading inside a code fence did not start a section" bash -c '! printf "%s" "$1" | grep -q "| not a heading |"' _ "$PIN"
+check "the planner saw no section body text" bash -c '! printf "%s" "$1" | grep -q "BODY-[0-9]-MID"' _ "$PIN"
+d="$ROOT/split-check"; mkdir -p "$d"
+awk -f "$R/split.awk" -v F=1 -v D="$d" -v CAP=12000 -v MD=1 -v LABEL=big.md "$big"
+check "rejoining the sections gives back the file byte for byte (nothing truncated)" bash -c "for id in \$(cut -f1 '$d/catalog.tsv'); do cat '$d/'\$id; done | cmp -s - '$big'"
+check "no section is over the 12 000-char cap" bash -c "! awk -F'\t' '\$4 > 12000' '$d/catalog.tsv' | grep -q ."
+
+echo "V1 BOX 3 — each worker reads only its own sections, in full"
+WA="$(for f in "$STUB_DIR"/calls/claude-worker.*; do grep -A2 '^# YOUR SECTION' "$f" | grep -q 'Worker A' && cat "$f"; done)"
+WB="$(for f in "$STUB_DIR"/calls/claude-worker.*; do grep -A2 '^# YOUR SECTION' "$f" | grep -q 'Worker B' && cat "$f"; done)"
+# the stub planner owns round-robin: A gets S1 S3 S5.1 S6 S8 ; B gets S2 S4 S5.2 S7 S9 ; F2.S1 is "not needed"
+for k in 1 3 6 8; do check "Worker A has section $k in full (BODY + END), Worker B does not" bash -c 'printf "%s" "$1" | grep -q "BODY-'$k'-MID" && printf "%s" "$1" | grep -q "END-'$k' " && ! printf "%s" "$2" | grep -q "BODY-'$k'-MID"' _ "$WA" "$WB"; done
+for k in 2 4 7 9; do check "Worker B has section $k in full, Worker A does not" bash -c 'printf "%s" "$2" | grep -q "BODY-'$k'-MID" && printf "%s" "$2" | grep -q "END-'$k' " && ! printf "%s" "$1" | grep -q "BODY-'$k'-MID"' _ "$WA" "$WB"; done
+check "the cut section 5 went part 1 to A (holds BODY-5) and part 2 to B (holds END-5)" bash -c 'printf "%s" "$1" | grep -q "BODY-5-MID" && printf "%s" "$2" | grep -q "END-5 " && ! printf "%s" "$1" | grep -q "END-5 "' _ "$WA" "$WB"
+check "the not-needed section (notes.json) reached no worker" bash -c '! printf "%s%s" "$1" "$2" | grep -q "a small non-markdown source"' _ "$WA" "$WB"
+check "the synthesis saw the catalog of owners, but no section body text" bash -c "f=\$(ls '$STUB_DIR'/calls/claude-synth.*); grep -q '| F1.S5.2 | big.md |' \$f && ! grep -q 'BODY-[0-9]-MID' \$f"
+
+echo "V1 BOX 4 — the script writes a COVERAGE table before YOUR CALL"
+M="$ROOT/runs/v1/map.md"
+check "COVERAGE comes right before YOUR CALL, and YOUR CALL is last" bash -c "[ \"\$(grep '^## ' '$M' | tail -2 | tr '\n' '|')\" = '## COVERAGE|## YOUR CALL|' ]"
+check "one coverage row per section (11)" [ "$(grep -cE '^\| F[0-9]+\.S' "$M")" = 11 ]
+check "rows name the owner: F1.S5.2 read by Worker B" grep -q '^| F1.S5.2 | big.md | Section 5 (part 2/2) | [0-9]* | Worker B |' "$M"
+check "the not-needed row carries its reason" grep -q '^| F2.S1 | notes.json | (whole file) | [0-9]* | not needed: boilerplate, nothing about the task |' "$M"
+check "coverage.md and catalog.tsv are saved in the run folder" bash -c "[ -s '$ROOT/runs/v1/coverage.md' ] && [ -s '$ROOT/runs/v1/catalog.tsv' ]"
+
+echo "V1 BOX 2 — ownership is checked; one retry, then the run stops"
+for mode in gap double hog; do
+  fresh "own-$mode"; d="$ROOT/runs/own-$mode"
+  STUB_OWN=$mode RESEARCH_WORKER_CAP=45000 bash "$R/run.sh" --out "$d" "$QV" > "$d.out" 2>&1; rc=$?
+  check "$mode: first brief rejected, retry accepted, run finishes" bash -c "[ $rc = 0 ] && [ \$(grep -c '|planner|' '$STUB_DIR/log') = 2 ] && grep -q 'brief rejected' '$d/run.log' && [ -s '$d/brief-rejected.md' ] && [ -s '$d/map.md' ]"
+done
+check "gap: the problem named the missing section" grep -q 'section F1.S1 (big.md — Section 1) has no owner' "$ROOT/runs/own-gap/run.log"
+check "double: the problem named both claimants" grep -q 'F1.S1 is claimed more than once: by Worker A and Worker B' "$ROOT/runs/own-double/run.log"
+check "hog: the problem named the per-worker cap" grep -q 'Worker A owns [0-9]* chars of sections; the per-worker cap is 45000' "$ROOT/runs/own-hog/run.log"
+fresh own-bad; d="$ROOT/runs/own-bad"
+STUB_OWN=bad bash "$R/run.sh" --out "$d" "$QV" > "$d.out" 2>&1; rc=$?
+check "bad twice: exit 3, FAILED names the planner and the gap, no map.md" bash -c "[ $rc = 3 ] && grep -q '^stage: planner' '$d/FAILED' && grep -q 'still invalid after one retry.*has no owner' '$d/FAILED' && [ ! -e '$d/map.md' ]"
 
 echo
 echo "RESULT: $PASS passed, $FAILN failed"

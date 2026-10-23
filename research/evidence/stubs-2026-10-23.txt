@@ -1,4 +1,4 @@
-# research/test/stubs.sh — 2026-10-23 22:52 UTC, device VM (Linux bash 5.1.16(1)-release). Rerun after the interruption fix.
+# research/test/stubs.sh — 2026-10-23 23:58 UTC, device VM (Linux bash 5.1.16(1)-release). v1: section ownership.
 BOX 1 — one pass writes every stage file and a map ending in YOUR CALL
   ok   exit 0
   ok   stage file question.md
@@ -63,5 +63,39 @@ ROBUSTNESS — progress, a hard kill during the merge, and recovery
   ok   --reader-only called only the reader
   ok   --reader-only refuses a folder that already has a map
   ok   closing the window (HUP) during the merge: exit 3, FAILED says interrupted, passes kept
+V1 BOX 1 — files are cut at headings; the planner sees a catalog, not the text
+  ok   the test file is over 60 000 chars
+  ok   exit 0
+  ok   catalog lists F1.S1..S9, with S5 cut into parts, plus F2.S1
+  ok   a heading inside a code fence did not start a section
+  ok   the planner saw no section body text
+  ok   rejoining the sections gives back the file byte for byte (nothing truncated)
+  ok   no section is over the 12 000-char cap
+V1 BOX 3 — each worker reads only its own sections, in full
+  ok   Worker A has section 1 in full (BODY + END), Worker B does not
+  ok   Worker A has section 3 in full (BODY + END), Worker B does not
+  ok   Worker A has section 6 in full (BODY + END), Worker B does not
+  ok   Worker A has section 8 in full (BODY + END), Worker B does not
+  ok   Worker B has section 2 in full, Worker A does not
+  ok   Worker B has section 4 in full, Worker A does not
+  ok   Worker B has section 7 in full, Worker A does not
+  ok   Worker B has section 9 in full, Worker A does not
+  ok   the cut section 5 went part 1 to A (holds BODY-5) and part 2 to B (holds END-5)
+  ok   the not-needed section (notes.json) reached no worker
+  ok   the synthesis saw the catalog of owners, but no section body text
+V1 BOX 4 — the script writes a COVERAGE table before YOUR CALL
+  ok   COVERAGE comes right before YOUR CALL, and YOUR CALL is last
+  ok   one coverage row per section (11)
+  ok   rows name the owner: F1.S5.2 read by Worker B
+  ok   the not-needed row carries its reason
+  ok   coverage.md and catalog.tsv are saved in the run folder
+V1 BOX 2 — ownership is checked; one retry, then the run stops
+  ok   gap: first brief rejected, retry accepted, run finishes
+  ok   double: first brief rejected, retry accepted, run finishes
+  ok   hog: first brief rejected, retry accepted, run finishes
+  ok   gap: the problem named the missing section
+  ok   double: the problem named both claimants
+  ok   hog: the problem named the per-worker cap
+  ok   bad twice: exit 3, FAILED names the planner and the gap, no map.md
 
-RESULT: 58 passed, 0 failed
+RESULT: 88 passed, 0 failed

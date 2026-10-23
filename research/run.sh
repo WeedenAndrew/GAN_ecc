@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # research/run.sh — one /deep-research run, end to end.
 #
-#   PLANNER  (strongest) -> tool brief
-#   WORKERS  (cheapest)  -> answers, one URL per claim       } pass a
+#   files are cut at their headings into sections -> CATALOG
+#   PLANNER  (strongest) -> tool brief; gives every section one owning worker
+#   WORKERS  (cheapest)  -> each reads only its own sections, in full } pass a
 #   SYNTH    (strongest) -> map, ending in YOUR CALL         }
 #   --pair: pass b on the other CLI, from the same brief, isolated
 #   READER   (fresh, strongest, wrote neither) -> merged map
@@ -12,8 +13,8 @@
 #         research/run.sh --reader-only <run-folder> [--map-to FILE]   (redo only the merge)
 #
 # The question file is free markdown. Lines of the form
-#   file: <path>     inline that file's text for every stage (relative to the question file)
-#   dir:  <path>     inline a file listing of that folder
+#   file: <path>     a source file, cut into sections (relative to the question file)
+#   dir:  <path>     a folder listing, treated as one more source
 # Exit: 0 map written · 2 usage · 3 a stage failed (no map.md written).
 #
 # Isolation: every agent runs in its own empty temp dir. A pass's answers and
@@ -26,6 +27,9 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=models.sh
 source "$HERE/models.sh"
 INDEX="${RESEARCH_INDEX:-$HERE/concepts.md}"
+SECTION_CAP="${RESEARCH_SECTION_CAP:-12000}"   # max chars per section; longer ones are cut again
+WORKER_CAP="${RESEARCH_WORKER_CAP:-60000}"     # max chars of sections one worker may own
+SOURCES_CAP=600000                             # all sources together
 
 usage() { sed -n '11,17p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 PAIR=0 OUT="" MAPTO="" Q="" RONLY=""
@@ -69,19 +73,14 @@ fi
 # ---------- inputs ----------
 QDIR="$(cd "$(dirname "$Q")" && pwd)"
 QTEXT="$(cat "$Q")"
-FILES_TXT=""
+SRC_KIND=() SRC_PATH=() SRC_LABEL=()
 while IFS= read -r line; do
-  line="${line%$'\r'}"; kind="${line%%:*}"; p="${line#*:}"; p="${p#"${p%%[![:space:]]*}"}"
+  line="${line%$'\r'}"; kind="${line%%:*}"; p="${line#*:}"; p="${p#"${p%%[![:space:]]*}"}"; label="$p"
   case "$p" in /*|[A-Za-z]:*) p="$(topath "$p")" ;; *) p="$QDIR/$p" ;; esac
-  if [ "$kind" = file ]; then
-    [ -f "$p" ] || { echo "question names a missing file: $p" >&2; exit 2; }
-    FILES_TXT+=$'\n'"=== FILE: ${line#*: } ==="$'\n'"$(head -c 20000 "$p")"$'\n'
-  else
-    [ -d "$p" ] || { echo "question names a missing folder: $p" >&2; exit 2; }
-    FILES_TXT+=$'\n'"=== LISTING: ${line#*: } ==="$'\n'"$(cd "$p" && find . -maxdepth 3 -not -path '*/.git*' | sort | head -300)"$'\n'
-  fi
+  if [ "$kind" = file ]; then [ -f "$p" ] || { echo "question names a missing file: $p" >&2; exit 2; }
+  else [ -d "$p" ] || { echo "question names a missing folder: $p" >&2; exit 2; }; fi
+  SRC_KIND+=("$kind"); SRC_PATH+=("$p"); SRC_LABEL+=("$label")
 done < <([ -n "$RONLY" ] || grep -E '^(file|dir):' "$Q" || true)   # --reader-only needs no files
-[ "${#FILES_TXT}" -le 120000 ] || { echo "inlined files exceed 120000 chars; point at fewer files" >&2; exit 2; }
 
 STAMP="$(date +%Y%m%d-%H%M%S)"
 SLUG="$(grep -m1 -v '^[[:space:]]*$' "$Q" | sed 's/^#* *//' | tr 'A-Z' 'a-z' | tr -cs 'a-z0-9' '-' | sed 's/^-*//; s/-*$//' | cut -c1-40)"
@@ -97,6 +96,29 @@ exec 3>&2   # progress goes here, so a long run never looks frozen
 say() { printf '[%s] %s\n' "$(date +%H:%M:%S)" "$*" >&3; }
 say "run folder: $OUT"
 log "question=$Q pair=$PAIR out=$OUT"
+
+# ---------- sources -> sections -> catalog ----------
+SEC="$WORK/sections"; mkdir -p "$SEC"; : > "$SEC/catalog.tsv"
+for k in "${!SRC_PATH[@]}"; do
+  n=$((k+1)); p="${SRC_PATH[$k]}"
+  if [ "${SRC_KIND[$k]}" = file ]; then
+    md=0; case "$p" in *.md|*.markdown|*.MD) md=1 ;; esac
+    awk -f "$HERE/split.awk" -v F="$n" -v D="$SEC" -v CAP="$SECTION_CAP" -v MD="$md" -v LABEL="${SRC_LABEL[$k]}" "$p"
+  else
+    (cd "$p" && find . -maxdepth 3 -not -path '*/.git*' | sort | head -300) > "$WORK/listing$n.txt"
+    awk -f "$HERE/split.awk" -v F="$n" -v D="$SEC" -v CAP="$SECTION_CAP" -v MD=0 -v LABEL="listing of ${SRC_LABEL[$k]}" "$WORK/listing$n.txt"
+  fi
+done
+TOTAL_CHARS="$(awk -F'\t' '{ t += $4 } END { print t + 0 }' "$SEC/catalog.tsv")"
+NSECT="$(wc -l < "$SEC/catalog.tsv" | tr -d ' ')"
+[ "$TOTAL_CHARS" -le "$SOURCES_CAP" ] || { echo "the sources total $TOTAL_CHARS chars; the limit is $SOURCES_CAP. Point at fewer files." >&2; exit 2; }
+log "sources=${#SRC_PATH[@]} sections=$NSECT chars=$TOTAL_CHARS section_cap=$SECTION_CAP worker_cap=$WORKER_CAP"
+[ -n "$RONLY" ] || say "${#SRC_PATH[@]} sources cut into $NSECT sections ($TOTAL_CHARS chars)"
+catalog_md() {
+  if [ "$NSECT" = 0 ]; then echo "(no files were given)"; return; fi
+  printf '| id | file | heading | chars | starts with |\n|---|---|---|---:|---|\n'
+  awk -F'\t' '{ printf "| %s | %s | %s | %d | %s |\n", $1, $2, $3, $4, $5 }' "$SEC/catalog.tsv"
+}
 
 # ---------- concept index ----------
 prior_rows() {
@@ -165,12 +187,15 @@ run_stage() {  # NAME CLI MODEL EFFORT web|noweb PARENT ; prompt on stdin -> ans
 }
 
 # ---------- held results, written only at the end (or on failure) ----------
-BRIEF="" READER_IN="" FINAL=""
-declare -A ANS MAPS NW
+BRIEF="" BRIEF_REJECTED="" READER_IN="" FINAL=""
+declare -A ANS=() MAPS=()
 write_held() {
   mkdir -p "$OUT"
   [ "$Q" -ef "$OUT/question.md" ] || cp "$Q" "$OUT/question.md"
   [ -z "$BRIEF" ] || printf '%s\n' "$BRIEF" > "$OUT/brief.md"
+  [ -z "$BRIEF_REJECTED" ] || printf '%s\n' "$BRIEF_REJECTED" > "$OUT/brief-rejected.md"
+  [ ! -s "$WORK/coverage.md" ] || [ "$WORK/coverage.md" -ef "$OUT/coverage.md" ] || cp "$WORK/coverage.md" "$OUT/coverage.md"
+  [ ! -s "$SEC/catalog.tsv" ] || cp "$SEC/catalog.tsv" "$OUT/catalog.tsv"
   local k side i
   for k in "${!ANS[@]}"; do side="${k%%:*}"; i="${k#*:}"; mkdir -p "$OUT/pass-$side"; printf '%s\n' "${ANS[$k]}" > "$OUT/pass-$side/worker-$i.md"; done
   for side in "${!MAPS[@]}"; do mkdir -p "$OUT/pass-$side"; printf '%s\n' "${MAPS[$side]}" > "$OUT/pass-$side/map.md"; done
@@ -195,26 +220,112 @@ on_signal() {  # window closed, Ctrl+C, kill: save what finished, mark it, stop
 trap on_signal HUP INT TERM
 
 if [ -z "$RONLY" ]; then
-# ---------- 1. planner ----------
+# ---------- 1. planner, and the ownership check ----------
 CUR=planner
 { cat "$HERE/prompts/planner.md"
-  printf '\n\n# QUESTION\n\n%s\n\n# FILES\n%s\n\n# KNOWN LIMITS\n\n' "$QTEXT" "${FILES_TXT:-(none)}"
-  cat "$HERE/limits.md"
+  printf '\n\n# QUESTION\n\n%s\n\n# CATALOG\n\n' "$QTEXT"; catalog_md
+  printf '\nPer-worker cap: a worker may own at most %s characters of sections (the chars column).\n' "$WORKER_CAP"
+  printf '\n# KNOWN LIMITS\n\n'; cat "$HERE/limits.md"
   printf '\n\n# PRIOR RESEARCH\n\n%s\n\n# KNOWN CONCEPTS\n\n%s\n' "$PRIOR" "$KNOWN"
 } > "$WORK/planner.in"
-BRIEF="$(run_stage planner "$PLANNER_CLI" "$PLANNER_MODEL" "$PLANNER_EFFORT" web "$WORK" < "$WORK/planner.in" 2> "$WORK/planner.err")" \
-  || fail planner "$(cat "$WORK/planner.err")"
 
-# split the brief into one section per worker
-printf '%s\n' "$BRIEF" | awk -v d="$WORK" '
-  /^### Worker / { n++; f=d "/sec" n; print > f; next }
-  /^## / { f="" }
-  f { print >> f }
-  END { print n+0 > (d "/nsec") }'
-N="$(cat "$WORK/nsec")"
-[ "$N" -ge 1 ] || fail planner "the brief has no '### Worker' sections"
-[ "$N" -le "$MAX_WORKERS" ] || fail planner "the brief asks for $N workers; MAX_WORKERS is $MAX_WORKERS"
+split_brief() {  # BRIEF -> $WORK/wsec<i>, N
+  rm -f "$WORK"/wsec*
+  printf '%s\n' "$BRIEF" | awk -v d="$WORK" '
+    /^### Worker / { n++; f=d "/wsec" n; print > f; next }
+    /^## / { f="" }
+    f { print >> f }
+    END { print n+0 > (d "/nsec") }'
+  N="$(cat "$WORK/nsec")"
+}
+check_brief() {  # prints one problem per line; empty means the brief is valid
+  [ "$N" -ge 1 ] || echo "the brief has no '### Worker' sections"
+  [ "$N" -le "$MAX_WORKERS" ] || echo "the brief asks for $N workers; at most $MAX_WORKERS are allowed"
+  printf '%s\n' "$BRIEF" > "$WORK/brief.txt"
+  awk -F'\t' -v CAP="$WORKER_CAP" -v OWN="$WORK/owner.tsv" -v NN="$WORK/notneeded.tsv" '
+    function expand(tok,    k, pre, m) {
+      m = 0
+      if (tok ~ /\.\*$/) { pre = substr(tok, 1, length(tok) - 1); for (k = 1; k <= ni; k++) if (index(ids[k], pre) == 1) X[++m] = ids[k] }
+      else if (tok in size) X[++m] = tok
+      else for (k = 1; k <= ni; k++) if (index(ids[k], tok ".") == 1) X[++m] = ids[k]
+      return m
+    }
+    function claim(tok, w, why,    m, k, id) {
+      m = expand(tok)
+      if (m == 0) { print "unknown section id " tok " (in " (w ? wl[w] : "Sections not needed") ")"; return }
+      for (k = 1; k <= m; k++) {
+        id = X[k]; cnt[id]++; who[id] = who[id] (who[id] == "" ? "" : " and ") (w ? wl[w] : "Sections not needed")
+        if (w) { owner[id] = w; load[w] += size[id] } else reason[id] = why
+      }
+    }
+    FILENAME == ARGV[1] { ids[++ni] = $1; size[$1] = $4; head[$1] = $3; lab[$1] = $2; next }
+    /^### Worker / { w++; t = $0; sub(/^### +/, "", t); sub(/[[:space:]]+(—|-|–|:).*$/, "", t); wl[w] = t; inw = 1; innn = 0; next }
+    /^## / { inw = 0; innn = ($0 ~ /^## +Sections not needed/); next }
+    inw && /Owns:/ { line = $0; while (match(line, /F[0-9]+\.(S[0-9]+(\.[0-9]+)?|\*)/)) { tok = substr(line, RSTART, RLENGTH); line = substr(line, RSTART + RLENGTH); claim(tok, w, "") }; next }
+    innn && /F[0-9]+\./ {
+      why = $0; gsub(/F[0-9]+\.(S[0-9]+(\.[0-9]+)?|\*)/, "", why); sub(/^[^A-Za-z]*/, "", why); gsub(/\t/, " ", why)
+      if (why !~ /[A-Za-z][A-Za-z][A-Za-z]/) { print "a line under Sections not needed gives no reason: " $0; next }
+      line = $0; while (match(line, /F[0-9]+\.(S[0-9]+(\.[0-9]+)?|\*)/)) { tok = substr(line, RSTART, RLENGTH); line = substr(line, RSTART + RLENGTH); claim(tok, 0, why) }
+    }
+    END {
+      printf "" > OWN; printf "" > NN
+      for (k = 1; k <= ni; k++) {
+        id = ids[k]
+        if (cnt[id] == 0) print "section " id " (" lab[id] " — " head[id] ") has no owner and is not listed as not needed"
+        else if (cnt[id] > 1) print "section " id " is claimed more than once: by " who[id]
+        else if (id in owner) print id "\t" owner[id] "\t" wl[owner[id]] > OWN
+        else print id "\t" reason[id] > NN
+      }
+      for (v = 1; v <= w; v++) if (load[v] > CAP) print wl[v] " owns " load[v] " chars of sections; the per-worker cap is " CAP
+    }' "$SEC/catalog.tsv" "$WORK/brief.txt"
+}
+plan() {  # STAGE INPUT -> sets BRIEF, N; returns problems in $WORK/problems
+  BRIEF="$(run_stage "$1" "$PLANNER_CLI" "$PLANNER_MODEL" "$PLANNER_EFFORT" web "$WORK" < "$2" 2> "$WORK/$1.err")" \
+    || fail "$1" "$(cat "$WORK/$1.err")"
+  split_brief; check_brief > "$WORK/problems"
+}
+plan planner "$WORK/planner.in"
+if [ -s "$WORK/problems" ]; then
+  log "brief rejected: $(tr '\n' ';' < "$WORK/problems")"
+  say "brief rejected ($(wc -l < "$WORK/problems" | tr -d ' ') problems); asking the planner once more"
+  BRIEF_REJECTED="$BRIEF"
+  { cat "$WORK/planner.in"
+    printf '\n\n# YOUR FIRST BRIEF WAS REJECTED\n\nThe script checks section ownership. Fix exactly these problems and output the whole corrected brief:\n\n'
+    sed 's/^/- /' "$WORK/problems"
+    printf '\n# YOUR FIRST BRIEF\n\n%s\n' "$BRIEF_REJECTED"
+  } > "$WORK/planner-retry.in"
+  CUR=planner-retry
+  plan planner-retry "$WORK/planner-retry.in"
+  [ ! -s "$WORK/problems" ] || fail planner "section ownership is still invalid after one retry: $(tr '\n' ';' < "$WORK/problems")"
+fi
 log "workers=$N"
+declare -A OWNER_OF=() WLABEL=() NN_WHY=()
+for i in $(seq 1 "$N"); do WLABEL[$i]="$(head -1 "$WORK/wsec$i" | sed -E 's/^### +//; s/ +(—|–|-|:).*$//')"; done
+while IFS=$'\t' read -r id w lab; do OWNER_OF[$id]="$w"; done < "$WORK/owner.tsv"
+while IFS=$'\t' read -r id why; do NN_WHY[$id]="$why"; done < "$WORK/notneeded.tsv"
+
+# the coverage table: written here, by the script, from the checked brief
+{ printf '## COVERAGE\n\n'
+  if [ "$NSECT" = 0 ]; then printf 'No files were given. Workers used web sources only.\n'
+  else
+    printf 'Written by research/run.sh from the checked brief, not by a model. Every section of every source, and who read it in full.\n\n'
+    printf '| section | file | heading | chars | read by |\n|---|---|---|---:|---|\n'
+    while IFS=$'\t' read -r id lab head chars first; do
+      if [ -n "${OWNER_OF[$id]:-}" ]; then by="${WLABEL[${OWNER_OF[$id]}]}"; else by="not needed: ${NN_WHY[$id]}"; fi
+      printf '| %s | %s | %s | %s | %s |\n' "$id" "$lab" "$head" "$chars" "$by"
+    done < "$SEC/catalog.tsv"
+  fi
+} > "$WORK/coverage.md"
+log "coverage: owned=${#OWNER_OF[@]} not_needed=${#NN_WHY[@]} of $NSECT"
+
+sources_for() {  # worker number -> its owned sections, in full
+  local w=$1 any=0 id lab head chars first
+  while IFS=$'\t' read -r id lab head chars first; do
+    [ "${OWNER_OF[$id]:-}" = "$w" ] || continue
+    any=1; printf '\n=== %s — %s — %s (%s chars) ===\n' "$id" "$lab" "$head" "$chars"; cat "$SEC/$id"
+  done < "$SEC/catalog.tsv"
+  [ "$any" = 1 ] || printf '(none: this worker owns no file sections and works from the web)\n'
+}
 
 # ---------- 2. one pass ----------
 run_pass() {  # a|b
@@ -225,8 +336,8 @@ run_pass() {  # a|b
   P="$WORK/pass-$side"; mkdir -p "$P"; CUR="workers-$side"
   for i in $(seq 1 "$N"); do
     { cat "$HERE/prompts/worker.md"
-      printf '\n\n# YOUR SECTION\n\n'; cat "$WORK/sec$i"
-      printf '\n\n# BRIEF\n\n%s\n\n# FILES\n%s\n' "$BRIEF" "${FILES_TXT:-(none)}"
+      printf '\n\n# YOUR SECTION\n\n'; cat "$WORK/wsec$i"
+      printf '\n\n# BRIEF\n\n%s\n\n# YOUR SOURCE SECTIONS\n' "$BRIEF"; sources_for "$i"
     } > "$P/w$i.in"
     ( run_stage "worker-$side$i" "${!wc}" "${!wm}" "${!we}" web "$P" < "$P/w$i.in" > "$P/w$i.out" 2> "$P/w$i.err"
       echo $? > "$P/w$i.rc" ) &
@@ -238,8 +349,9 @@ run_pass() {  # a|b
     ANS[$side:$i]="$(cat "$P/w$i.out")"
   done
   { cat "$HERE/prompts/synth.md"
-    printf '\n\n# QUESTION\n\n%s\n\n# FILES\n%s\n\n# BRIEF\n\n%s\n\n# WORKER ANSWERS\n' "$QTEXT" "${FILES_TXT:-(none)}" "$BRIEF"
-    for i in $(seq 1 "$N"); do printf '\n## Worker %s\n\n%s\n' "$i" "${ANS[$side:$i]}"; done
+    printf '\n\n# QUESTION\n\n%s\n\n# CATALOG — who read which section\n\n' "$QTEXT"; sed '1,2d' "$WORK/coverage.md"
+    printf '\n\n# BRIEF\n\n%s\n\n# WORKER ANSWERS\n' "$BRIEF"
+    for i in $(seq 1 "$N"); do printf '\n## %s\n\n%s\n' "${WLABEL[$i]:-Worker $i}" "${ANS[$side:$i]}"; done
     printf '\n\n# PRIOR RESEARCH\n\n%s\n\n# KNOWN CONCEPTS\n\n%s\n' "$PRIOR" "$KNOWN"
   } > "$P/synth.in"
   local map; CUR="synth-$side"
@@ -259,6 +371,7 @@ if [ "$PAIR" = 1 ]; then
   say "both passes saved in $OUT"
 fi
 else
+  [ ! -f "$OUT/coverage.md" ] || cp "$OUT/coverage.md" "$WORK/coverage.md"
   BRIEF="$(cat "$OUT/brief.md")"; MAPS[a]="$(cat "$OUT/pass-a/map.md")"; MAPS[b]="$(cat "$OUT/pass-b/map.md")"
   [ ! -e "$OUT/FAILED" ] || mv "$OUT/FAILED" "$OUT/FAILED.before-reader-only"
   log "reader-only: merging the saved passes in $OUT"
@@ -283,6 +396,9 @@ else
   FINAL="${MAPS[a]}"
 fi
 CUR=write
+if [ -s "$WORK/coverage.md" ]; then
+  FINAL="$(printf '%s\n' "$FINAL" | awk -v cf="$WORK/coverage.md" '/^## YOUR CALL/ && !done { while ((getline l < cf) > 0) print l; print ""; done = 1 } { print }')"
+fi
 
 # ---------- 4. write, index, stop ----------
 write_held

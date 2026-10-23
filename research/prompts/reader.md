@@ -27,5 +27,5 @@ Do this, in order:
    end with `## YOUR CALL`. Ask which route, in the asker's own words, and
    stop.
 
-Do not build, install or adopt anything. Do not say which model, product or
-vendor you are.
+Do not write a COVERAGE section; the script adds it. Do not build, install
+or adopt anything. Do not say which model, product or vendor you are.
