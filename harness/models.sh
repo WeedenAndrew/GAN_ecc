@@ -18,6 +18,23 @@
 #                              before it is built, not after.
 #
 # Effort is pinned too. Effort is where most hidden token spend lives.
+#
+# The reviewer may change these, sized to the project's scope — but only by
+# proposal. It writes review/<spec>/models.proposed.sh, one line per change:
+#
+#   TESTER_EFFORT=high   # why: three behaviour failures on the merge rule
+#
+# and a human applies it with harness/models-apply.sh, which validates every
+# line, shows the diff and asks. The reviewer cannot write this file
+# (policy/scopes.json says why): it is sourced by run.sh, so an edit here is
+# code the next round runs.
+#
+# How scope should move the settings, cheapest first:
+#   small, pure, well-specified spec, clean verdict   keep, or lower effort
+#   repeated BEHAVIOUR failures on one rule           raise that side's effort
+#   repeated CONTRACT failures                        fix the spec, not the model
+#   large or multi-module spec, effort already high   then raise the tier
+# A tier change needs evidence from a recorded round, not a hunch.
 
 BUILDER_MODEL="${BUILDER_MODEL:-gpt-6.1-sol}"
 BUILDER_EFFORT="${BUILDER_EFFORT:-medium}"

@@ -255,3 +255,23 @@ test('grader role holds no Bash, and still reads the spec', () => {
   );
   assert.deepEqual(read, { allowed: true });
 });
+
+// 2026-10-23: the reviewer may change models and effort only by proposal. It
+// writes under review/ and nowhere else, and models.sh is denied with a
+// reason that names the route a human takes.
+test('reviewer writes proposals under review/ only, never models.sh or the harness', () => {
+  const asReviewer = (tool, file) => guard.evaluate(
+    { tool_name: tool, tool_input: { file_path: file, content: 'x' }, agent_type: 'gan-reviewer', agent_id: 'abc' },
+    { env: EMPTY_ENV }
+  );
+  assert.deepEqual(asReviewer('Write', 'review/vincheck-normalize/models.proposed.sh'), { allowed: true });
+
+  const models = asReviewer('Write', 'harness/models.sh');
+  assert.equal(models.allowed, false);
+  assert.match(reason(models), /only by proposal/);
+
+  for (const file of ['harness/run.sh', 'harness/classify.py', 'harness/quest.sh', 'docs/notes.md']) {
+    assert.equal(asReviewer('Write', file).allowed, false, `reviewer must not write ${file}`);
+  }
+  assert.deepEqual(asReviewer('Read', 'harness/models.sh'), { allowed: true });
+});

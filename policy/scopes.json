@@ -42,7 +42,8 @@
 
     "agent_map": {
       "gan-generator": "generator",
-      "gan-verifier": "verifier"
+      "gan-verifier": "verifier",
+      "gan-reviewer": "reviewer"
     },
 
     "unresolved": "deny",
@@ -122,7 +123,16 @@
 
     "reviewer": {
       "description": "Reads everything and reports on it: architectural drift, dead code, accumulated cruft. Runs BETWEEN rounds, never during one, in a session that terminates when the report is written.",
-      "tools": ["Read", "Grep", "Glob", "Bash"],
+      "tools": ["Read", "Write", "Grep", "Glob", "Bash"],
+      "$why_write_only_review": [
+        "Narrowed 2026-10-23 when the reviewer gained Write so it can file model",
+        "proposals. Before that it held no Write tool, and its Bash was always",
+        "refused (a shell command has no path the guard can scope), so it could",
+        "write nothing. The earlier harness/** and docs/** write allows would have",
+        "let it rewrite run.sh, classify.py and quest.sh: the grader. Its own deny",
+        "reasons already say cleanup is proposed in the report and applied by a",
+        "human; the allows now agree with them."
+      ],
 
       "$why_it_may_see_both_sides": [
         "The isolation exists to protect a verdict. Once a round's grade is",
@@ -149,9 +159,7 @@
 
       "allow": [
         { "path": "**", "mode": "r" },
-        { "path": "review/**", "mode": "rw" },
-        { "path": "harness/**", "mode": "rw" },
-        { "path": "docs/**", "mode": "rw" }
+        { "path": "review/**", "mode": "rw" }
       ],
 
       "deny": [
@@ -169,6 +177,11 @@
           "path": "{CLAUDE,AGENTS}.md",
           "mode": "w",
           "reason": "The instruction-level wall between the two harnesses. See forbidden_patterns; a reviewer tidying these into one file is the exact failure that section exists to catch."
+        },
+        {
+          "path": "harness/models.sh",
+          "mode": "w",
+          "reason": "The reviewer may change which model and effort each role uses, but only by proposal: write review/<spec>/models.proposed.sh, and a human applies it with harness/models-apply.sh, which validates every line and shows the diff first. models.sh is sourced by run.sh, so a direct edit would be code the next round executes, chosen by a model, with no human in between. A system that edits its own settings has no settings."
         }
       ]
     }

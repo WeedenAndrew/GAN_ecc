@@ -70,8 +70,19 @@ mid-round. Its report is never handed to an agent still in the loop. It does
 not grade either: the verdict stays with tooling. See the `reviewer` role in
 `policy/scopes.json`.
 
-**Status: designed, not wired.** The role and its model are fixed; no script
-runs it yet.
+**It can resize the models, by proposal.** Based on the project's scope and
+on what the round showed, the reviewer may propose changing any role's model
+or effort: raise the tester's effort after repeated failures on one rule,
+lower effort for small clean specs, step up a tier only for large specs with
+evidence. It writes the proposal to `review/<spec>/models.proposed.sh`, one
+line per change with a reason. You apply it with
+`bash harness/models-apply.sh <file>`, which checks every line, shows the
+change and asks first. The reviewer cannot edit `models.sh` itself: that file
+is run as code by `run.sh`, so the policy only lets the reviewer write under
+`review/`.
+
+**Status: designed, not wired.** The role, its model and its proposal route
+are fixed and tested; no script runs the reviewer yet.
 
 ## Models
 
@@ -157,6 +168,7 @@ means only "the tester's tests passed on the builder's code".
 ```
 harness/run.sh         one round
 harness/models.sh      which model fills each role
+harness/models-apply.sh  apply a reviewer's model proposal, after you see it
 harness/classify.py    the three-way verdict and contract blame
 harness/quest.sh       the Gated Quest
 harness/drill.sh       deliberate breaks, one side at a time
