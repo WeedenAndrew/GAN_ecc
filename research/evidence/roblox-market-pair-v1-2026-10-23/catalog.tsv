@@ -1,0 +1,42 @@
+F1.S1	../../~~vaults~~/engineering_Journal/Projects/roblox.md	(before the first heading)	228	---
+F1.S2	../../~~vaults~~/engineering_Journal/Projects/roblox.md	roblox — Thievin' Spiders	446	Asymmetric PvP. A team of spiders infiltrates a house to steal valuables while
+F1.S3	../../~~vaults~~/engineering_Journal/Projects/roblox.md	State	528	347 lines of Luau. **No tests. No git repository.**
+F1.S4	../../~~vaults~~/engineering_Journal/Projects/roblox.md	The gate that matters	413	`BUILD-ORDER.md` gets this right: the spider wall/ceiling camera **on a phone**
+F1.S5	../../~~vaults~~/engineering_Journal/Projects/roblox.md	Definition of Done — PROPOSED, needs your sign-off	327	Milestone 1 only.
+F1.S6	../../~~vaults~~/engineering_Journal/Projects/roblox.md	Park reason	62	Milestone 1 opens a six-month path. Not now.
+F1.S7	../../~~vaults~~/engineering_Journal/Projects/roblox.md	Log	5468	- **2026-08-17** — Milestone 0 built, 347 lines. README corrected: it claimed
+F2.S1	../../roblox/README.md	Roblox Project	587	> **Status:** Phase 0 verification and the local traversal spike are in progress. Studio startup, si
+F2.S2	../../roblox/README.md	Layout	866	```
+F2.S3	../../roblox/README.md	Where code goes	696	  Kind of code   Folder   Why  
+F2.S4	../../roblox/README.md	Naming	528	- Files use `PascalCase.luau` — the filename becomes the Instance name in Studio.
+F2.S5	../../roblox/README.md	Getting it into Studio	1268	The project-local Rojo 7.7.1 CLI and matching Studio plugin are installed. The generated experiment 
+F2.S6	../../roblox/README.md	Non-negotiables	457	1. **The server never trusts the client.** Every remote handler validates that the
+F3.S1	../../roblox/docs/GAME-DESIGN.md	Thievin' Spiders — Game Design	128	> **Status:** first draft. Sections marked ❓ are open decisions that block architecture.
+F3.S2	../../roblox/docs/GAME-DESIGN.md	Lineage	1451	Two influences, and the key structural idea is that **each role gets its own genre**:
+F3.S3	../../roblox/docs/GAME-DESIGN.md	1. The game in two sentences	371	A team of spiders infiltrates a massive house to steal valuables and haul them back to
+F3.S4	../../roblox/docs/GAME-DESIGN.md	2. Core loop	1164	**Per round (~5–8 min):**
+F3.S5	../../roblox/docs/GAME-DESIGN.md	Escalation — Pest Control's arsenal grows *during* the round	1149	*Kill It With Fire* escalates across a campaign. We compress it into one round, and tie
+F3.S6	../../roblox/docs/GAME-DESIGN.md	Destruction — the invoice, and why wrecking the house still costs you	4975	Collateral damage isn't just comedy. It **changes the map mid-round**:
+F3.S7	../../roblox/docs/GAME-DESIGN.md	3. Persistence	779	**Yes — progress saves.**
+F3.S8	../../roblox/docs/GAME-DESIGN.md	4. Scope of the world	473	**Single place, round-based.** One server = one house = one match, ~8 players.
+F3.S9.1	../../roblox/docs/GAME-DESIGN.md	5. Multiplayer shape (part 1/2)	11980	**1 pest control vs. 4–7 spiders.** Asymmetric PvP.
+F3.S9.2	../../roblox/docs/GAME-DESIGN.md	5. Multiplayer shape (part 2/2)	7489	  Loadout   Tier 1 (start)   Tier 2 (escalated)   Ultimate   Playstyle   Damages  
+F3.S10.1	../../roblox/docs/GAME-DESIGN.md	6. Monetization (part 1/2)	11989	- **Individual tools & abilities** — both roles, bought with universal currency
+F3.S10.2	../../roblox/docs/GAME-DESIGN.md	6. Monetization (part 2/2)	8017	to rounds with no other human players, enforced server-side.
+F3.S11	../../roblox/docs/GAME-DESIGN.md	7. Starting point	78	Empty Studio place. No existing scripts or place file.
+F3.S12	../../roblox/docs/GAME-DESIGN.md	8. Decisions & remaining questions	4240	*Kill It With Fire* runs dense physics destruction and real fire propagation on a PC,
+F3.S13	../../roblox/docs/GAME-DESIGN.md	9. Cold start & discovery — the commercial risks	4953	The goal is revenue. On Roblox, revenue is gated by **discovery and retention**, not by
+F3.S14	../../roblox/docs/GAME-DESIGN.md	10. Still open ❓	311	2. ~~**What Pest Control does at round start.**~~ **RESOLVED** — 30–45s prep phase with
+F4.S1	../../roblox/docs/PRODUCTION-AND-GROWTH-RESEARCH.md	Thievin’ Spiders — production, AI tooling and audience growth	270	Researched 2026-10-23 for Andrew’s existing Roblox project. Recommendations expand the [saved deve
+F4.S2	../../roblox/docs/PRODUCTION-AND-GROWTH-RESEARCH.md	Recommended direction	1009	Build a small social heist: **you and your friends are tiny spiders stealing oversized valuables whi
+F4.S3	../../roblox/docs/PRODUCTION-AND-GROWTH-RESEARCH.md	Current evidence	828	The [repository refresh](./PRODUCTION-NEEDS-2026-10-23.md) confirms an early service scaffold, in-me
+F4.S4	../../roblox/docs/PRODUCTION-AND-GROWTH-RESEARCH.md	Product priorities	1377	1. **Being a spider feels different:** walls, ceilings and furniture provide understandable routes a
+F4.S5	../../roblox/docs/PRODUCTION-AND-GROWTH-RESEARCH.md	Core tool decisions	1930	  Area   Adopt first   Acceptance evidence  
+F4.S6	../../roblox/docs/PRODUCTION-AND-GROWTH-RESEARCH.md	Modeling tools and asset pipeline	4166	**Blender holds editable source for custom meshes and rigs.** Studio owns native scene assembly unde
+F4.S7	../../roblox/docs/PRODUCTION-AND-GROWTH-RESEARCH.md	AI models, RAG and connections	5151	The **model proposes work; retrieval supplies knowledge; tools inspect/act; orchestration controls s
+F4.S8	../../roblox/docs/PRODUCTION-AND-GROWTH-RESEARCH.md	Orchestration and runtime structure	2300	Recommended production sequence:
+F4.S9	../../roblox/docs/PRODUCTION-AND-GROWTH-RESEARCH.md	Audience and advertising	5878	Initial audience hypothesis: friend groups who enjoy teamwork, readable chase and slapstick, rather 
+F4.S10	../../roblox/docs/PRODUCTION-AND-GROWTH-RESEARCH.md	Measurement and experiments	3026	Use native Creator Analytics initially. Proposed spider onboarding: join → controls ready → move
+F4.S11	../../roblox/docs/PRODUCTION-AND-GROWTH-RESEARCH.md	Development gates and spending	1720	  Gate   Output   Evidence to proceed  
+F4.S12	../../roblox/docs/PRODUCTION-AND-GROWTH-RESEARCH.md	Next action and limits	701	Use the [next-playable brief](./NEXT-PLAYABLE-BRIEF.md) to verify the authoring path and build the c
+F5.S1	listing of ../../roblox	(whole file)	1720	.
