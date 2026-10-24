@@ -87,17 +87,40 @@ def ensure_venv() -> Path:
     die("no Python 3.11-3.13 found (the Nitric SDK needs 3.11+, and 3.14 breaks its protobuf)")
 
 
+PROJECT = "gan-ecc-grade"
+CONTAINER = f"nitric-{PROJECT}-local-sql"   # named by the CLI: pkg/cloud/sql/sql.go
+
+
+def remove_container(why: str) -> None:
+    """Remove ONLY the grading project's own Postgres container, by exact name."""
+    q = run(["docker", "ps", "-aq", "--filter", f"name=^/{CONTAINER}$"], timeout=60)
+    if q.returncode == 0 and q.stdout.strip():
+        r = run(["docker", "rm", "-f", CONTAINER], timeout=120)
+        print(f"   [nitric runner] removed {CONTAINER} ({why}){'' if r.returncode == 0 else ': FAILED ' + r.stderr.strip()[-200:]}")
+
+
 def stop(proc) -> None:
-    if proc.poll() is not None:
-        return
-    if WIN:
-        subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
-    else:
-        os.killpg(proc.pid, signal.SIGTERM)
+    """Interrupt first: `nitric start` then stops its Postgres container, which
+    removes itself (AutoRemove). A hard kill skips that and leaves the container
+    behind, so the next run collides with its name. Kill only as a last resort."""
+    if proc.poll() is None:
         try:
-            proc.wait(10)
-        except subprocess.TimeoutExpired:
-            os.killpg(proc.pid, signal.SIGKILL)
+            if WIN:
+                os.kill(proc.pid, signal.CTRL_BREAK_EVENT)
+            else:
+                os.killpg(proc.pid, signal.SIGINT)
+            proc.wait(30)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    if proc.poll() is None:
+        if WIN:
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
+        else:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except OSError:
+                pass
+    remove_container("left behind after nitric start stopped")
 
 
 def main() -> None:
@@ -123,7 +146,8 @@ def main() -> None:
         shutil.rmtree(proj)
     (proj / "services").mkdir(parents=True)
     (proj / "services" / "grade.py").write_text(SERVICE.replace("__RUN__", str(rd)), encoding="utf-8")
-    (proj / "nitric.yaml").write_text(f"name: gan-ecc-grade\nservices:\n  - match: services/*.py\n    start: {vp} $SERVICE_PATH\n",
+    remove_container("left over from an earlier run")
+    (proj / "nitric.yaml").write_text(f"name: {PROJECT}\nservices:\n  - match: services/*.py\n    start: {vp} $SERVICE_PATH\n",
                                       encoding="utf-8")
     (rd / "report.xml").unlink(missing_ok=True)
     log_path = proj / "nitric-start.log"
