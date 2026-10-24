@@ -1,0 +1,41 @@
+PS C:\Users\andre\Desktop\projects\GAN_ecc> & "C:\Program Files\Git\bin\bash.exe" harness/run.sh harness/specs/iaa-margin
+   tester  claude-sonnet-5-5 (medium)    builder gpt-6.1-sol (medium)
+   builder CLI: /c/Users/andre/AppData/Roaming/npm/codex
+
+== A  tester  (sees spec.md only — never the implementation) ==
+   tester exit 0; output held in memory, not on disk
+
+== B  builder  (fresh process — the tests do not exist on disk yet) ==
+   builder exit 0
+   wrote tests 143 lines, impl 32 lines
+
+== IFC  infrastructure gate  (rule 29 — tooling only) ==
+   IFC: PASS — profile nitric; resources: none; no hand-made infrastructure
+
+== C  grading  (tooling only — no model has a vote) ==
+.................................                                        [100%]
+33 passed in 0.09s
+
+==============================================================
+  RESULT BREAKDOWN
+==============================================================
+  passed      33
+  contract     0   names/signatures did not line up
+  behaviour    0   ran, but the answer was wrong
+  total       33
+
+==============================================================
+  VERDICT  clean. Spec-only building worked for this feature.
+==============================================================
+
+
+--------------------------------------------------------------
+  CONTRACT ATTRIBUTION - who actually broke the contract
+--------------------------------------------------------------
+    Contract declares: costs, dict, evaluate_margin, feature, float, list, market_prices, purchase_price, str
+    No attributable contract failures.
+
+== artefacts ==
+   tests   /c/Users/andre/Desktop/projects/GAN_ecc/harness/specs/iaa-margin/run/tests/test_feature.py
+   impl    /c/Users/andre/Desktop/projects/GAN_ecc/harness/specs/iaa-margin/run/impl/feature.py
+   report  /c/Users/andre/Desktop/projects/GAN_ecc/harness/specs/iaa-margin/run/report.xml

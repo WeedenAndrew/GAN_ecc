@@ -150,7 +150,10 @@ def call_agent(role: str, prompt: str, rnd: int) -> dict:
     finally:
         shutil.rmtree(box, ignore_errors=True)
     say(f"{role} exit {p.returncode}; output held in memory, not on disk")
-    return {"out": p.stdout, "err": p.stderr, "rc": p.returncode}
+    actions = ratchet.codex_actions(p.stderr) if role == "builder" else []
+    for a in actions:
+        say(f"WARNING: the builder did more than print code: {a}")
+    return {"out": p.stdout, "err": p.stderr, "rc": p.returncode, "actions": actions}
 
 
 def clear_round(rdir: Path) -> list[str]:
@@ -259,7 +262,7 @@ def note(text: str) -> None:
 
 # --- the loop ---------------------------------------------------------------------------------
 
-def summarise(rnd: int, g: dict) -> dict:
+def summarise(rnd: int, g: dict, builder_actions: list[str]) -> dict:
     res = [ratchet.Outcome(**o) for o in (g["results"] or [])]
     by_kind: dict[str, list[str]] = {}
     for o in res:
@@ -268,7 +271,8 @@ def summarise(rnd: int, g: dict) -> dict:
             if ratchet.check_name(o) not in names:
                 names.append(ratchet.check_name(o))
     return {"round": rnd, "ifc_blocked": g["ifc_blocked"],
-            "passed": sum(o.kind == "pass" for o in res), "total": len(res), "failing": by_kind}
+            "passed": sum(o.kind == "pass" for o in res), "total": len(res), "failing": by_kind,
+            "builder_actions": builder_actions}
 
 
 @entrypoint(checkpointer=InMemorySaver())
@@ -295,7 +299,7 @@ def loop(ctx: dict) -> dict:
         if t["rc"] != 0 or b["rc"] != 0:
             return stop("AGENT", f"tester exit {t['rc']}, builder exit {b['rc']}", {}, None)
         s = {"rnd": 1, "tests": strip_fences(t["out"]), "impl": strip_fences(b["out"]), "frozen": {},
-             "streak": {}, "history": [], "round1_classify": "", "g": None}
+             "streak": {}, "history": [], "round1_classify": "", "g": None, "actions": b.get("actions", [])}
         graded = False
 
     while True:
@@ -306,7 +310,8 @@ def loop(ctx: dict) -> dict:
             if g["results"] is None:
                 return stop("AGENT", f"round {s['rnd']} could not be graded:\n{g['classify']}", s, g)
             results = [ratchet.Outcome(**o) for o in g["results"]]
-            s["history"].append(summarise(s["rnd"], g))
+            s["history"].append(summarise(s["rnd"], g, s.get("actions", [])))
+            s["actions"] = []
             if s["rnd"] == 1:
                 # Recorded before any feedback flows: the spec-quality number (BUILD-V1.md).
                 s["round1_classify"] = g["classify"]
@@ -366,6 +371,7 @@ def loop(ctx: dict) -> dict:
             if b["rc"] != 0:
                 return stop("AGENT", f"builder exit {b['rc']} in round {rnd}", s, g)
             s["impl"] = strip_fences(b["out"])
+            s["actions"] = b.get("actions", [])
 
 
 # --- the driver -------------------------------------------------------------------------------
@@ -376,6 +382,8 @@ def ask(payload: dict, run_dir: Path, answer_stream) -> str:
     say(f"passed {s['passed']} of {s['total']}" + ("; IFC blocked the build" if s["ifc_blocked"] else ""))
     for kind, ids in s["failing"].items():
         say(f"{kind}: {', '.join(ids)}")
+    for a in s.get("builder_actions", []):
+        say(f"the builder ran: {a}")
     review = None
     if payload.get("tests"):
         # BUILD-V1.md § Open: review round 1's tests before round 2. No agent
@@ -418,6 +426,8 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("spec_dir")
     ap.add_argument("--resume", action="store_true", help="continue the last run of this spec from its last saved round")
+    ap.add_argument("--allow-prior-tests", action="store_true",
+                    help="run even though earlier runs' tests for this spec are on disk (they are listed, and recorded)")
     a = ap.parse_args(argv)
     spec_dir = Path(a.spec_dir).resolve()
     spec = spec_dir / "spec.md"
@@ -433,6 +443,15 @@ def main(argv: list[str]) -> int:
     house = subprocess.run([py, str(HERE / "ifc_check.py"), "--spec", str(spec), "--house-rules"],
                            capture_output=True, text=True, encoding="utf-8").stdout.strip()
     run_dir = spec_dir / "run"
+    priors = ratchet.prior_tests(spec_dir, HERE)
+    if priors:
+        print("Earlier tests for this spec are on disk, where the builder's sandbox can read them:", file=sys.stderr)
+        for f in priors:
+            print(f"   {f}", file=sys.stderr)
+        if not a.allow_prior_tests:
+            print("Move them off this machine, or pass --allow-prior-tests to run anyway (recorded in run.json,\n"
+                  "and every command the builder runs is listed at each sign-off).", file=sys.stderr)
+            return 2
     ctx = {"spec": str(spec), "spec_text": spec.read_text(encoding="utf-8"), "house": house,
            "run_dir": str(run_dir), "resume": None}
 
@@ -460,7 +479,8 @@ def main(argv: list[str]) -> int:
         shutil.rmtree(run_dir, ignore_errors=True)
         run_dir.mkdir(parents=True)
         ctx["run_id"] = uuid.uuid4().hex[:12]
-        (run_dir / "run.json").write_text(json.dumps({"run_id": ctx["run_id"], "spec": str(spec)}) + "\n")
+        (run_dir / "run.json").write_text(json.dumps({"run_id": ctx["run_id"], "spec": str(spec),
+                                                      "prior_tests_on_disk": priors}, indent=2) + "\n")
 
     config = {"configurable": {"thread_id": str(uuid.uuid4())}}
     result = loop.invoke(ctx, config)

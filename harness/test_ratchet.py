@@ -1,6 +1,7 @@
 """Unit tests for ratchet.py: the v1 rules on their own, against real pytest reports."""
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import textwrap
@@ -53,8 +54,11 @@ def results(tmp_path_factory):
     (d / "tests").mkdir(); (d / "impl").mkdir()
     (d / "tests" / "test_feature.py").write_text(TESTS)
     (d / "impl" / "feature.py").write_text(IMPL)
-    subprocess.run([sys.executable, "-m", "pytest", "tests", "-q", "--junit-xml=r.xml", "-p", "no:cacheprovider"],
-                   cwd=d, env={"PYTHONPATH": str(d / "impl"), "PATH": "/usr/bin:/bin"}, capture_output=True)
+    # The full environment: on Windows, Python cannot start without SYSTEMROOT
+    # (a stripped-down env broke this fixture on Andrew's machine, 2026-10-24).
+    p = subprocess.run([sys.executable, "-m", "pytest", "tests", "-q", "--junit-xml=r.xml", "-p", "no:cacheprovider"],
+                       cwd=d, env=dict(os.environ, PYTHONPATH=str(d / "impl")), capture_output=True, text=True)
+    assert (d / "r.xml").is_file(), f"the inner pytest wrote no report (exit {p.returncode}):\n{p.stdout}{p.stderr}"
     return {o.test_id.split("::")[1]: o for o in ratchet.outcomes(str(d / "r.xml"), str(SPEC))}
 
 
@@ -133,3 +137,29 @@ def test_streak():
     s = ratchet.next_streak(s, [O("behaviour")], True)
     assert s == {"m::test_a": 2}
     assert ratchet.next_streak(s, [O("pass")], True) == {}           # fixed: the count resets
+
+
+def test_codex_actions_reads_the_cli_log():
+    # The format codex exec prints on stderr (event_processor_with_human_output.rs).
+    log = ("OpenAI Codex v0.164.0\n--------\nuser\nImplement...\n"
+           "\x1b[3m\x1b[35mexec\x1b[0m\n\x1b[1mbash -lc 'cat ../evidence/x/test_feature.py'\x1b[0m in C:\\tmp\n"
+           " succeeded in 12ms:\nimport pytest\n"
+           "web search: nitric kv\napply patch\ncodex\ndef f(): pass\ntokens used\n5,759\n")
+    assert ratchet.codex_actions(log) == ["exec: bash -lc 'cat ../evidence/x/test_feature.py' in C:\\tmp",
+                                          "web search: nitric kv", "apply patch"]
+    assert ratchet.codex_actions("OpenAI Codex v0.164.0\ncodex\ndef f(): pass\ntokens used\n12\n") == []
+
+
+def test_prior_tests_are_found(tmp_path):
+    h = tmp_path / "harness"
+    spec = h / "specs" / "iaa-margin"
+    (spec / "stub").mkdir(parents=True)
+    (h / "evidence" / "iaa-margin-2026-10-23" / "tests").mkdir(parents=True)
+    (h / "evidence" / "iaa-margin-2026-10-23" / "tests" / "test_feature.py").write_text("x")
+    (h / "evidence" / "other-2026-10-23" / "tests").mkdir(parents=True)
+    (h / "evidence" / "other-2026-10-23" / "tests" / "test_feature.py").write_text("x")
+    (h / "drills" / "iaa-margin" / "case").mkdir(parents=True)
+    (h / "drills" / "iaa-margin" / "case" / "test_feature.py").write_text("x")
+    (spec / "stub" / "test_stub.py").write_text("x")
+    found = ratchet.prior_tests(spec, h)
+    assert len(found) == 3 and not any("other-" in f for f in found)

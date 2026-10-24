@@ -1,0 +1,135 @@
+PS C:\Users\andre\Desktop\projects\GAN_ecc> & "C:\Program Files\Git\bin\bash.exe" harness/drill-rounds.sh
+   making the loop's venv: /c/Users/andre/Desktop/projects/GAN_ecc/harness/.venv-rounds
+============================================ test session starts =============================================
+platform win32 -- Python 3.13.7, pytest-9.1.1, pluggy-1.7.0 -- C:\Users\andre\Desktop\projects\GAN_ecc\harness\.venv-rounds\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\Users\andre\Desktop\projects\GAN_ecc
+plugins: anyio-4.15.1, langsmith-0.14.12
+collected 29 items
+
+harness/test_ratchet.py::test_kinds ERROR                                                               [  3%]
+harness/test_ratchet.py::test_only_hand_written_messages_cross ERROR                                    [  6%]
+harness/test_ratchet.py::test_freeze_and_splice PASSED                                                  [ 10%]
+harness/test_ratchet.py::test_splice_refuses[def test_other():\n    pass\n] PASSED                      [ 13%]
+harness/test_ratchet.py::test_splice_refuses[def test_invented():\n    pass\ndef test_x():\n    pass\n] PASSED [ 17%]
+harness/test_ratchet.py::test_splice_refuses[import os\ndef test_invented():\n    pass\n] PASSED        [ 20%]
+harness/test_ratchet.py::test_splice_refuses_a_method PASSED                                            [ 24%]
+harness/test_ratchet.py::test_decide_order PASSED                                                       [ 27%]
+harness/test_ratchet.py::test_streak PASSED                                                             [ 31%]
+harness/test_rounds.py::test_case[cap] PASSED                                                           [ 34%]
+harness/test_rounds.py::test_case[fix] PASSED                                                           [ 37%]
+harness/test_rounds.py::test_case[halt] PASSED                                                          [ 41%]
+harness/test_rounds.py::test_case[ifc] PASSED                                                           [ 44%]
+harness/test_rounds.py::test_case[noanswer] PASSED                                                      [ 48%]
+harness/test_rounds.py::test_case[pass] PASSED                                                          [ 51%]
+harness/test_rounds.py::test_case[snoop] PASSED                                                         [ 55%]
+harness/test_rounds.py::test_case[stall] PASSED                                                         [ 58%]
+harness/test_rounds.py::test_case[stopped] PASSED                                                       [ 62%]
+harness/test_rounds.py::test_case[tester-fault] PASSED                                                  [ 65%]
+harness/test_rounds.py::test_fix_feedback_is_the_budget PASSED                                          [ 68%]
+harness/test_rounds.py::test_tester_fault_rewrites_one_test_only PASSED                                 [ 72%]
+harness/test_rounds.py::test_stall_counts_builder_rounds PASSED                                         [ 75%]
+harness/test_rounds.py::test_regression_in_frozen_test_is_the_builders PASSED                           [ 79%]
+harness/test_rounds.py::test_signoff_blocks_until_answered PASSED                                       [ 82%]
+harness/test_rounds.py::test_snooping_builder_finds_nothing PASSED                                      [ 86%]
+harness/test_rounds.py::test_saved_records_hold_no_test_text PASSED                                     [ 89%]
+harness/test_rounds.py::test_kill_mid_round_then_resume_matches PASSED                                  [ 93%]
+harness/test_rounds.py::test_resume_refuses_with_nothing_saved PASSED                                   [ 96%]
+harness/test_rounds.py::test_rule29_gate_on_the_loops_own_state PASSED                                  [100%]
+
+=================================================== ERRORS ===================================================
+________________________________________ ERROR at setup of test_kinds ________________________________________
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x000001324F34DE00>, _basetemp=WindowsPath('C:/Users/andre/AppData/Local/Temp/pytest-of-andre/pytest-6'), _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="module")
+    def results(tmp_path_factory):
+        d = tmp_path_factory.mktemp("r")
+        (d / "tests").mkdir(); (d / "impl").mkdir()
+        (d / "tests" / "test_feature.py").write_text(TESTS)
+        (d / "impl" / "feature.py").write_text(IMPL)
+        subprocess.run([sys.executable, "-m", "pytest", "tests", "-q", "--junit-xml=r.xml", "-p", "no:cacheprovider"],
+                       cwd=d, env={"PYTHONPATH": str(d / "impl"), "PATH": "/usr/bin:/bin"}, capture_output=True)
+>       return {o.test_id.split("::")[1]: o for o in ratchet.outcomes(str(d / "r.xml"), str(SPEC))}
+                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+harness\test_ratchet.py:58:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+harness\ratchet.py:69: in outcomes
+    for case in ET.parse(report_xml).iter("testcase"):
+                ^^^^^^^^^^^^^^^^^^^^
+C:\Python313\Lib\xml\etree\ElementTree.py:1210: in parse
+    tree.parse(source, parser)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <xml.etree.ElementTree.ElementTree object at 0x000001324F2DCEC0>
+source = 'C:\\Users\\andre\\AppData\\Local\\Temp\\pytest-of-andre\\pytest-6\\r0\\r.xml', parser = None
+
+    def parse(self, source, parser=None):
+        """Load external XML document into element tree.
+
+        *source* is a file name or file object, *parser* is an optional parser
+        instance that defaults to XMLParser.
+
+        ParseError is raised if the parser fails to parse the document.
+
+        Returns the root element of the given source document.
+
+        """
+        close_source = False
+        if not hasattr(source, "read"):
+>           source = open(source, "rb")
+                     ^^^^^^^^^^^^^^^^^^
+E           FileNotFoundError: [Errno 2] No such file or directory: 'C:\\Users\\andre\\AppData\\Local\\Temp\\pytest-of-andre\\pytest-6\\r0\\r.xml'
+
+C:\Python313\Lib\xml\etree\ElementTree.py:562: FileNotFoundError
+__________________________ ERROR at setup of test_only_hand_written_messages_cross ___________________________
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x000001324F34DE00>, _basetemp=WindowsPath('C:/Users/andre/AppData/Local/Temp/pytest-of-andre/pytest-6'), _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="module")
+    def results(tmp_path_factory):
+        d = tmp_path_factory.mktemp("r")
+        (d / "tests").mkdir(); (d / "impl").mkdir()
+        (d / "tests" / "test_feature.py").write_text(TESTS)
+        (d / "impl" / "feature.py").write_text(IMPL)
+        subprocess.run([sys.executable, "-m", "pytest", "tests", "-q", "--junit-xml=r.xml", "-p", "no:cacheprovider"],
+                       cwd=d, env={"PYTHONPATH": str(d / "impl"), "PATH": "/usr/bin:/bin"}, capture_output=True)
+>       return {o.test_id.split("::")[1]: o for o in ratchet.outcomes(str(d / "r.xml"), str(SPEC))}
+                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+harness\test_ratchet.py:58:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+harness\ratchet.py:69: in outcomes
+    for case in ET.parse(report_xml).iter("testcase"):
+                ^^^^^^^^^^^^^^^^^^^^
+C:\Python313\Lib\xml\etree\ElementTree.py:1210: in parse
+    tree.parse(source, parser)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <xml.etree.ElementTree.ElementTree object at 0x000001324F2DCEC0>
+source = 'C:\\Users\\andre\\AppData\\Local\\Temp\\pytest-of-andre\\pytest-6\\r0\\r.xml', parser = None
+
+    def parse(self, source, parser=None):
+        """Load external XML document into element tree.
+
+        *source* is a file name or file object, *parser* is an optional parser
+        instance that defaults to XMLParser.
+
+        ParseError is raised if the parser fails to parse the document.
+
+        Returns the root element of the given source document.
+
+        """
+        close_source = False
+        if not hasattr(source, "read"):
+>           source = open(source, "rb")
+                     ^^^^^^^^^^^^^^^^^^
+E           FileNotFoundError: [Errno 2] No such file or directory: 'C:\\Users\\andre\\AppData\\Local\\Temp\\pytest-of-andre\\pytest-6\\r0\\r.xml'
+
+C:\Python313\Lib\xml\etree\ElementTree.py:562: FileNotFoundError
+========================================== short test summary info ===========================================
+ERROR harness/test_ratchet.py::test_kinds - FileNotFoundError: [Errno 2] No such file or directory: 'C:\\Users\\andre\\AppData\\Local\\Temp\\pytest-of...
+ERROR harness/test_ratchet.py::test_only_hand_written_messages_cross - FileNotFoundError: [Errno 2] No such file or directory: 'C:\\Users\\andre\\AppData\\Local\\Temp\\pytest-of...
+================================== 27 passed, 2 errors in 806.72s (0:13:26) ==================================
+PS C:\Users\andre\Desktop\projects\GAN_ecc>

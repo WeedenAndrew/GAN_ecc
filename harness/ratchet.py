@@ -19,6 +19,7 @@ import hashlib
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
+from pathlib import Path
 
 import classify
 
@@ -239,3 +240,39 @@ def next_streak(streak: dict[str, int], results: list[Outcome], builder_reran: b
     if not builder_reran:
         return {t: n for t, n in streak.items() if t in failing}
     return {t: streak.get(t, 0) + 1 for t in failing}
+
+
+# --- what an agent did, from its own log ---------------------------------------------------
+
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def codex_actions(stderr: str) -> list[str]:
+    """Every command, web search, MCP call and patch the builder's CLI reports.
+
+    `codex exec` prints, on stderr, a line "exec" and then "<command> in <cwd>"
+    for each command it runs (openai/codex codex-rs/exec/src/
+    event_processor_with_human_output.rs, render_item_started). Codex reads
+    files only through commands, so an empty list means it read nothing from
+    disk. The builder is told to print code only, so any entry is worth a look.
+    """
+    lines = [_ANSI.sub("", l).rstrip() for l in stderr.splitlines()]
+    out = []
+    for i, line in enumerate(lines):
+        if line == "exec" and i + 1 < len(lines):
+            out.append("exec: " + lines[i + 1][:300])
+        elif line.startswith(("web search:", "mcp:")) or line == "apply patch":
+            out.append(line[:300])
+    return out
+
+
+def prior_tests(spec_dir: Path, harness: Path) -> list[str]:
+    """Test files of EARLIER runs of this spec that are still on disk under the
+    harness: evidence folders, drills, stubs. The builder's sandbox can read
+    them, and they test the same spec. run/ is not listed: a run wipes it."""
+    name = spec_dir.name
+    found = []
+    for pattern in (f"evidence/{name}-*/**/test_*.py", f"drills/{name}/**/test_*.py"):
+        found += [str(p) for p in harness.glob(pattern)]
+    found += [str(p) for p in (spec_dir / "stub").glob("test_*.py")]
+    return sorted(found)
