@@ -1,0 +1,19 @@
+
+==============================================================
+  RESULT BREAKDOWN
+==============================================================
+  passed     109
+  contract     0   names/signatures did not line up
+  behaviour    0   ran, but the answer was wrong
+  total      109
+
+==============================================================
+  VERDICT  clean. Spec-only building worked for this feature.
+==============================================================
+
+
+--------------------------------------------------------------
+  CONTRACT ATTRIBUTION - who actually broke the contract
+--------------------------------------------------------------
+    Contract declares: Cache, Callable, async, clock, delete, expire, feature, float, get, incr, keys, methods, namespace, set, str, time, ttl, with
+    No attributable contract failures.

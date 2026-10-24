@@ -1,0 +1,3 @@
+Published by quest.sh (Gated Quest) from 4c51e60 at 20261024-021210.
+Steps passed: 1 self-check, 2a infra gate, 2b verdict clean.
+Steps NOT built: 3 anchors, 4 mutation. A clean verdict means the tester's tests passed on the builder's code, nothing more.
