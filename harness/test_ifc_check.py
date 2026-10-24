@@ -58,7 +58,9 @@ def test_infrastructure_files_block(tmp_path, fname):
                                   "c = psycopg2.connect('dbname=x')",
                                   "s3 = boto3.client('s3')",
                                   "url = os.environ['DATABASE_URL']",
-                                  "e = create_engine('sqlite://')"])
+                                  "e = create_engine('sqlite://')",
+                                  "subprocess.run(['nitric', 'up'])",
+                                  "os.system('nitric up --ci')"])
 def test_hand_made_infrastructure_blocks(tmp_path, line):
     impl = build(tmp_path, {"feature.py": DECL + line + "\n"})
     assert any(":3 " in p for p in ic.check_build(impl, [("database", "vehicles")], POL))

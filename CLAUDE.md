@@ -78,5 +78,8 @@ Whenever practical, prefer a check that runs over a claim that's made:
   one-line reason in the project note. It is never changed silently.
 - **Removing a declaration that holds data can destroy the data.** Ask
   first, and confirm a backup exists.
+- **Never run `nitric up`.** It deploys to a cloud and starts billing.
+  Nothing is deployed unless Andrew explicitly asks for it in chat and
+  accepts it. Local `nitric run` and `nitric start` are fine.
 - In this repo's loop, specs list resources under `## Resources`, and
   `harness/ifc_check.py` enforces this rule before any grading.

@@ -171,3 +171,5 @@ diff, not by assumption. `run.sh` now passes it automatically.
 - After the build and before grading, `ifc_check.py` blocks the round if the
   code makes infrastructure by hand, or if its declarations differ from
   `## Resources`. The Gated Quest checks it again at step 2a.
+- Neither side has a shell in a round, so neither can deploy. Code that
+  calls `nitric up` is blocked by the same gate.

@@ -102,6 +102,7 @@ scheduled job, file storage, cache, secret, endpoint) and a name.
   for a listed resource.
 - Declare **nothing** the section does not list. `none` means your code uses
   no infrastructure at all.
+- Your code never runs or calls a cloud deploy command (`nitric up`).
 
 The harness checks all three mechanically after your turn. A breach blocks
 the round, and the blame is yours.
