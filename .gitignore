@@ -18,3 +18,6 @@ harness/.venv-nitric/
 .nitric/
 .nitric-project/
 harness/spikes/*/.nitric/
+
+# docs_Chatbot sources: always local, never committed
+projectSources.yaml
