@@ -155,6 +155,38 @@ uncommitted code cannot be reproduced.
 quest: `drill.sh` includes that exact case. Until steps 3 and 4 exist, a pass
 means only "the tester's tests passed on the builder's code".
 
+## Infrastructure from code — rule 29
+
+Every agent that writes code declares the infrastructure it uses in the code
+itself: the database, queue, scheduled job, storage or secret. Nothing gets
+created any other way. In this loop:
+
+- **Every spec has a `## Resources` section.** Each resource is listed as
+  ``- database `vehicles` — stores each price by VIN``, or the section says
+  `none`. `run.sh` refuses a spec without one before any agent runs.
+- **The builder and the tester get the same house rules with the spec.**
+  The rules are `policy/house-rules.md` plus the declaration syntax of the
+  active profile in `policy/ifc.json`.
+- **`harness/ifc_check.py` checks the build after it is written, before
+  grading.** It blocks the round, blaming the builder, if the code:
+  - contains an infrastructure file (Terraform, compose and similar);
+  - makes infrastructure by hand (opens a database, calls a cloud SDK, reads
+    a connection string);
+  - fails to declare a listed resource; or
+  - declares an unlisted one.
+
+  The Gated Quest checks it again at step 2a.
+- **The active profile is a stand-in** (`harness/ifc/infra.py`, in memory),
+  until a real framework is picked from a research run.
+- **Prove it without models:**
+  - `python -m pytest harness/test_ifc_check.py` runs 21 unit tests;
+  - `bash harness/test-ifc-loop.sh` checks the refusal and the house rules
+    through `run.sh`;
+  - `bash harness/drill.sh harness/drills/ifc-vehicles` runs three builds
+    whose tests all pass, and the gate still blocks each;
+  - `bash scripts/ifc-rule-check.sh` confirms every agent file in every repo
+    carries the rule.
+
 ## Research before a spec — `research/`
 
 `bash research/run.sh [--pair] <question-file>` runs one whole

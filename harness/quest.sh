@@ -11,7 +11,9 @@
 #
 # Steps, all hard stops. Anything missing is a failure, never a pass.
 #   1  harness self-check  guard suite passes; wordcount stub is exactly 4/1/2
-#   2  run verdict         report.xml exists, has tests, classify.py says clean
+#   2a infra gate          rule 29: spec has ## Resources; build declares exactly
+#                          those, and makes no infrastructure by hand (ifc_check.py)
+#   2b run verdict         report.xml exists, has tests, classify.py says clean
 #   3  spec anchors        NOT BUILT (stack idea 2)
 #   4  mutation score      NOT BUILT (stack idea 3)
 #   5  publish             evidence -> commit on quest/<spec>-<stamp> -> push
@@ -83,18 +85,26 @@ if [[ $SELFCHECK -eq 1 ]]; then
   counts="$(printf '%s\n' "$STUB_OUT" | awk '($1=="passed"||$1=="contract"||$1=="behaviour") && $2~/^[0-9]+$/ {printf "%s/", $2}')"
   [[ "$counts" == "4/1/2/" ]] || fail "1 stub baseline" "wordcount stub gave ${counts:-nothing}, expected 4/1/2/"
   say "1 stub baseline" "4/1/2"
+  IFC_T="$("$PYBIN" -m pytest "$HERE/test_ifc_check.py" -q -p no:cacheprovider 2>&1)" \
+    || fail "1 infra gate tests" "harness/test_ifc_check.py does not pass: $(printf '%s\n' "$IFC_T" | tail -1)"
+  say "1 infra gate tests" "$(printf '%s\n' "$IFC_T" | tail -1 | sed 's/ in .*//')"
 else
   say "1 self-check" "skipped (dry run only)"
 fi
 
-# --- 2 run verdict ----------------------------------------------------------
-[[ -f "$RUN_DIR/report.xml" ]] || fail "2 run verdict" "no report.xml — the run never reached grading"
-[[ -f "$SPEC" ]] || fail "2 run verdict" "no spec at $SPEC"
+# --- 2a infra gate (rule 29) -------------------------------------------------
+[[ -f "$SPEC" ]] || fail "2a infra gate" "no spec at $SPEC"
+IFC="$("$PYBIN" "$HERE/ifc_check.py" --spec "$SPEC" --run-dir "$RUN_DIR" 2>&1)"; IFC_RC=$?
+[[ $IFC_RC -eq 0 ]] || fail "2a infra gate" "$(printf '%s\n' "$IFC" | head -1 | sed 's/^IFC: //'); $(printf '%s\n' "$IFC" | sed -n 's/^BUILDER: //p' | paste -sd';' -)"
+say "2a infra gate" "$(printf '%s\n' "$IFC" | sed 's/^IFC: //')"
+
+# --- 2b run verdict ---------------------------------------------------------
+[[ -f "$RUN_DIR/report.xml" ]] || fail "2b run verdict" "no report.xml — the run never reached grading"
 CLS="$("$PYBIN" "$HERE/classify.py" "$RUN_DIR/report.xml" "$SPEC" 2>&1)"; CLS_RC=$?
 read -r P C B < <(printf '%s\n' "$CLS" | awk '$2!~/^[0-9]+$/{next} $1=="passed"{p=$2} $1=="contract"{c=$2} $1=="behaviour"{b=$2} END{print p+0, c+0, b+0}')
-[[ $((P + C + B)) -gt 0 ]] || fail "2 run verdict" "report contains no tests"
-[[ $CLS_RC -eq 0 ]] || fail "2 run verdict" "passed $P / contract $C / behaviour $B"
-say "2 run verdict" "clean ($P passed)"
+[[ $((P + C + B)) -gt 0 ]] || fail "2b run verdict" "report contains no tests"
+[[ $CLS_RC -eq 0 ]] || fail "2b run verdict" "passed $P / contract $C / behaviour $B"
+say "2b run verdict" "clean ($P passed)"
 
 say "3 spec anchors" "not built — does not count as a pass"
 say "4 mutation score" "not built — does not count as a pass"
@@ -104,7 +114,7 @@ if [[ $PUBLISH -eq 0 ]]; then
   echo; echo "QUEST: PASS on verdict (dry run, publish not evaluated)."; exit 0
 fi
 cd "$REPO" || fail "5 publish" "cannot enter repo"
-HARNESS="harness/run.sh harness/models.sh harness/models-apply.sh harness/classify.py harness/quest.sh scripts policy hooks .claude/settings.json"
+HARNESS="harness/run.sh harness/models.sh harness/models-apply.sh harness/classify.py harness/quest.sh harness/ifc_check.py harness/test_ifc_check.py harness/ifc scripts policy hooks .claude/settings.json"
 if [[ -n "$(git status --porcelain -- $HARNESS 2>/dev/null)" ]]; then
   fail "5 publish" "harness has uncommitted changes; evidence from it could not be reproduced from any commit. Commit the harness first."
 fi
@@ -125,10 +135,11 @@ STAGE="$(mktemp -d)"; SPEC_REL="$(realpath --relative-to="$REPO" "$SPEC")"
 mkdir -p "$STAGE/$EV/impl" "$STAGE/$EV/tests" "$STAGE/$(dirname "$SPEC_REL")"
 cp "$SPEC" "$STAGE/$SPEC_REL"
 cp "$RUN_DIR/report.xml" "$STAGE/$EV/"
+printf '%s\n' "$IFC" > "$STAGE/$EV/ifc.txt"
 cp "$RUN_DIR/impl/feature.py" "$STAGE/$EV/impl/"; cp "$RUN_DIR/tests/test_feature.py" "$STAGE/$EV/tests/"
 for f in impl/.err tests/.err; do [[ -f "$RUN_DIR/$f" ]] && cp "$RUN_DIR/$f" "$STAGE/$EV/$f"; done
 printf '%s\n' "$CLS" > "$STAGE/$EV/classify.txt"
-printf 'Published by quest.sh (Gated Quest) from %s at %s.\nSteps passed: 1 self-check, 2 verdict clean.\nSteps NOT built: 3 anchors, 4 mutation. A clean verdict means the tester'"'"'s tests passed on the builder'"'"'s code, nothing more.\n' "$SHA" "$STAMP" > "$STAGE/$EV/QUEST.txt"
+printf 'Published by quest.sh (Gated Quest) from %s at %s.\nSteps passed: 1 self-check, 2a infra gate, 2b verdict clean.\nSteps NOT built: 3 anchors, 4 mutation. A clean verdict means the tester'"'"'s tests passed on the builder'"'"'s code, nothing more.\n' "$SHA" "$STAMP" > "$STAGE/$EV/QUEST.txt"
 
 IDX="$(mktemp)"; rm -f "$IDX"
 export GIT_INDEX_FILE="$IDX"
@@ -137,7 +148,7 @@ git --work-tree="$STAGE" add -f -- "$EV" "$SPEC_REL" || fail "5 publish" "cannot
 TREE="$(git write-tree)"; unset GIT_INDEX_FILE; rm -f "$IDX"; rm -rf "$STAGE"
 MSG="Quest pass: $NAME ($P passed)
 
-Steps passed: harness self-check, clean verdict.
+Steps passed: harness self-check, infra gate (rule 29), clean verdict.
 Not built: spec anchors, mutation score.
 Evidence: $EV"
 COMMIT="$(git commit-tree "$TREE" -p HEAD -m "$MSG")" || fail "5 publish" "commit-tree failed"

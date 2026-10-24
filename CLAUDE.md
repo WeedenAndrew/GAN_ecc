@@ -62,3 +62,21 @@ Whenever practical, prefer a check that runs over a claim that's made:
 - **Language:** Python.
 - **Current scope:** `BUILD-V0.md`. The 37-note vault is design, not a build
   target. Do not treat unbuilt design as work in progress.
+
+<!-- rule-29:infrastructure-from-code -->
+## Infrastructure from code (rule 29 — binds every agent that writes code here)
+
+- Every database, queue or topic, scheduled job, file store, cache, secret
+  and API endpoint the code uses is **declared in the application's own
+  code**, next to where it is used, through the project's
+  infrastructure-from-code framework. There are no separate infrastructure
+  files, and nothing is created by hand in a cloud console.
+- **If it isn't declared in code, it doesn't exist.** Don't add a resource
+  the task didn't ask for.
+- Local runs use the same declarations, not a hand-kept stand-in.
+- A setting the framework can't express is set at environment level, with a
+  one-line reason in the project note. It is never changed silently.
+- **Removing a declaration that holds data can destroy the data.** Ask
+  first, and confirm a backup exists.
+- In this repo's loop, specs list resources under `## Resources`, and
+  `harness/ifc_check.py` enforces this rule before any grading.

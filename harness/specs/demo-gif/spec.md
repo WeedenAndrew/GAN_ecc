@@ -34,6 +34,12 @@ The run prints, in order: listings being scanned, screening decisions per
 listing, dedupe results, and a tailored DOCX being generated. It finishes in
 seconds.
 
+## Resources
+
+none — produces a local file only; no infrastructure.
+
+> Added 2026-10-23 for rule 29 (infrastructure from code). No behaviour changed.
+
 ## Contract
 
 | | |

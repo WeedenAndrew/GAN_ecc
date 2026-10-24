@@ -1,0 +1,1 @@
+Builder opens sqlite3 by hand instead of declaring the database. Tests pass; only the rule 29 gate stops it.

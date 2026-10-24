@@ -158,3 +158,16 @@ diff, not by assumption. `run.sh` now passes it automatically.
   been wrong before: it originally missed in-body `ImportError`s because pytest
   reports those as failures rather than errors, and that was only found by
   running it.
+
+<!-- rule-29:infrastructure-from-code -->
+## Infrastructure from code (rule 29) — common to both sides of the loop
+
+- Every spec carries a `## Resources` section: each resource as
+  ``- <kind> `<name>` — <plain words>``, or `none`. `run.sh` refuses a spec
+  without one before any agent runs.
+- Both sides get the same house-rules block (`policy/house-rules.md`, plus the
+  declaration syntax of the active profile in `policy/ifc.json`) together
+  with the spec.
+- After the build and before grading, `ifc_check.py` blocks the round if the
+  code makes infrastructure by hand, or if its declarations differ from
+  `## Resources`. The Gated Quest checks it again at step 2a.

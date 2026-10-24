@@ -29,6 +29,12 @@ about, nothing to do with the harness itself. That is the point — see
 - Single pass over the input. No regex backtracking, no repeated scans.
 - No third-party dependencies. Standard library only.
 
+## Resources
+
+none — pure function on a string; no infrastructure.
+
+> Added 2026-10-23 for rule 29 (infrastructure from code). No behaviour changed.
+
 ## Contract
 
 - **Module:** `feature`

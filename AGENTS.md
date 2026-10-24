@@ -85,3 +85,23 @@ that is deliberately all.
 
 If you were invoked with a prompt on stdin, you have everything you were meant
 to have.
+
+---
+
+<!-- rule-29:infrastructure-from-code -->
+## Infrastructure from code (rule 29)
+
+When you implement a spec, its `## Resources` section is the complete list of
+infrastructure your code may use. Each item names a kind (database, topic,
+scheduled job, file storage, cache, secret, endpoint) and a name.
+
+- Declare each listed resource **in your code, once, under exactly that
+  name**, with the declaration syntax you are given alongside the spec.
+- Create or reach infrastructure in **no other way**: no infrastructure
+  files, no direct database or cloud connections, and no in-memory stand-in
+  for a listed resource.
+- Declare **nothing** the section does not list. `none` means your code uses
+  no infrastructure at all.
+
+The harness checks all three mechanically after your turn. A breach blocks
+the round, and the blame is yours.

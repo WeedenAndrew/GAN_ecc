@@ -112,6 +112,12 @@ A group of one row returns that row's value unchanged.
 - Does not modify the list or the dicts it is given.
 - Runs in O(n log n) for n rows.
 
+## Resources
+
+none — pure data transformation; no file, network or data access.
+
+> Added 2026-10-23 for rule 29 (infrastructure from code). No behaviour changed.
+
 ## Contract
 
 - **Module:** `feature`

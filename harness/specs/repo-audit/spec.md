@@ -52,3 +52,9 @@ deliberately.
 ## Deliverable
 
 The repository, plus a one-paragraph statement of what changed and why.
+
+## Resources
+
+none — works on the repository itself; no infrastructure.
+
+> Added 2026-10-23 for rule 29 (infrastructure from code). No behaviour changed.

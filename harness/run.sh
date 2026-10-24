@@ -49,6 +49,11 @@ SPEC="$SPEC_DIR/spec.md"
 
 RUN_DIR="$SPEC_DIR/run"
 rm -rf "$RUN_DIR"
+# Rule 29 (infrastructure from code): a spec must say what infrastructure the
+# code may use, before any agent runs. ifc_check.py refuses it otherwise.
+IFC_SPEC="$("$PYBIN" "$HERE/ifc_check.py" --spec "$SPEC")" || { echo "$IFC_SPEC" >&2; exit 2; }
+HOUSE_RULES="$("$PYBIN" "$HERE/ifc_check.py" --spec "$SPEC" --house-rules)" || { echo "house rules failed: $HOUSE_RULES" >&2; exit 2; }
+
 mkdir -p "$RUN_DIR/tests" "$RUN_DIR/impl"
 
 # --- the two agent commands ----------------------------------------------
@@ -106,6 +111,7 @@ else
     echo "Print ONLY Python code. No prose, no markdown fences, no explanation."
     echo "Import exactly the module path and names given in the Contract section."
     echo
+    printf '%s\n\n' "$HOUSE_RULES"
     cat "$SPEC"
   } | run_agent "$TESTER_CMD" )"
   IFS=$'\x1e' read -r -d '' TESTS_OUT TESTS_ERR TESTS_RC <<< "$RES"
@@ -125,6 +131,7 @@ else
     echo "Print ONLY Python code. No prose, no markdown fences, no explanation."
     echo "Use exactly the module path, names and signatures in the Contract section."
     echo
+    printf '%s\n\n' "$HOUSE_RULES"
     cat "$SPEC"
   } | run_agent "$BUILDER_CMD" )"
   IFS=$'\x1e' read -r -d '' IMPL_OUT IMPL_ERR IMPL_RC <<< "$RES"
@@ -143,11 +150,20 @@ if [[ "${TESTS_RC:-0}" != 0 || "${IMPL_RC:-0}" != 0 ]]; then
   exit 3
 fi
 
+# --- rule 29 gate: infrastructure from code, before any grading ------------
+banner "IFC  infrastructure gate  (rule 29 — tooling only)"
+IFC_OUT="$("$PYBIN" "$HERE/ifc_check.py" --spec "$SPEC" --run-dir "$RUN_DIR")"; IFC_RC=$?
+printf '%s\n' "$IFC_OUT" | tee "$RUN_DIR/ifc.txt" | sed 's/^/   /'
+if [[ $IFC_RC -ne 0 ]]; then
+  echo "   BLOCKED by rule 29 — blame: builder. Not graded." >&2
+  exit 4
+fi
+
 # --- phase C: tooling decides -------------------------------------------
 banner "C  grading  (tooling only — no model has a vote)"
 
 cd "$RUN_DIR" || exit 2
-PYTHONPATH="$RUN_DIR/impl" "$PYBIN" -m pytest tests/ \
+PYTHONPATH="$RUN_DIR/impl:$HERE/ifc" "$PYBIN" -m pytest tests/ \
   --junit-xml=report.xml -q 2>&1 | tail -20
 
 "$PYBIN" "$HERE/classify.py" report.xml "$SPEC"

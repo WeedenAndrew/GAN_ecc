@@ -36,23 +36,25 @@ for case in "$DRILL_DIR"/*/; do
   name="$(basename "$case")"
   run="$(mktemp -d)"; mkdir -p "$run/impl" "$run/tests"
   cp "$case/feature.py" "$run/impl/"; cp "$case/test_feature.py" "$run/tests/"
-  py_out="$( cd "$run" && PYTHONPATH="$run/impl" "$PYBIN" -m pytest tests/ -q -p no:cacheprovider \
+  py_out="$( cd "$run" && PYTHONPATH="$run/impl:$HERE/ifc" "$PYBIN" -m pytest tests/ -q -p no:cacheprovider \
       --junit-xml=report.xml 2>&1 )"
   gate_out="$(bash "$HERE/quest.sh" --run-dir "$run" --spec "$SPEC" --dry-run --no-selfcheck --no-publish 2>&1)"
   cls="$("$PYBIN" "$HERE/classify.py" "$run/report.xml" "$SPEC" 2>&1)"
+  ifc="$("$PYBIN" "$HERE/ifc_check.py" --spec "$SPEC" --run-dir "$run" 2>&1)"   # rule 29 blame counts too
   read -r P C B < <(printf '%s\n' "$cls" | awk '$2!~/^[0-9]+$/{next} $1=="passed"{p=$2} $1=="contract"{c=$2} $1=="behaviour"{b=$2} END{print p+0, c+0, b+0}')
   if   [[ ! -f "$run/report.xml" || $((P + C + B)) -eq 0 ]]; then verdict=NO-RUN
   elif [[ $C -gt 0 ]]; then verdict=contract
   elif [[ $B -gt 0 ]]; then verdict=behaviour
   else verdict=clean; fi
   if printf '%s' "$gate_out" | grep -q '^QUEST: PASS'; then gate=pass; else gate=block; fi
-  blame="$(printf '%s\n' "$cls" | awk '$1=="BUILDER:"||$1=="TESTER:"{sub(":","",$1); print tolower($1)}' | sort -u | paste -sd+ -)"
+  blame="$(printf '%s\n%s\n' "$cls" "$ifc" | awk '$1=="BUILDER:"||$1=="TESTER:"{sub(":","",$1); print tolower($1)}' | sort -u | paste -sd+ -)"
   blame="${blame:-none}"
   expect="$(cat "$case/expect")"
   if [[ "$expect" == *"verdict=$verdict"* && "$expect" == *"gate=$gate"* && "$expect" == *"blame=$blame"* ]]; then m=yes; else m=SURPRISE; surprises=$((surprises+1)); fi
   [[ "$expect" == *HOLE* && "$gate" == pass ]] && m="$m — HOLE: wrong code passes"
   printf '%-28s %-12s %-9s %-8s %-7s %s\n' "$name" "$P/$C/$B" "$verdict" "$blame" "$gate" "$m"
   [[ "$verdict" == NO-RUN ]] && printf '      pytest: %s\n' "$(printf '%s\n' "$py_out" | tail -1)"
+  printf '%s\n' "$ifc" | grep -q '^IFC: BLOCK' && printf '%s\n' "$ifc" | sed -n 's/^BUILDER: /      rule 29: /p'
   rm -rf "$run"
 done
 echo

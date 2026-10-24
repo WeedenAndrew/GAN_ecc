@@ -1,0 +1,55 @@
+{
+  "$comment": [
+    "Rule 29 (infrastructure from code), as data. harness/ifc_check.py reads this.",
+    "active_profile is the framework the loop builds against. 'stand-in' is a",
+    "placeholder so the gate and its drills can be proven before Andrew picks a",
+    "real framework (GAN-ecc-IfC DoD box 5). It is replaced, not extended, then.",
+    "Patterns are Python regexes. {name} is replaced by the resource name from",
+    "the spec's ## Resources section, escaped."
+  ],
+  "kinds": ["database", "topic", "cron", "bucket", "cache", "secret", "api"],
+  "active_profile": "stand-in",
+  "profiles": {
+    "stand-in": {
+      "language": "python",
+      "module": "harness/ifc/infra.py",
+      "syntax": {
+        "database": "from infra import SQLDatabase   then   vehicles = SQLDatabase(\"vehicles\")   use .put(key, value), .get(key), .keys()",
+        "topic":    "from infra import Topic         then   alerts = Topic(\"price-alerts\")      use .publish(message)",
+        "cron":     "from infra import CronJob       then   CronJob(\"hourly-refresh\", every=\"1h\", run=refresh)",
+        "secret":   "from infra import secret        then   key = secret(\"iaa-api-key\")"
+      },
+      "declare": {
+        "database": "\\bSQLDatabase\\(\\s*[\"']({name})[\"']",
+        "topic":    "\\bTopic\\(\\s*[\"']({name})[\"']",
+        "cron":     "\\bCronJob\\(\\s*[\"']({name})[\"']",
+        "secret":   "\\bsecret\\(\\s*[\"']({name})[\"']"
+      }
+    }
+  },
+  "forbidden_files": [
+    {"glob": "*.tf",                "why": "a Terraform file: infrastructure written outside the code"},
+    {"glob": "*.tfvars",            "why": "Terraform variables"},
+    {"glob": "docker-compose*.y*ml","why": "a compose file: a hand-kept stand-in for the infrastructure"},
+    {"glob": "compose.y*ml",        "why": "a compose file: a hand-kept stand-in for the infrastructure"},
+    {"glob": "serverless.y*ml",     "why": "a serverless config file"},
+    {"glob": "Pulumi.y*ml",         "why": "a Pulumi project file"},
+    {"glob": "cdk.json",            "why": "a CDK app file"},
+    {"glob": "template.y*ml",       "why": "a SAM / CloudFormation template"},
+    {"glob": "*.bicep",             "why": "a Bicep template"}
+  ],
+  "forbidden_code": [
+    {"re": "\\bsqlite3\\.connect\\(",            "why": "opens a database by hand"},
+    {"re": "\\bpsycopg2?\\.connect\\(",          "why": "connects to Postgres by hand"},
+    {"re": "\\b(pymysql|mysql\\.connector)\\.connect\\(", "why": "connects to MySQL by hand"},
+    {"re": "\\bcreate_engine\\(",                "why": "builds a database engine by hand"},
+    {"re": "\\bredis\\.(Redis|StrictRedis)\\(",  "why": "connects to Redis by hand"},
+    {"re": "\\bboto3\\.(client|resource)\\(",    "why": "calls a cloud SDK directly"},
+    {"re": "\\bfrom\\s+google\\.cloud\\b|\\bimport\\s+google\\.cloud\\b", "why": "calls a cloud SDK directly"},
+    {"re": "\\bfrom\\s+azure\\.|\\bimport\\s+azure\\.", "why": "calls a cloud SDK directly"},
+    {"re": "\\bpika\\.|\\bKafka(Producer|Consumer)\\(", "why": "connects to a message broker by hand"},
+    {"re": "\\bsubprocess\\b.*\\b(terraform|kubectl|gcloud|az|aws)\\b", "why": "runs an infrastructure CLI"},
+    {"re": "os\\.environ(\\.get)?\\(?\\[?\\s*[\"'](DATABASE_URL|REDIS_URL|AMQP_URL)", "why": "reads a hand-set connection string"},
+    {"re": "@aws-sdk/client-|\\bnew\\s+Pool\\(|\\bmongoose\\.connect\\(", "why": "connects to infrastructure by hand (JS/TS)"}
+  ]
+}

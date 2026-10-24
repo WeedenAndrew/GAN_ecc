@@ -1,0 +1,1 @@
+Builder keeps prices in a module-level dict: an in-memory substitute for the listed database. Tests pass; the gate finds no declaration.
