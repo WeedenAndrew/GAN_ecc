@@ -126,6 +126,8 @@ def house_rules(pol: dict, wanted: list[tuple[str, str]]) -> str:
         out.append(f"Declaration syntax for this project ({pol['active_profile']}, {prof['language']}):")
         for kind, name in wanted:
             out.append(f"  {kind} `{name}`: {prof['syntax'].get(kind, '(no syntax recorded)').replace('{name}', name)}")
+        if prof.get("testing"):
+            out += ["", "How tests run for this spec: " + prof["testing"]]
     else:
         out.append("This spec's ## Resources says none: the code uses no infrastructure at all.")
     return "\n".join(out)

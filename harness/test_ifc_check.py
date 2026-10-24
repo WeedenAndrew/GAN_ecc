@@ -164,3 +164,10 @@ def test_nitric_house_rules_carry_the_named_syntax():
     text = ic.house_rules(pol, [("kv", "vehicles")])
     assert 'vehicles = kv("vehicles").allow("get", "set", "delete")' in text
     assert "numbers come back as floats" in text
+
+
+def test_nitric_house_rules_tell_both_sides_how_tests_run():
+    pol = ic.load_policy(profile="nitric")
+    text = ic.house_rules(pol, [("kv", "vehicles")])
+    assert "pytest-asyncio is NOT installed" in text and "run_until_complete" in text
+    assert "How tests run" not in ic.house_rules(pol, [])      # a 'none' spec needs no Nitric testing rule

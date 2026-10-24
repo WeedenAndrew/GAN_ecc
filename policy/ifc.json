@@ -80,7 +80,8 @@
         "kv": "from nitric.resources import kv\n{var} = kv(\"{name}\").allow(\"get\", \"set\")",
         "topic": "from nitric.resources import topic\n{var} = topic(\"{name}\").allow(\"publish\")",
         "secret": "from nitric.resources import secret\n{var} = secret(\"{name}\").allow(\"access\")"
-      }
+      },
+      "testing": "Tests are graded with plain pytest running inside `nitric start`. pytest-asyncio is NOT installed: write ordinary (sync) test functions, and drive every coroutine on the event loop the SDK used at import, e.g. LOOP = asyncio.get_event_loop() at module level, then LOOP.run_until_complete(coro). Never asyncio.run(). The store persists for the whole test session, so give each test unique keys or namespaces."
     }
   },
   "forbidden_files": [
