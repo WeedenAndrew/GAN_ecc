@@ -82,7 +82,19 @@ mkdir -p "$RUN_DIR/tests" "$RUN_DIR/impl"
 # Models and effort are pinned in models.sh, one place for every role.
 source "$HERE/models.sh"
 TESTER_CMD=${TESTER_CMD:-"claude -p --model $TESTER_MODEL --effort $TESTER_EFFORT --strict-mcp-config --disallowedTools Read Write Edit Bash Glob Grep NotebookEdit WebFetch WebSearch Agent Task"}
-BUILDER_CMD=${BUILDER_CMD:-"codex exec -m $BUILDER_MODEL -c model_reasoning_effort=$BUILDER_EFFORT --sandbox read-only --skip-git-repo-check --ephemeral -"}
+# An older codex can sit earlier on PATH than npm's current one (Andrew's
+# machine: 0.153.4 shadowed 0.164.0). The old one sends `gpt-6.1-sol` in a
+# way the service rejects ("not supported when using Codex with a ChatGPT
+# account"), while the same model worked through npm's copy in the research
+# run. So prefer npm's copy, as research/run.sh does. CODEX_BIN overrides.
+if [[ -z "${CODEX_BIN:-}" ]]; then
+  CODEX_BIN=codex
+  if np="$(npm prefix -g 2>/dev/null)" && [[ -n "$np" ]]; then
+    command -v cygpath >/dev/null 2>&1 && np="$(cygpath -u "$np")"
+    for c in "$np/codex" "$np/bin/codex"; do [[ -x "$c" ]] && { CODEX_BIN="$c"; break; }; done
+  fi
+fi
+BUILDER_CMD=${BUILDER_CMD:-"$CODEX_BIN exec -m $BUILDER_MODEL -c model_reasoning_effort=$BUILDER_EFFORT --sandbox read-only --skip-git-repo-check --ephemeral -"}
 
 strip_fences() {
   # Agents wrap code in ```python fences even when told not to.
@@ -104,6 +116,7 @@ run_agent() {  # run_agent <cmd> ; prints "<stdout>\x1e<stderr>"
 
 if [[ "$MODE" != "--stub" ]]; then
   echo "   tester  $TESTER_MODEL ($TESTER_EFFORT)    builder $BUILDER_MODEL ($BUILDER_EFFORT)"
+  echo "   builder CLI: ${CODEX_BIN:-from BUILDER_CMD}"
 fi
 
 # --- phase A: tests, from the spec only ----------------------------------
