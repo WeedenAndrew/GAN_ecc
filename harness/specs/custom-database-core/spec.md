@@ -50,6 +50,10 @@ It may be deleted from the store when found.
 
 ## Errors — raise `ValueError`
 
+> Clarified 2026-10-24 with Andrew's approval ("yes"): round 2's tester read the
+> old `ttl` line as forbidding `ttl=None` on `set`, while the signature makes `None`
+> the default. Both readings were fair, and this wording removes the ambiguity.
+
 - `namespace` is not a non-empty `str`, or is longer than 128 characters.
 - `key` (or `prefix` for `keys`) is not a `str`; `key` is empty or longer
   than 512 characters.
@@ -58,7 +62,10 @@ It may be deleted from the store when found.
   - a `tuple`, `set`, `bytes` or any other type;
   - a `dict` key that is not a `str`;
   - a float NaN or infinity.
-- `ttl` is not an `int` or `float`, or is a `bool`, or is `<= 0`.
+- `set`: `ttl`, when given (anything other than `None`), is not an `int` or
+  `float`, or is a `bool`, or is `<= 0`. `ttl=None`, the default, means no expiry.
+- `expire`: `ttl` is not an `int` or `float`, or is a `bool`, or is `<= 0`.
+  `None` is not allowed here, because it is not `expire`'s default.
 - `incr`: the stored value is not an `int` (a `bool` is not an `int` here),
   or `by` is not an `int`.
 
