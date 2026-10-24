@@ -125,7 +125,11 @@ def house_rules(pol: dict, wanted: list[tuple[str, str]]) -> str:
     if wanted:
         out.append(f"Declaration syntax for this project ({pol['active_profile']}, {prof['language']}):")
         for kind, name in wanted:
-            out.append(f"  {kind} `{name}`: {prof['syntax'].get(kind, '(no syntax recorded)').replace('{name}', name)}")
+            var = re.sub(r"\W", "_", name)
+            if not var.isidentifier():
+                var = "_" + var
+            line = prof['syntax'].get(kind, '(no syntax recorded)').replace('{var}', var).replace('{name}', name)
+            out.append(f"  {kind} `{name}`: {line}")
         if prof.get("testing"):
             out += ["", "How tests run for this spec: " + prof["testing"]]
     else:

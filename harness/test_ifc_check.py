@@ -171,3 +171,10 @@ def test_nitric_house_rules_tell_both_sides_how_tests_run():
     text = ic.house_rules(pol, [("kv", "vehicles")])
     assert "pytest-asyncio is NOT installed" in text and "run_until_complete" in text
     assert "How tests run" not in ic.house_rules(pol, [])      # a 'none' spec needs no Nitric testing rule
+
+
+def test_house_rules_give_a_valid_python_variable_for_a_hyphenated_name():
+    pol = ic.load_policy(profile="nitric")
+    text = ic.house_rules(pol, [("kv", "custom-database")])
+    assert 'custom_database = kv("custom-database").allow("get", "set", "delete")' in text
+    assert "await custom_database.get(key)" in text and "custom-database =" not in text

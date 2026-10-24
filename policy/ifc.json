@@ -55,15 +55,15 @@
         "cache": "kv"
       },
       "syntax": {
-        "database": "from nitric.resources import sql            then  {name} = sql(\"{name}\")   (a local Postgres under nitric start)",
-        "kv": "from nitric.resources import kv             then  {name} = kv(\"{name}\").allow(\"get\", \"set\", \"delete\")   use: await {name}.set(key, dict) / await {name}.get(key) / await {name}.delete(key) / async for k in {name}.keys(prefix). Values must be dicts; numbers come back as floats; a missing key raises nitric.exception.NotFoundException.",
-        "cache": "a cache is a declared kv store:  from nitric.resources import kv  then  {name} = kv(\"{name}\").allow(\"get\", \"set\", \"delete\")   (expiry is the code's job: the store has none)",
-        "topic": "from nitric.resources import topic          then  {name} = topic(\"{name}\").allow(\"publish\")   use: await {name}.publish(dict)",
-        "queue": "from nitric.resources import queue          then  {name} = queue(\"{name}\").allow(\"enqueue\", \"dequeue\")",
+        "database": "from nitric.resources import sql            then  {var} = sql(\"{name}\")   (a local Postgres under nitric start)",
+        "kv": "from nitric.resources import kv             then  {var} = kv(\"{name}\").allow(\"get\", \"set\", \"delete\")   use: await {var}.set(key, dict) / await {var}.get(key) / await {var}.delete(key) / async for k in {var}.keys(prefix). Values must be dicts; numbers come back as floats; a missing key raises nitric.exception.NotFoundException.",
+        "cache": "a cache is a declared kv store:  from nitric.resources import kv  then  {var} = kv(\"{name}\").allow(\"get\", \"set\", \"delete\")   (expiry is the code's job: the store has none)",
+        "topic": "from nitric.resources import topic          then  {var} = topic(\"{name}\").allow(\"publish\")   use: await {var}.publish(dict)",
+        "queue": "from nitric.resources import queue          then  {var} = queue(\"{name}\").allow(\"enqueue\", \"dequeue\")",
         "cron": "from nitric.resources import schedule       then  @schedule(\"{name}\").every(\"3 hours\")  on an async handler(ctx)",
-        "bucket": "from nitric.resources import bucket         then  {name} = bucket(\"{name}\").allow(\"read\", \"write\", \"delete\")",
-        "secret": "from nitric.resources import secret         then  {name} = secret(\"{name}\").allow(\"access\")",
-        "api": "from nitric.resources import api            then  {name} = api(\"{name}\")"
+        "bucket": "from nitric.resources import bucket         then  {var} = bucket(\"{name}\").allow(\"read\", \"write\", \"delete\")",
+        "secret": "from nitric.resources import secret         then  {var} = secret(\"{name}\").allow(\"access\")",
+        "api": "from nitric.resources import api            then  {var} = api(\"{name}\")"
       },
       "declare": {
         "database": "(?<![\\w.])sql\\(\\s*[\"']({name})[\"']",
