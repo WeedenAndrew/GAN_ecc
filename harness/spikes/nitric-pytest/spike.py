@@ -87,17 +87,37 @@ def venv_python() -> Path:
     return VENV / ("Scripts/python.exe" if WIN else "bin/python")
 
 
+CONTAINER = "nitric-nitric-pytest-spike-local-sql"   # named by the CLI: pkg/cloud/sql/sql.go
+
+
+def remove_container() -> None:
+    """Remove ONLY this spike's own Postgres container, by exact name."""
+    q = run(["docker", "ps", "-aq", "--filter", f"name=^/{CONTAINER}$"], timeout=60)
+    if q.returncode == 0 and q.stdout.strip():
+        run(["docker", "rm", "-f", CONTAINER], timeout=120)
+
+
 def stop(proc: subprocess.Popen) -> None:
-    if proc.poll() is not None:
-        return
-    if WIN:
-        subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
-    else:
-        os.killpg(proc.pid, signal.SIGTERM)
+    """Interrupt first, so `nitric start` stops (and auto-removes) its Postgres
+    container; hard-kill only as a last resort, then remove the container by name."""
+    if proc.poll() is None:
         try:
-            proc.wait(10)
-        except subprocess.TimeoutExpired:
-            os.killpg(proc.pid, signal.SIGKILL)
+            if WIN:
+                os.kill(proc.pid, signal.CTRL_BREAK_EVENT)
+            else:
+                os.killpg(proc.pid, signal.SIGINT)
+            proc.wait(30)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    if proc.poll() is None:
+        if WIN:
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
+        else:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except OSError:
+                pass
+    remove_container()
 
 
 def main() -> None:
@@ -157,6 +177,7 @@ def main() -> None:
     say("4 nitric.yaml", "ok", f"start: {vp} $SERVICE_PATH")
 
     # 5-6 nitric start, headless, wait for the service to finish pytest
+    remove_container()   # a leftover from an earlier, hard-killed run would block the name
     log = open(OUT / "nitric-start.log", "w", encoding="utf-8", errors="replace")
     kw = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WIN else {"start_new_session": True}
     t0 = time.time()
