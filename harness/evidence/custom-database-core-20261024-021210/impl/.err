@@ -1,0 +1,367 @@
+OpenAI Codex v0.164.0
+--------
+workdir: C:\Users\andre\AppData\Local\Temp\tmp.Iksj6joNlh
+model: gpt-6.1-sol
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: medium
+reasoning summaries: none
+session id: 01a16cf3-6768-7763-ac07-1dcf30b8501c
+--------
+user
+Implement the specification below.
+Print ONLY Python code. No prose, no markdown fences, no explanation.
+Use exactly the module path, names and signatures in the Contract section.
+
+HOUSE RULES — apply to every agent writing code in this project.
+
+Infrastructure from code. The spec's "## Resources" section lists every piece
+of infrastructure the code may use — a database, topic, scheduled job, file
+storage, cache, secret or endpoint — or says "none".
+- Each listed resource exists only as a declaration in the code, made with the
+  syntax below, exactly once, under the name the spec gives.
+- Nothing else may create, connect to, or stand in for infrastructure: no
+  infrastructure files, no direct database or cloud connections, no
+  in-memory substitute for a listed resource.
+- Declare nothing the section does not list. "none" means none.
+This is checked mechanically after the build.
+
+Declaration syntax for this project (nitric, python):
+  kv `custom-database`: from nitric.resources import kv             then  custom_database = kv("custom-database").allow("get", "set", "delete")   use: await custom_database.set(key, dict) / await custom_database.get(key) / await custom_database.delete(key) / async for k in custom_database.keys(prefix). Values must be dicts; numbers come back as floats; a missing key raises nitric.exception.NotFoundException.
+
+How tests run for this spec: Tests are graded with plain pytest running inside `nitric start`. pytest-asyncio is NOT installed: write ordinary (sync) test functions, and drive every coroutine on the event loop the SDK used at import, e.g. LOOP = asyncio.get_event_loop() at module level, then LOOP.run_until_complete(coro). Never asyncio.run(). The store persists for the whole test session, so give each test unique keys or namespaces. Each test runs in its own process and must finish within 60 seconds, or it is recorded as a failure: keep test values small (a nested value that doubles at each level grows exponentially).
+
+# Feature: custom_Database core: a Redis-style cache on one declared Nitric key-value store
+
+The first real Nitric build through GAN_ecc's loop. It becomes the core of
+the `custom_Database` project: a private, Redis-style cache library, run
+locally and used through ordinary calls, never a server. Approved by Andrew
+before the round runs.
+
+## What it must do
+
+A `Cache` is a handle onto **one namespace**. Every method is a coroutine.
+
+| method | behaviour |
+|---|---|
+| `get(key)` | the stored value, with its exact type; `None` if the key is missing or expired |
+| `set(key, value, ttl=None)` | store the value. `ttl` in seconds (int or float, > 0) makes it expire; `set` without `ttl` removes any earlier expiry |
+| `delete(key)` | remove it; `True` if a live key was removed, `False` otherwise |
+| `incr(key, by=1)` | add `by` to an int value and return the new value. A missing or expired key counts as `0`, with no expiry. An existing expiry is kept |
+| `expire(key, ttl)` | give a live key a new expiry; `True`, or `False` if the key is missing or expired |
+| `ttl(key)` | seconds left as a float; `-1.0` if the key has no expiry; `-2.0` if it is missing or expired (Redis's convention) |
+| `keys(prefix="")` | a **sorted** list of this namespace's live keys that start with `prefix`, without any namespace marker |
+
+**Exact types.** A value may be a `str`, `int`, `float`, `bool`, `list` or
+`dict` (with `str` keys), nested to any depth, and comes back with exactly
+the same types:
+- an `int` stays an `int`, including integers above 2^53;
+- a `float` stays a `float` (`1.0` stays `1.0`);
+- `True` stays `True`, never `1`.
+
+The Nitric store on its own returns every number as a float, so values must
+be encoded to keep their types, for example as a JSON string inside the
+stored dict.
+
+**Expiry** is checked on every read, against the `clock` the `Cache` was
+given. An expired key is treated exactly like a missing one by every method.
+It may be deleted from the store when found.
+
+## Isolation between namespaces (Andrew: "they do not have colliding information and or the ability to peek into others information")
+
+- **No collisions.** Two different `(namespace, key)` pairs must never
+  touch the same stored entry, whatever characters they contain. Namespace
+  `"a"` with key `"b:c"` and namespace `"a:b"` with key `"c"` are two
+  separate entries.
+- **No peeking.** No method reads, lists, changes or deletes another
+  namespace's data. `keys()` lists only this namespace's keys.
+- **Two handles on the same namespace see the same data.**
+- **Stored keys use only** letters, digits, `-`, `_` and `.`. Hex-encoding
+  both parts, with a separator that hex never contains, gives both the
+  character set and the collision-free property. Any scheme that is
+  provably collision-free is acceptable.
+
+## Errors — raise `ValueError`
+
+- `namespace` is not a non-empty `str`, or is longer than 128 characters.
+- `key` (or `prefix` for `keys`) is not a `str`; `key` is empty or longer
+  than 512 characters.
+- **`value` is not allowed:**
+  - `None`, at any depth;
+  - a `tuple`, `set`, `bytes` or any other type;
+  - a `dict` key that is not a `str`;
+  - a float NaN or infinity.
+- `ttl` is not an `int` or `float`, or is a `bool`, or is `<= 0`.
+- `incr`: the stored value is not an `int` (a `bool` is not an `int` here),
+  or `by` is not an `int`.
+
+Invalid input must raise before anything is written.
+
+## Edge cases that must be handled
+
+- `set` on an existing key replaces the value, and its type may change.
+- `incr` on a key set with `ttl` keeps that expiry.
+- `set(key, v)` with no `ttl` after a `set(..., ttl=…)` clears the expiry:
+  `ttl()` returns `-1.0`.
+- `delete` of an expired key returns `False`.
+- `keys()` never includes expired keys.
+- Keys may contain any characters, including `:`, `/`, spaces, unicode and
+  the separator your scheme uses.
+
+## Non-functional
+
+- **Time is injectable:** `Cache(namespace, clock=time.time)`. Tests pass a
+  fake clock, so they never sleep.
+- **Single-process.** `incr` is read-modify-write and not atomic across
+  processes: the store has no compare-and-set. Last write wins.
+- **The SDK's coroutines must run on the event loop it used at import:**
+  `asyncio.get_event_loop().run_until_complete(...)`. Do not call
+  `asyncio.run` per call.
+- No other infrastructure; see `## Resources`.
+
+## Resources
+
+- kv `custom-database` — stores every namespace's entries, one store for all; isolation is by stored-key scheme
+
+## Contract
+
+- **Module:** `feature`
+- **Public:** `Cache`
+- **Signature:** `Cache(namespace: str, *, clock: Callable[[], float] = time.time)`, with async methods `get`, `set`, `delete`, `incr`, `expire`, `ttl`, `keys`
+- **Returns:** as in the tables above. Every method is a coroutine.
+- **Raises:** `ValueError` in every case listed under Errors.
+- **Side effects:** reads and writes only the declared kv store, and only within the handle's namespace.
+- **Frozen:** yes
+
+The same, as code:
+
+```python
+from typing import Any, Callable
+
+class Cache:
+    def __init__(self, namespace: str, *, clock: Callable[[], float] = ...) -> None: ...
+    async def get(self, key: str) -> Any: ...
+    async def set(self, key: str, value: Any, ttl: float | None = None) -> None: ...
+    async def delete(self, key: str) -> bool: ...
+    async def incr(self, key: str, by: int = 1) -> int: ...
+    async def expire(self, key: str, ttl: float) -> bool: ...
+    async def ttl(self, key: str) -> float: ...
+    async def keys(self, prefix: str = "") -> list[str]: ...
+```
+
+The kv store is declared once, at module level, under the name in
+`## Resources`.
+
+codex
+import json
+import math
+import time
+from typing import Any, Callable
+
+from nitric.exception import NotFoundException
+from nitric.resources import kv
+
+
+custom_database = kv("custom-database").allow("get", "set", "delete")
+
+
+def _encode(value: Any) -> str:
+    nodes = []
+    active = set()
+    stack = [("visit", value, None, None)]
+
+    while stack:
+        action, item, parent, slot = stack.pop()
+        if action == "leave":
+            active.remove(item)
+            continue
+
+        kind = type(item)
+        index = len(nodes)
+        if parent is not None:
+            parent[slot] = index
+
+        if kind is str:
+            nodes.append(["str", item])
+        elif kind is bool:
+            nodes.append(["bool", item])
+        elif kind is int:
+            nodes.append(["int", str(item)])
+        elif kind is float:
+            if not math.isfinite(item):
+                raise ValueError("Values must contain only finite floats")
+            nodes.append(["float", repr(item)])
+        elif kind is list or kind is dict:
+            identity = id(item)
+            if identity in active:
+                raise ValueError("Cyclic values are not supported")
+            active.add(identity)
+            stack.append(("leave", identity, None, None))
+
+            if kind is list:
+                children = [None] * len(item)
+                nodes.append(["list", children])
+                for position in range(len(item) - 1, -1, -1):
+                    stack.append(("visit", item[position], children, position))
+            else:
+                pairs = []
+                nodes.append(["dict", pairs])
+                for key, child in item.items():
+                    if type(key) is not str:
+                        raise ValueError("Dictionary keys must be strings")
+                    pair = [key, None]
+                    pairs.append(pair)
+                    stack.append(("visit", child, pair, 1))
+        else:
+            raise ValueError("Unsupported value type")
+
+    return json.dumps(nodes, ensure_ascii=True, allow_nan=False)
+
+
+def _decode(encoded: str) -> Any:
+    nodes = json.loads(encoded)
+    values = [None] * len(nodes)
+
+    for index in range(len(nodes) - 1, -1, -1):
+        kind, payload = nodes[index]
+        if kind == "int":
+            values[index] = int(payload)
+        elif kind == "float":
+            values[index] = float(payload)
+        elif kind == "list":
+            values[index] = [values[child] for child in payload]
+        elif kind == "dict":
+            values[index] = {key: values[child] for key, child in payload}
+        else:
+            values[index] = payload
+
+    return values[0]
+
+
+def _validate_ttl(ttl: Any) -> None:
+    if type(ttl) not in (int, float):
+        raise ValueError("TTL must be an int or float")
+    if ttl <= 0 or (type(ttl) is float and not math.isfinite(ttl)):
+        raise ValueError("TTL must be positive and finite")
+
+
+class Cache:
+    def __init__(
+        self,
+        namespace: str,
+        *,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        if not isinstance(namespace, str) or not namespace or len(namespace) > 128:
+            raise ValueError("Namespace must contain between 1 and 128 characters")
+        self._namespace_prefix = namespace.encode("utf-8", "surrogatepass").hex() + "."
+        self._clock = clock
+
+    def _stored_key(self, key: str) -> str:
+        if not isinstance(key, str) or not key or len(key) > 512:
+            raise ValueError("Key must contain between 1 and 512 characters")
+        return self._namespace_prefix + key.encode("utf-8", "surrogatepass").hex()
+
+    def _deadline(self, ttl: float) -> str:
+        now = self._clock()
+        try:
+            deadline = now + ttl
+        except OverflowError:
+            deadline = float("inf")
+        return repr(deadline)
+
+    async def _read(self, stored_key: str) -> dict | None:
+        try:
+            entry = await custom_database.get(stored_key)
+        except NotFoundException:
+            return None
+
+        expiry = entry.get("expiry")
+        if expiry is not None and self._clock() >= float(expiry):
+            return None
+        return entry
+
+    async def get(self, key: str) -> Any:
+        entry = await self._read(self._stored_key(key))
+        return None if entry is None else _decode(entry["value"])
+
+    async def set(self, key: str, value: Any, ttl: float | None = None) -> None:
+        stored_key = self._stored_key(key)
+        if ttl is not None:
+            _validate_ttl(ttl)
+        encoded = _encode(value)
+        entry = {"value": encoded}
+        if ttl is not None:
+            entry["expiry"] = self._deadline(ttl)
+        await custom_database.set(stored_key, entry)
+
+    async def delete(self, key: str) -> bool:
+        stored_key = self._stored_key(key)
+        entry = await self._read(stored_key)
+        if entry is None:
+            return False
+        try:
+            await custom_database.delete(stored_key)
+        except NotFoundException:
+            return False
+        return True
+
+    async def incr(self, key: str, by: int = 1) -> int:
+        stored_key = self._stored_key(key)
+        if type(by) is not int:
+            raise ValueError("Increment must be an int")
+
+        entry = await self._read(stored_key)
+        if entry is None:
+            entry = {}
+            current = 0
+        else:
+            current = _decode(entry["value"])
+            if type(current) is not int:
+                raise ValueError("Stored value must be an int")
+
+        result = current + by
+        entry["value"] = _encode(result)
+        await custom_database.set(stored_key, entry)
+        return result
+
+    async def expire(self, key: str, ttl: float) -> bool:
+        stored_key = self._stored_key(key)
+        _validate_ttl(ttl)
+        entry = await self._read(stored_key)
+        if entry is None:
+            return False
+        entry["expiry"] = self._deadline(ttl)
+        await custom_database.set(stored_key, entry)
+        return True
+
+    async def ttl(self, key: str) -> float:
+        entry = await self._read(self._stored_key(key))
+        if entry is None:
+            return -2.0
+        expiry = entry.get("expiry")
+        if expiry is None:
+            return -1.0
+        remaining = float(expiry) - self._clock()
+        return float(remaining) if remaining > 0 else -2.0
+
+    async def keys(self, prefix: str = "") -> list[str]:
+        if not isinstance(prefix, str):
+            raise ValueError("Prefix must be a string")
+
+        stored_prefix = (
+            self._namespace_prefix + prefix.encode("utf-8", "surrogatepass").hex()
+        )
+        result = []
+        async for stored_key in custom_database.keys(stored_prefix):
+            if not stored_key.startswith(stored_prefix):
+                continue
+            key = bytes.fromhex(
+                stored_key[len(self._namespace_prefix):]
+            ).decode("utf-8", "surrogatepass")
+            if key.startswith(prefix) and await self._read(stored_key) is not None:
+                result.append(key)
+        return sorted(result)
+tokens used
+8,227

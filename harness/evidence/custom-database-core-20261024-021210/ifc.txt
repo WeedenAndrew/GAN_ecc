@@ -1,0 +1,1 @@
+IFC: PASS — profile nitric; resources: kv `custom-database`; no hand-made infrastructure
