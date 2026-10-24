@@ -1,0 +1,7 @@
+# The round loop's own venv (harness/.venv-rounds), made by rounds.sh.
+# langgraph >= 1.0.10 is required: CVE-2026-28277 (Misc/LangGraph-Link-Direction.md).
+langgraph==1.2.17
+pytest
+# Box 3: the round state is sealed with a key kept in the OS credential store.
+keyring==25.7.0
+cryptography==46.0.7

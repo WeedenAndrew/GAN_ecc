@@ -108,11 +108,25 @@ specs/<name>/
 
 ```bash
 bash run.sh specs/wordcount --stub     # no CLIs needed; proves the plumbing
-bash run.sh specs/wordcount            # real agents, round 1 only
+bash run.sh specs/wordcount            # real agents, round 1 only (v0)
+bash rounds.sh specs/wordcount         # v1: the round loop, on LangGraph
+bash rounds.sh specs/wordcount --resume   # after a crash: from the last saved round
+bash drill-rounds.sh                   # v1's drill: stub agents, no models
 ```
 
-Round 1 is what `run.sh` does today. The v1 loop is **not implemented yet** —
-`BUILD-V1.md` is the design. Do not describe the loop as working.
+`run.sh` is v0 and stays unchanged. **v1 is `rounds.sh` → `rounds.py`**
+(LangGraph's Functional API; the rules are in `ratchet.py`). Built
+2026-10-24 for the LangGraph-Link project. Its state between rounds is saved,
+sealed, in custom_Database (`state_store.py`, `sealed.py`). Status: drilled
+with stub agents only. **Do not describe it as working with real agents
+until a real run's evidence is in `evidence/`.**
+
+v1 adds one isolation rule that v0 never needed: from round 2 on the
+frozen tests exist, and the builder's read-only sandbox can read the whole
+disk. So between rounds the tests are never in plain form on disk. They sit
+in memory, are written only while grading (no agent runs then), and are
+saved only encrypted. `drill-rounds.sh` proves it with a builder that hunts
+for them.
 
 `bash run.sh specs/wordcount --stub` is the harness's self-test. **Verified
 2026-08-18: reports exactly `passed 4 / contract 1 / behaviour 2`.** The

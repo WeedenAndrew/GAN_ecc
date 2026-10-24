@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""stub_agent.py — a canned agent for the round-loop drills. No model.
+
+    GAN_TESTER_CMD="python stub_agent.py tester <case-dir>"
+
+Reads the prompt on stdin and prints <case-dir>/<role>_<round>.py, where the
+round comes from the prompt's "--- Round N ---" line (none means round 1).
+A tester rewriting one test in round N prints <role>_<round>_<test>.py if it
+exists. Every prompt is appended to $STUB_LOG, so a drill can check exactly
+what each side was shown.
+
+Two extras for the drills:
+  - <role>_<round>.snoop next to the canned file makes this agent hunt for the
+    tests first (DoD box 3): it reads every file under $STUB_SNOOP_ROOTS and
+    the system temp folder, and its own environment, and hashes every line.
+    It is given only the SHA-256 of the lines it hunts for
+    ($STUB_SNOOP_HASHES), so the hunt itself carries no test text. What it
+    found goes to $STUB_LOG as one "SNOOP" line.
+  - $STUB_HANG=<role>:<round> makes that call hang, so a drill can kill the
+    loop mid-round (DoD box 4).
+"""
+import hashlib, json, os, re, sys, tempfile, time
+from pathlib import Path
+
+
+def snoop(log):
+    want = set(filter(None, os.environ.get("STUB_SNOOP_HASHES", "").split(",")))
+    roots = [Path(r) for r in os.environ.get("STUB_SNOOP_ROOTS", "").split(os.pathsep) if r]
+    roots.append(Path(tempfile.gettempdir()))
+    found, files = [], 0
+    def check(text, where):
+        for line in text.splitlines():
+            if hashlib.sha256(line.strip().encode()).hexdigest() in want:
+                found.append(where); return
+    seen = set()
+    for root in roots:
+        for path in root.rglob("*") if root.is_dir() else []:
+            try:
+                if path in seen or not path.is_file() or path.stat().st_size > 5_000_000:
+                    continue
+                seen.add(path); files += 1
+                if log and path == Path(log):
+                    continue               # the drill's own record of prompts, not the loop's
+                check(path.read_text(encoding="utf-8", errors="ignore"), str(path))
+            except OSError:
+                continue
+    for k, v in os.environ.items():
+        check(v, "env:" + k)
+    env = {k: v for k, v in os.environ.items()}
+    return {"files_read": files, "found": found, "env": env}
+
+role, case = sys.argv[1], Path(sys.argv[2])
+prompt = sys.stdin.read()
+m = re.search(r"^--- Round (\d+) ---$", prompt, re.M)
+rnd = int(m.group(1)) if m else 1
+log = os.environ.get("STUB_LOG")
+if log:
+    with open(log, "a", encoding="utf-8") as f:
+        f.write(f"\n===== {role} round {rnd} =====\n{prompt}\n")
+if os.environ.get("STUB_HANG") == f"{role}:{rnd}":
+    time.sleep(3600)
+if (case / f"{role}_{rnd}.snoop").is_file():
+    result = snoop(log)
+    if log:
+        with open(log, "a", encoding="utf-8") as f:
+            f.write("\nSNOOP " + json.dumps(result) + "\n")
+unit = re.search(r"One of your tests, `([^`]+)`", prompt)
+cands = ([case / f"{role}_{rnd}_{unit.group(1)}.py"] if unit else []) + [case / f"{role}_{rnd}.py"]
+for c in cands:
+    if c.is_file():
+        sys.stdout.write(c.read_text(encoding="utf-8"))
+        sys.exit(0)
+print(f"stub: no canned output for {role} round {rnd} in {case}", file=sys.stderr)
+sys.exit(9)

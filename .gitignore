@@ -21,3 +21,7 @@ harness/spikes/*/.nitric/
 
 # docs_Chatbot sources: always local, never committed
 projectSources.yaml
+
+# v1 round loop: its venv, and the state store's Nitric project (round state lives in its .nitric/)
+harness/.venv-rounds/
+harness/.state-project/

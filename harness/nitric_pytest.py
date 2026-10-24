@@ -58,7 +58,7 @@ RUN = Path(r"__RUN__")
 LIMIT = float(os.environ.get("NITRIC_TEST_TIMEOUT", "60"))
 env = dict(os.environ, PYTHONPATH=str(RUN / "impl") + os.pathsep + os.environ.get("PYTHONPATH", ""))
 res = {"service_address": os.environ.get("SERVICE_ADDRESS"), "per_test_limit_s": LIMIT, "timed_out": []}
-base = [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-q"]
+base = [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-q", "--basetemp", str(RUN / ".pytest-tmp")]
 try:
     col = subprocess.run(base + ["--collect-only", str(RUN / "tests")], cwd=RUN, env=env,
                          capture_output=True, text=True, timeout=300)
@@ -69,7 +69,9 @@ try:
                            cwd=RUN, env=env, capture_output=True, text=True, timeout=600)
         print(r.stdout[-4000:]); res["pytest_exit"] = r.returncode
     else:
-        cases, tmp = [], Path(tempfile.mkdtemp(prefix="grade-"))
+        # Per-test reports carry failure text, so they stay inside the run dir
+        # (removed with it) rather than in the system temp folder.
+        cases, tmp = [], Path(tempfile.mkdtemp(prefix="grade-", dir=str(RUN)))
         for n, tid in enumerate(ids):
             xml = tmp / f"{n}.xml"; t0 = time.time()
             try:
@@ -147,8 +149,9 @@ PROJECT = "gan-ecc-grade"
 CONTAINER = f"nitric-{PROJECT}-local-sql"   # named by the CLI: pkg/cloud/sql/sql.go
 
 
-def remove_container(why: str) -> None:
-    """Remove ONLY the grading project's own Postgres container, by exact name."""
+def remove_container(why: str, container: str | None = None) -> None:
+    """Remove ONLY this project's own Postgres container, by exact name."""
+    CONTAINER = container or globals()["CONTAINER"]
     q = run(["docker", "ps", "-aq", "--filter", f"name=^/{CONTAINER}$"], timeout=60)
     if q.returncode == 0 and q.stdout.strip():
         r = run(["docker", "rm", "-f", CONTAINER], timeout=120)
@@ -158,7 +161,7 @@ def remove_container(why: str) -> None:
             print(f"   [nitric runner] could not remove {CONTAINER}: {r.stderr.strip()[-200:]}")
 
 
-def stop(proc) -> None:
+def stop(proc, container: str | None = None) -> None:
     """Interrupt first: `nitric start` then stops its Postgres container, which
     removes itself (AutoRemove). A hard kill skips that and leaves the container
     behind, so the next run collides with its name. Kill only as a last resort."""
@@ -179,7 +182,7 @@ def stop(proc) -> None:
                 os.killpg(proc.pid, signal.SIGKILL)
             except OSError:
                 pass
-    remove_container("left behind after nitric start stopped")
+    remove_container("left behind after nitric start stopped", container)
 
 
 def main() -> None:

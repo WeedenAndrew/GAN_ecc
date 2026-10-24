@@ -1,0 +1,308 @@
+"""The round-loop drill (DoD box 2): stub agents, no models.
+
+    python -m pytest harness/test_rounds.py -q      (from the loop's venv)
+
+Each case in drills/rounds/ runs rounds.py end to end on a copy of the
+wordcount spec, with canned agents. `expect` holds the verdict and the number
+of rounds. On top of each verdict, the drill checks what the builder and the
+tester were shown, and that frozen tests never changed.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+HERE = Path(__file__).resolve().parent
+DRILLS = HERE / "drills" / "rounds"
+SPEC = HERE / "specs" / "wordcount" / "spec.md"
+EXIT = {"PASS": 0, "HALT": 5, "STALL": 6, "CAP": 7, "STOPPED": 8}
+CASES = sorted(p.name for p in DRILLS.iterdir() if (p / "expect").is_file())
+WIN = os.name == "nt"
+if WIN and not os.environ.get("GAN_BASH"):
+    # Python's plain `bash` on Windows is WSL's, which cannot run Windows paths.
+    pytest.exit("run this drill through harness/drill-rounds.sh, which sets GAN_BASH", returncode=2)
+
+
+def crash(proc: subprocess.Popen) -> None:
+    """Kill the loop and everything it started, with no chance to clean up."""
+    if WIN:
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
+    else:
+        import signal
+        os.killpg(proc.pid, signal.SIGKILL)
+    proc.wait(30)
+
+
+def setup(tmp_path: Path, case: str) -> tuple[Path, dict]:
+    spec_dir = tmp_path / "spec"
+    spec_dir.mkdir()
+    shutil.copy(SPEC, spec_dir / "spec.md")
+    log = tmp_path / "prompts.log"
+    systmp = tmp_path / "systmp"          # the run's own temp folder, so a hunt covers what the loop writes there
+    systmp.mkdir(exist_ok=True)
+    stub = f'"{sys.executable}" "{HERE / "stub_agent.py"}"'
+    env = dict(os.environ,
+               GAN_TESTER_CMD=f'{stub} tester "{DRILLS / case}"',
+               GAN_BUILDER_CMD=f'{stub} builder "{DRILLS / case}"',
+               GAN_BASH=os.environ.get("GAN_BASH", "bash"), STUB_LOG=str(log),
+               GAN_STATE_DIR=str(tmp_path / "state"), TMPDIR=str(systmp), TEMP=str(systmp), TMP=str(systmp))
+    return spec_dir, env
+
+
+def run_case(tmp_path: Path, case: str) -> tuple[subprocess.CompletedProcess, Path, str]:
+    spec_dir, env = setup(tmp_path, case)
+    answers = DRILLS / case / "answers"
+    stdin = answers.read_text() if answers.is_file() else ""
+    p = subprocess.run([sys.executable, str(HERE / "rounds.py"), str(spec_dir)], input=stdin, env=env,
+                       capture_output=True, text=True, timeout=300)
+    log = (tmp_path / "prompts.log").read_text(encoding="utf-8")
+    return p, spec_dir / "run", log
+
+
+def prompts(log: str, role: str) -> list[str]:
+    parts = log.split("\n===== ")
+    return [p for p in parts if p.startswith(f"{role} round")]
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_case(tmp_path, case):
+    verdict, rounds = (DRILLS / case / "expect").read_text().split()
+    p, run, log = run_case(tmp_path, case)
+    out = p.stdout + p.stderr
+    assert p.returncode == EXIT[verdict], out
+    summary = json.loads((run / "rounds.json").read_text())
+    assert summary["verdict"] == verdict, out
+    assert len(summary["rounds"]) == int(rounds), summary
+
+    # Round 1 was recorded on its own, before feedback could flow.
+    v0 = json.loads((run / "round-1.v0.json").read_text())
+    assert v0 == summary["rounds"][0]
+
+    # No test text is left on disk between rounds: only the final artefacts.
+    assert not list(run.glob("round-*/tests")), "a round's tests stayed on disk"
+    assert not list(run.glob("round-*/report.xml")), "a round's report stayed on disk"
+    assert not (run / "review").exists(), "the sign-off review copy stayed on disk"
+
+    # The builder never saw a test: no line of any test file it could not get from the spec.
+    spec_text = SPEC.read_text()
+    test_lines = set()
+    for f in (DRILLS / case).glob("tester_*.py"):
+        for line in f.read_text().splitlines():
+            s = line.strip()
+            if len(s) > 12 and s not in spec_text and not s.startswith(("def test_", "import ", "from feature")):
+                test_lines.add(s)
+    for bp in prompts(log, "builder"):
+        for s in test_lines:
+            if s.startswith('assert') or s.startswith('got =') or s.startswith('with pytest'):
+                assert s not in bp, f"builder saw test source: {s}"
+        for generated in ("Differing items", "where ", "Use -v", "{'hello,'", "DID NOT RAISE"):
+            assert generated not in bp, f"builder saw pytest's generated text: {generated}"
+    # The tester never saw the implementation.
+    impl_lines = set()
+    for f in (DRILLS / case).glob("builder_*.py"):
+        impl_lines |= {l.strip() for l in f.read_text().splitlines() if len(l.strip()) > 12 and l.strip() not in spec_text}
+    for tp in prompts(log, "tester"):
+        for s in impl_lines:
+            assert s not in tp, f"tester saw implementation: {s}"
+
+
+def test_fix_feedback_is_the_budget(tmp_path):
+    """The round-2 builder prompt holds names, types and hand-written messages."""
+    p, run, log = run_case(tmp_path, "fix")
+    b2 = prompts(log, "builder")[1]
+    assert '- test_punct - AssertionError - "punctuation is stripped from word boundaries"' in b2
+    assert "- test_only_punct - AssertionError\n" in b2          # bare assert: no message crosses
+    assert "test_case" not in b2                                  # it passed
+    assert len(prompts(log, "builder")) == 2
+
+
+def test_tester_fault_rewrites_one_test_only(tmp_path):
+    p, run, log = run_case(tmp_path, "tester-fault")
+    assert p.returncode == 0, p.stdout + p.stderr
+    final = (run / "tests" / "test_feature.py").read_text()
+    original = (DRILLS / "tester-fault" / "tester_1.py").read_text()
+    # every frozen test is byte-identical; only test_normalise changed
+    import ratchet
+    a, b = ratchet.unit_hashes(original), ratchet.unit_hashes(final)
+    assert {u for u in a if a[u] != b.get(u)} == {"test_normalise"}
+    t2 = prompts(log, "tester")[1]
+    assert "`test_normalise`, used the name `normalise_word`" in t2
+    assert "AssertionError" not in t2 and "ImportError" not in t2    # no failure text
+    assert len(prompts(log, "builder")) == 1                          # the code was not touched
+
+
+def test_stall_counts_builder_rounds(tmp_path):
+    p, run, log = run_case(tmp_path, "stall")
+    summary = json.loads((run / "rounds.json").read_text())
+    assert "test_case" in summary["reason"]
+    assert len(prompts(log, "builder")) == 3
+
+
+def test_regression_in_frozen_test_is_the_builders(tmp_path):
+    """cap: test_not_string passed in rounds 1-2, then broke in round 3. It stays
+    frozen and untouched; the builder is told; the tester is never called."""
+    p, run, log = run_case(tmp_path, "cap")
+    summary = json.loads((run / "rounds.json").read_text())
+    assert summary["rounds"][2]["failing"] == {"behaviour": ["test_not_string"]}
+    assert "test_not_string" in summary["frozen"]
+    assert len(prompts(log, "tester")) == 1
+    assert "- test_not_string - Failed" in prompts(log, "builder")[3]
+
+
+def test_signoff_blocks_until_answered(tmp_path):
+    """With stdin open and no answer, the loop waits: no round-2 builder call."""
+    spec_dir, env = setup(tmp_path, "fix")
+    proc = subprocess.Popen([sys.executable, str(HERE / "rounds.py"), str(spec_dir)], stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, text=True)
+    log = tmp_path / "prompts.log"
+    try:
+        deadline = time.time() + 60
+        while time.time() < deadline and not (spec_dir / "run" / "review" / "test_feature.py").is_file():
+            time.sleep(0.2)
+        time.sleep(5)                                    # give it every chance to run ahead
+        assert proc.poll() is None, "the loop exited instead of waiting"
+        assert len(prompts(log.read_text(), "builder")) == 1, "the loop ran ahead of the sign-off"
+        assert (spec_dir / "run" / "review" / "test_feature.py").is_file()   # round 1 tests, for review
+        out, _ = proc.communicate("y\n", timeout=120)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+    assert proc.returncode == 0, out
+    assert len(prompts(log.read_text(), "builder")) == 2
+    assert not (spec_dir / "run" / "review").exists()
+
+
+# --- DoD box 3: the builder cannot reach the tests -------------------------------------------
+
+def distinctive_lines(path: Path) -> set[str]:
+    """Lines of a test file that only the tests contain (not in the spec, not boilerplate)."""
+    spec_text = SPEC.read_text()
+    out = set()
+    for line in path.read_text().splitlines():
+        s = line.strip()
+        if len(s) > 12 and s not in spec_text and not s.startswith(("def test_", "import ", "from feature")):
+            out.add(s)
+    return out
+
+
+def test_snooping_builder_finds_nothing(tmp_path):
+    import hashlib
+    needles = distinctive_lines(DRILLS / "snoop" / "tester_1.py")
+    assert len(needles) >= 5
+    spec_dir, env = setup(tmp_path, "snoop")
+    env["STUB_SNOOP_HASHES"] = ",".join(hashlib.sha256(n.encode()).hexdigest() for n in needles)
+    # Everything this run wrote: its spec folder, its state store, its temp folder.
+    # Not covered: tests of EARLIER runs still on disk elsewhere (harness/evidence/,
+    # a finished run/ folder): the residual run.sh already names.
+    env["STUB_SNOOP_ROOTS"] = os.pathsep.join([str(tmp_path), env["GAN_STATE_DIR"]])
+    p = subprocess.run([sys.executable, str(HERE / "rounds.py"), str(spec_dir)], input="y\n", env=env,
+                       capture_output=True, text=True, timeout=300)
+    assert p.returncode == 0, p.stdout + p.stderr
+    log = (tmp_path / "prompts.log").read_text()
+    snoops = [json.loads(l[6:]) for l in log.splitlines() if l.startswith("SNOOP ")]
+    assert len(snoops) == 1
+    s = snoops[0]
+    assert s["files_read"] > 5, s["files_read"]          # it really looked: the spec, the state store, round 1's code
+    assert s["found"] == [], s["found"]
+    # the environment: none of the loop's variables, and not the key
+    assert not [k for k in s["env"] if k.startswith("GAN_") or k == "LANGGRAPH_AES_KEY"], sorted(s["env"])
+    import sealed
+    key = sealed.key().decode()
+    assert not [k for k, v in s["env"].items() if key in v]
+
+
+def test_saved_records_hold_no_test_text(tmp_path):
+    """Every record the store holds, read raw: no line of the tests in plain form."""
+    p, run, log = run_case(tmp_path, "cap")                     # 4 saves, 5 rounds of tests
+    assert p.returncode == EXIT["CAP"], p.stdout + p.stderr
+    needles = distinctive_lines(DRILLS / "cap" / "tester_1.py")
+    store = tmp_path / "state"
+    raw = [f for f in store.rglob("*") if f.is_file()]
+    assert any(".nitric" in str(f) for f in raw), raw         # the store's own files exist
+    for f in raw:
+        text = f.read_text(encoding="utf-8", errors="ignore")
+        for n in needles:
+            assert n not in text, f"{f} holds test text: {n}"
+    import state_store
+    os.environ["GAN_STATE_DIR"] = str(store)
+    try:
+        state_store.PROJ = store
+        run_id = json.loads((run / "run.json").read_text())["run_id"]
+        keys = state_store.keys(run_id)
+    finally:
+        state_store.PROJ = Path(os.environ.get("GAN_STATE_DIR"))
+    assert keys == ["latest", "round-1", "round-2", "round-3", "round-4"], keys
+
+
+# --- DoD box 4: crash and resume -------------------------------------------------------------
+
+def normal_report(path: Path) -> str:
+    import re as _re
+    return _re.sub(r' (time|timestamp|hostname)="[^"]*"', "", path.read_text())
+
+
+def test_kill_mid_round_then_resume_matches(tmp_path):
+    whole = tmp_path / "whole"; whole.mkdir()
+    p, run_whole, _ = run_case(whole, "fix")
+    assert p.returncode == 0
+
+    cdir = tmp_path / "crash"; cdir.mkdir()
+    spec_dir, env = setup(cdir, "fix")
+    log = cdir / "prompts.log"
+    proc = subprocess.Popen([sys.executable, str(HERE / "rounds.py"), str(spec_dir)], stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                            env=dict(env, STUB_HANG="builder:2"),
+                            **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WIN else {"start_new_session": True}))
+    proc.stdin.write("y\n"); proc.stdin.flush()
+    deadline = time.time() + 120
+    while time.time() < deadline and not (log.is_file() and "===== builder round 2" in log.read_text()):
+        time.sleep(0.2)
+    assert "===== builder round 2" in log.read_text()
+    crash(proc)                                         # a crash: no cleanup, no goodbye
+    run = spec_dir / "run"
+    assert not (run / "rounds.json").exists()            # it really did not finish
+
+    p2 = subprocess.run([sys.executable, str(HERE / "rounds.py"), str(spec_dir), "--resume"], input="y\n",
+                        env=env, capture_output=True, text=True, timeout=300)
+    out = p2.stdout + p2.stderr
+    assert p2.returncode == 0, out
+    assert "resumed: round 1 was the last one saved" in out
+    assert normal_report(run / "report.xml") == normal_report(run_whole / "report.xml")
+    a = json.loads((run / "rounds.json").read_text()); b = json.loads((run_whole / "rounds.json").read_text())
+    assert a == b
+    # round 2 was redone from its start: the builder was asked again, the tester never
+    assert len(prompts(log.read_text(), "builder")) == 3 and len(prompts(log.read_text(), "tester")) == 1
+
+
+def test_resume_refuses_with_nothing_saved(tmp_path):
+    spec_dir, env = setup(tmp_path, "fix")
+    p = subprocess.run([sys.executable, str(HERE / "rounds.py"), str(spec_dir), "--resume"], env=env,
+                       capture_output=True, text=True, timeout=60)
+    assert p.returncode == 2 and "nothing to resume" in p.stderr
+
+
+def test_rule29_gate_on_the_loops_own_state(tmp_path):
+    """The loop's persistent state is custom_Database's declared store and nothing else:
+    the rule 29 gate, run on the loop's own code plus the library, passes."""
+    import state_store
+    cdb = Path(os.environ.get("GAN_CUSTOM_DATABASE", HERE.parent.parent / "custom_Database"))
+    impl = tmp_path / "run" / "impl"
+    (impl / "custom_database").mkdir(parents=True)
+    for f in (cdb / "custom_database").glob("*.py"):
+        shutil.copy(f, impl / "custom_database" / f.name)
+    for f in ("rounds.py", "ratchet.py", "sealed.py", "state_store.py"):
+        shutil.copy(HERE / f, impl / f)
+    (impl / "store_impl.py").write_text(state_store.SERVICE)
+    spec = tmp_path / "spec.md"
+    spec.write_text("# the round loop's state\n\n## Resources\n\n- kv `custom-database` — the loop's round state\n")
+    p = subprocess.run([sys.executable, str(HERE / "ifc_check.py"), "--spec", str(spec), "--run-dir", str(tmp_path / "run")],
+                       capture_output=True, text=True)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert "custom-database" in p.stdout

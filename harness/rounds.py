@@ -1,0 +1,474 @@
+#!/usr/bin/env python3
+"""rounds.py — v1: the GAN_ecc round loop on LangGraph's Functional API.
+
+    harness/rounds.sh specs/<name>          (the wrapper sets the agent commands)
+
+Round 1 is exactly a v0 run (same prompts as run.sh); its result is recorded
+before any feedback flows. After that (BUILD-V1.md, harness/AGENTS.md § v1):
+
+  - a test that has passed is frozen: never regenerated, deleted or edited;
+  - a behaviour failure regenerates the CODE, never the test;
+  - the builder sees failing test names, exception types and hand-written
+    assertion messages, never a test;
+  - a tester-fault contract failure regenerates only that one test, from the
+    spec, told only which name it invented;
+  - a spec-fault contract failure halts.
+
+Between rounds the run pauses for Andrew's sign-off (LangGraph `interrupt()`),
+and blocks until he answers. It stops at PASS, HALT, STALL or CAP (5 rounds).
+
+Each agent call is a LangGraph `@task` that runs the agent's CLI as a
+subprocess, in an empty directory, with the prompt on stdin. A finished task
+is not run again when the loop resumes from a sign-off. The checkpointer is
+in memory: nothing the tester wrote is persisted while a round is open.
+On disk, a round's tests exist only while it is being graded, when no agent
+is running. They are removed before the next agent starts.
+
+At the end of each round the state is saved to custom_Database
+(state_store.py), sealed (sealed.py): the tests and code are encrypted with a
+key kept in the OS credential store. `--resume` reads it back and restarts
+the round that was in progress, from that round's sign-off.
+
+    harness/rounds.sh specs/<name> --resume   (after a crash)
+
+Exit: 0 PASS · 2 usage/spec refused/cannot resume · 3 agent failure ·
+      5 HALT · 6 STALL · 7 CAP · 8 stopped at a sign-off.
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+from pathlib import Path
+
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.func import entrypoint, task
+from langgraph.types import Command, interrupt
+
+HERE = Path(__file__).resolve().parent
+# LangGraph ships with LangSmith tracing, which uploads every task's inputs and
+# outputs (the tests among them) to LangSmith's servers when LANGSMITH_TRACING
+# is set. Never, here: force it off whatever the user's environment says.
+os.environ["LANGSMITH_TRACING"] = "false"
+os.environ["LANGCHAIN_TRACING_V2"] = "false"
+sys.path.insert(0, str(HERE))
+import ratchet  # noqa: E402
+import sealed  # noqa: E402
+import state_store as STORE  # noqa: E402
+
+EXIT = {"PASS": 0, "AGENT": 3, "HALT": 5, "STALL": 6, "CAP": 7, "STOPPED": 8}
+
+SAY_PREFIX = "   "
+
+
+def say(text: str = "") -> None:
+    for line in text.splitlines() or [""]:
+        print(SAY_PREFIX + line, flush=True)
+
+
+def banner(text: str) -> None:
+    print(f"\n\033[1m== {text} ==\033[0m", flush=True)
+
+
+def strip_fences(code: str) -> str:
+    # Agents wrap code in ```python fences even when told not to (run.sh does the same).
+    return "\n".join(l for l in code.splitlines() if not l.lstrip().startswith("```")) + "\n"
+
+
+# --- prompts ------------------------------------------------------------------------
+# Round 1's two prompts are run.sh's, word for word: round 1 is a v0 run.
+
+def tests_prompt(house: str, spec: str) -> str:
+    return ("Write pytest tests for the specification below.\n"
+            "Print ONLY Python code. No prose, no markdown fences, no explanation.\n"
+            "Import exactly the module path and names given in the Contract section.\n\n"
+            f"{house}\n\n{spec}")
+
+
+def build_prompt(house: str, spec: str) -> str:
+    return ("Implement the specification below.\n"
+            "Print ONLY Python code. No prose, no markdown fences, no explanation.\n"
+            "Use exactly the module path, names and signatures in the Contract section.\n\n"
+            f"{house}\n\n{spec}")
+
+
+def fix_prompt(house: str, spec: str, rnd: int, prev_impl: str, feedback: list[dict], ifc: str | None) -> str:
+    lines = [build_prompt(house, spec), "", f"--- Round {rnd} ---"]
+    if ifc:
+        lines += ["Your previous implementation was blocked by the infrastructure gate (rule 29):", ifc, ""]
+    if feedback:
+        lines.append("Your previous implementation failed these checks. You see each check's name, "
+                     "its exception type, and the message its author wrote, if any. You never see the tests.")
+        for f in feedback:
+            msg = f' - "{f["message"]}"' if f["message"] else ""
+            lines.append(f"- {f['name']} - {f['type']}{msg}")
+        lines.append("")
+    lines += ["Your previous implementation:", prev_impl.rstrip(), "",
+              "Print the whole corrected module. Keep everything that already works."]
+    return "\n".join(lines)
+
+
+def rewrite_prompt(house: str, spec: str, rnd: int, unit: str, invented: str) -> str:
+    return (f"{tests_prompt(house, spec)}\n\n--- Round {rnd} ---\n"
+            f"One of your tests, `{unit}`, used the name `{invented}`, which the Contract does not declare.\n"
+            f"Write a replacement for `{unit}` only: one pytest function with exactly that name, testing what "
+            f"its name says, using only names the Contract declares. Put any imports inside the function body.\n"
+            f"Print ONLY that one function.")
+
+
+def whole_file_prompt(house: str, spec: str, rnd: int, invented: str) -> str:
+    return (f"{tests_prompt(house, spec)}\n\n--- Round {rnd} ---\n"
+            f"Your test file used the name `{invented}`, which the Contract does not declare, so none of it ran.\n"
+            f"Write the whole test file again, using only names the Contract declares.")
+
+
+def invented_name(o: ratchet.Outcome) -> str:
+    m = re.search(r"`([^`]+)`", o.why)
+    return m.group(1) if m else "?"
+
+
+# --- the tasks: the only places with side effects ------------------------------------------
+
+@task
+def call_agent(role: str, prompt: str, rnd: int) -> dict:
+    """Run one agent's CLI in an empty directory. Prompt on stdin, code on stdout.
+    Its environment has none of the loop's variables (sealed.agent_env)."""
+    cmd = os.environ["GAN_TESTER_CMD" if role == "tester" else "GAN_BUILDER_CMD"]
+    shell = os.environ.get("GAN_BASH", "bash")
+    box = tempfile.mkdtemp(prefix=f"gan-{role}-")
+    try:
+        p = subprocess.run([shell, "-c", cmd], input=prompt, cwd=box, env=sealed.agent_env(),
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+    finally:
+        shutil.rmtree(box, ignore_errors=True)
+    say(f"{role} exit {p.returncode}; output held in memory, not on disk")
+    return {"out": p.stdout, "err": p.stderr, "rc": p.returncode}
+
+
+def clear_round(rdir: Path) -> list[str]:
+    """Remove everything grading left in a round's folder except the code.
+    Returns whatever could not be removed (the caller halts on any)."""
+    for _ in range(5):
+        for child in list(rdir.iterdir()) if rdir.is_dir() else []:
+            if child.name == "impl":
+                for cache in child.rglob("__pycache__"):
+                    shutil.rmtree(cache, ignore_errors=True)
+                continue
+            shutil.rmtree(child, ignore_errors=True) if child.is_dir() else child.unlink(missing_ok=True)
+        left = [str(c) for c in rdir.iterdir() if c.name != "impl"] if rdir.is_dir() else []
+        left += [str(c) for c in (rdir / "impl").rglob("*") if c.is_file() and c.name != "feature.py"]
+        if not left:
+            return []
+        time.sleep(1)                     # Windows: a file can stay locked for a moment after a process exits
+    return left
+
+
+@task
+def grade(ctx: dict, rnd: int, tests: str, impl: str) -> dict:
+    """Write the round to disk, gate it, grade it, read the report, then take
+    everything but the code off the disk again. No agent runs meanwhile."""
+    banner(f"round {rnd}: IFC gate and grading (tooling only)")
+    run = Path(ctx["run_dir"]); rdir = run / f"round-{rnd}"
+    (rdir / "tests").mkdir(parents=True, exist_ok=True); (rdir / "impl").mkdir(parents=True, exist_ok=True)
+    (rdir / "tests" / "test_feature.py").write_text(tests, encoding="utf-8")
+    (rdir / "impl" / "feature.py").write_text(impl, encoding="utf-8")
+    py = sys.executable
+    out = {"ifc_blocked": False, "ifc": "", "results": None, "report": "", "classify": "", "leftover": []}
+    try:
+        ifc = subprocess.run([py, str(HERE / "ifc_check.py"), "--spec", ctx["spec"], "--run-dir", str(rdir)],
+                             capture_output=True, text=True, encoding="utf-8", errors="replace")
+        say(ifc.stdout.strip())
+        if ifc.returncode != 0:
+            out.update(ifc_blocked=True, ifc=ifc.stdout.strip(), results=[])
+            return out
+        runner = subprocess.run([py, str(HERE / "ifc_check.py"), "--spec", ctx["spec"], "--runner"],
+                                capture_output=True, text=True).stdout.strip()
+        if runner == "nitric":
+            p = subprocess.run([py, str(HERE / "nitric_pytest.py"), "--run-dir", "."], cwd=rdir,
+                               capture_output=True, text=True, encoding="utf-8", errors="replace")
+        else:
+            env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(rdir / "impl"), str(HERE / "ifc")]))
+            p = subprocess.run([py, "-m", "pytest", "tests/", "--junit-xml=report.xml", "-q", "-p", "no:cacheprovider",
+                                "--basetemp", str(rdir / ".pytest-tmp")],
+                               cwd=rdir, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        say("\n".join(p.stdout.strip().splitlines()[-3:]))
+        report = rdir / "report.xml"
+        if not report.is_file():
+            out["classify"] = (p.stdout + p.stderr)[-2000:]
+            return out
+        out["results"] = [o.__dict__ for o in ratchet.outcomes(str(report), ctx["spec"])]
+        out["classify"] = subprocess.run([py, str(HERE / "classify.py"), str(report), ctx["spec"]],
+                                         capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
+        out["report"] = report.read_text(encoding="utf-8")
+        return out
+    finally:
+        # The tests, the report, pytest's scratch and Nitric's project folder all
+        # leave the disk before any agent runs again. Fail closed if any stays.
+        out["leftover"] = clear_round(rdir)
+
+
+@task
+def save(ctx: dict, rnd: int, state: dict) -> None:
+    """The end of a round: one record into custom_Database, the state sealed."""
+    record = {"round": rnd, "summary": state["history"], "sealed": sealed.seal(state)}
+    STORE.put(ctx["run_id"], rnd, record)
+    say(f"round {rnd} saved to custom_Database (namespace gan-run-{ctx['run_id']}); tests sealed")
+
+
+@task
+def record(ctx: dict, name: str, payload: dict) -> str:
+    """Write a record that holds no test text: counts, names and kinds only."""
+    path = Path(ctx["run_dir"]) / name
+    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    return str(path)
+
+
+@task
+def finish(ctx: dict, final: dict) -> str:
+    """The run is over and no agent will run again, so the full artefacts may land."""
+    run = Path(ctx["run_dir"])
+    (run / "tests").mkdir(exist_ok=True); (run / "impl").mkdir(exist_ok=True)
+    (run / "tests" / "test_feature.py").write_text(final["tests"] or "", encoding="utf-8")
+    (run / "impl" / "feature.py").write_text(final["impl"] or "", encoding="utf-8")
+    if final.get("report"):
+        (run / "report.xml").write_text(final["report"], encoding="utf-8")
+    if final.get("round1_classify"):
+        (run / "round-1.classify.txt").write_text(final["round1_classify"], encoding="utf-8")
+    (run / "rounds.json").write_text(json.dumps(final["summary"], indent=2) + "\n", encoding="utf-8")
+    banner(f"{final['summary']['verdict']}  {final['summary']['reason']}")
+    say(f"tests    {run / 'tests' / 'test_feature.py'}")
+    say(f"impl     {run / 'impl' / 'feature.py'}")
+    say(f"summary  {run / 'rounds.json'}")
+    return final["summary"]["verdict"]
+
+
+@task
+def note(text: str) -> None:
+    """Printing inside a task: the loop body re-runs from the top after each
+    sign-off, and a print outside a task would repeat."""
+    say(text)
+
+
+# --- the loop ---------------------------------------------------------------------------------
+
+def summarise(rnd: int, g: dict) -> dict:
+    res = [ratchet.Outcome(**o) for o in (g["results"] or [])]
+    by_kind: dict[str, list[str]] = {}
+    for o in res:
+        if o.kind != "pass":   # names without the parametrize id: this lands on disk
+            names = by_kind.setdefault(o.kind, [])
+            if ratchet.check_name(o) not in names:
+                names.append(ratchet.check_name(o))
+    return {"round": rnd, "ifc_blocked": g["ifc_blocked"],
+            "passed": sum(o.kind == "pass" for o in res), "total": len(res), "failing": by_kind}
+
+
+@entrypoint(checkpointer=InMemorySaver())
+def loop(ctx: dict) -> dict:
+    """One run. `ctx["resume"]` is the state saved at the end of a round, or
+    None for a new run. A resumed run starts at that round's sign-off."""
+    house, spec = ctx["house"], ctx["spec_text"]
+
+    def stop(verdict: str, reason: str, s: dict, g: dict | None) -> dict:
+        summary = {"verdict": verdict, "reason": reason, "rounds": s.get("history", []),
+                   "frozen": sorted(s.get("frozen", {}))}
+        finish(ctx, {"tests": s.get("tests", ""), "impl": s.get("impl", ""), "report": (g or {}).get("report", ""),
+                     "round1_classify": s.get("round1_classify", ""), "summary": summary}).result()
+        return summary
+
+    if ctx.get("resume"):
+        s = copy.deepcopy(ctx["resume"])
+        note(f"resumed: round {s['rnd']} was the last one saved; its sign-off is asked again").result()
+        graded = True
+    else:
+        # Round 1: a v0 run. Tester, then builder; neither sees the other.
+        t = call_agent("tester", tests_prompt(house, spec), 1).result()
+        b = call_agent("builder", build_prompt(house, spec), 1).result()
+        if t["rc"] != 0 or b["rc"] != 0:
+            return stop("AGENT", f"tester exit {t['rc']}, builder exit {b['rc']}", {}, None)
+        s = {"rnd": 1, "tests": strip_fences(t["out"]), "impl": strip_fences(b["out"]), "frozen": {},
+             "streak": {}, "history": [], "round1_classify": "", "g": None}
+        graded = False
+
+    while True:
+        if not graded:
+            g = grade(ctx, s["rnd"], s["tests"], s["impl"]).result()
+            if g["leftover"]:
+                return stop("HALT", f"harness: grading left files it could not remove: {g['leftover']}", s, g)
+            if g["results"] is None:
+                return stop("AGENT", f"round {s['rnd']} could not be graded:\n{g['classify']}", s, g)
+            results = [ratchet.Outcome(**o) for o in g["results"]]
+            s["history"].append(summarise(s["rnd"], g))
+            if s["rnd"] == 1:
+                # Recorded before any feedback flows: the spec-quality number (BUILD-V1.md).
+                s["round1_classify"] = g["classify"]
+                record(ctx, "round-1.v0.json", s["history"][0]).result()
+            broken = ratchet.check_freeze(s["frozen"], s["tests"])
+            if broken:   # the loop's own bug, never an agent's: stop loudly
+                return stop("HALT", f"harness bug: frozen tests changed: {broken}", s, g)
+            units_now = ratchet.unit_hashes(s["tests"])
+            for o in results:
+                if o.kind == "pass" and o.unit and o.unit not in s["frozen"]:
+                    s["frozen"][o.unit] = units_now[o.unit]
+            verdict, reason = ratchet.decide(s["rnd"], results, g["ifc_blocked"], set(s["frozen"]), s["streak"])
+            if verdict != "CONTINUE":
+                return stop(verdict, reason, s, g)
+            s["g"] = g
+            save(ctx, s["rnd"], s).result()
+        graded = False
+        g = s["g"]
+        results = [ratchet.Outcome(**o) for o in g["results"]]
+
+        # Sign-off: blocks until Andrew answers. The payload is shown, then dropped.
+        answer = interrupt({"round": s["rnd"], "summary": s["history"][-1],
+                            "tests": s["tests"] if s["rnd"] == 1 else None})
+        if str(answer).strip().lower() not in ("y", "yes"):
+            return stop("STOPPED", f"Andrew stopped the run after round {s['rnd']}", s, g)
+
+        s["rnd"] += 1
+        rnd = s["rnd"]
+        # Tester-fault contract failures: only those tests, from the spec alone.
+        tester_faults = [o for o in results if o.kind == "contract-tester"]
+        whole = [o for o in tester_faults if o.unit == ""]
+        if whole:
+            t = call_agent("tester", whole_file_prompt(house, spec, rnd, invented_name(whole[0])), rnd).result()
+            if t["rc"] != 0:
+                return stop("AGENT", f"tester exit {t['rc']} in round {rnd}", s, g)
+            s["tests"] = strip_fences(t["out"])
+        else:
+            for unit in sorted({o.unit for o in tester_faults}):
+                o = next(x for x in tester_faults if x.unit == unit)
+                t = call_agent("tester", rewrite_prompt(house, spec, rnd, unit, invented_name(o)), rnd).result()
+                if t["rc"] != 0:
+                    return stop("AGENT", f"tester exit {t['rc']} in round {rnd}", s, g)
+                try:
+                    s["tests"] = ratchet.splice(s["tests"], unit, strip_fences(t["out"]))
+                except (ValueError, SyntaxError) as exc:
+                    return stop("HALT", f"the tester's replacement for {unit} was unusable: {exc}", s, g)
+
+        # Behaviour failures, builder-fault contract failures and an IFC block: the code regenerates.
+        feedback = ratchet.builder_feedback(results, s["tests"])
+        reran = bool(feedback) or g["ifc_blocked"]
+        s["streak"] = ratchet.next_streak(s["streak"], results, reran)
+        if reran:
+            note(f"round {rnd}: builder gets {len(feedback)} check name(s)"
+                 + (" and the IFC block" if g["ifc_blocked"] else "")).result()
+            b = call_agent("builder", fix_prompt(house, spec, rnd, s["impl"], feedback,
+                                                 g["ifc"] if g["ifc_blocked"] else None), rnd).result()
+            if b["rc"] != 0:
+                return stop("AGENT", f"builder exit {b['rc']} in round {rnd}", s, g)
+            s["impl"] = strip_fences(b["out"])
+
+
+# --- the driver -------------------------------------------------------------------------------
+
+def ask(payload: dict, run_dir: Path, answer_stream) -> str:
+    s = payload["summary"]
+    banner(f"SIGN-OFF after round {payload['round']}")
+    say(f"passed {s['passed']} of {s['total']}" + ("; IFC blocked the build" if s["ifc_blocked"] else ""))
+    for kind, ids in s["failing"].items():
+        say(f"{kind}: {', '.join(ids)}")
+    review = None
+    if payload.get("tests"):
+        # BUILD-V1.md § Open: review round 1's tests before round 2. No agent
+        # is running now; the file is removed before one runs again.
+        review = run_dir / "review" / "test_feature.py"
+        review.parent.mkdir(exist_ok=True)
+        review.write_text(payload["tests"], encoding="utf-8")
+        say(f"round 1's tests, for review: {review}")
+    try:
+        print("   Continue to the next round? [y/N] ", end="", flush=True)
+        line = answer_stream.readline()
+        if not answer_stream.isatty():
+            print(line.strip())           # echo a piped answer so the log reads in order
+    finally:
+        if review:
+            shutil.rmtree(review.parent, ignore_errors=True)
+    if not line:                       # no answer at all (stdin closed): never continue
+        print()
+        return "n"
+    return line.strip()
+
+
+def tidy_for_resume(run_dir: Path, last: int) -> None:
+    """A crash can leave a round half-written. Before resuming, drop the round
+    that was in progress and anything but code in the saved rounds."""
+    shutil.rmtree(run_dir / "review", ignore_errors=True)
+    for rdir in run_dir.glob("round-*"):
+        if not rdir.is_dir():
+            continue
+        n = rdir.name.split("-", 1)[1]
+        if n.isdigit() and int(n) > last:
+            shutil.rmtree(rdir, ignore_errors=True)
+        elif n.isdigit():
+            left = clear_round(rdir)
+            if left:
+                raise SystemExit(f"cannot resume: could not remove {left}")
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("spec_dir")
+    ap.add_argument("--resume", action="store_true", help="continue the last run of this spec from its last saved round")
+    a = ap.parse_args(argv)
+    spec_dir = Path(a.spec_dir).resolve()
+    spec = spec_dir / "spec.md"
+    if not spec.is_file():
+        print(f"no spec.md in {spec_dir}", file=sys.stderr); return 2
+    for var in ("GAN_TESTER_CMD", "GAN_BUILDER_CMD"):
+        if not os.environ.get(var):
+            print(f"{var} is not set; run harness/rounds.sh, which sets it", file=sys.stderr); return 2
+    py = sys.executable
+    chk = subprocess.run([py, str(HERE / "ifc_check.py"), "--spec", str(spec)], capture_output=True, text=True)
+    if chk.returncode != 0:
+        print(chk.stdout + chk.stderr, file=sys.stderr); return 2
+    house = subprocess.run([py, str(HERE / "ifc_check.py"), "--spec", str(spec), "--house-rules"],
+                           capture_output=True, text=True, encoding="utf-8").stdout.strip()
+    run_dir = spec_dir / "run"
+    ctx = {"spec": str(spec), "spec_text": spec.read_text(encoding="utf-8"), "house": house,
+           "run_dir": str(run_dir), "resume": None}
+
+    if a.resume:
+        meta = run_dir / "run.json"
+        if not meta.is_file():
+            print(f"nothing to resume: {meta} is missing", file=sys.stderr); return 2
+        ctx["run_id"] = json.loads(meta.read_text())["run_id"]
+        try:
+            last, rec = STORE.get(ctx["run_id"])
+        except STORE.StoreError as exc:
+            print(f"cannot resume: {exc}", file=sys.stderr); return 2
+        if not rec:
+            print(f"nothing saved for run {ctx['run_id']}: it stopped before round 1 finished. Start again.",
+                  file=sys.stderr); return 2
+        try:
+            state = sealed.unseal(rec["sealed"])
+        except sealed.SealError as exc:
+            print(f"cannot resume: {exc}", file=sys.stderr); return 2
+        if state["rnd"] != last or rec["round"] != last:
+            print(f"cannot resume: the saved record disagrees with itself (round {last})", file=sys.stderr); return 2
+        tidy_for_resume(run_dir, last)
+        ctx["resume"] = state
+    else:
+        shutil.rmtree(run_dir, ignore_errors=True)
+        run_dir.mkdir(parents=True)
+        ctx["run_id"] = uuid.uuid4().hex[:12]
+        (run_dir / "run.json").write_text(json.dumps({"run_id": ctx["run_id"], "spec": str(spec)}) + "\n")
+
+    config = {"configurable": {"thread_id": str(uuid.uuid4())}}
+    result = loop.invoke(ctx, config)
+    while isinstance(result, dict) and "__interrupt__" in result:
+        payload = result["__interrupt__"][0].value
+        result = loop.invoke(Command(resume=ask(payload, run_dir, sys.stdin)), config)
+    return EXIT.get(result["verdict"], 1)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
