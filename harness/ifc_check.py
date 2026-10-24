@@ -34,10 +34,17 @@ class SpecError(Exception):
     pass
 
 
-def load_policy(path: Path = POLICY) -> dict:
+def load_policy(path: Path = POLICY, profile: str | None = None) -> dict:
     pol = json.loads(path.read_text(encoding="utf-8"))
+    if profile:
+        pol["active_profile"] = profile
     pol["profile"] = pol["profiles"][pol["active_profile"]]
     return pol
+
+
+def declare_pattern(prof: dict, kind: str) -> str | None:
+    """A kind may be declared through another kind's syntax (cache -> kv)."""
+    return prof["declare"].get(prof.get("aliases", {}).get(kind, kind))
 
 
 def resources(spec_text: str, kinds: list[str]) -> list[tuple[str, str]]:
@@ -94,7 +101,7 @@ def check_build(impl: Path, wanted: list[tuple[str, str]], pol: dict) -> list[st
                     problems.append(f"{p.relative_to(impl)}:{n} {rule['why']}: {line.strip()[:80]}")
     alltext = "\n".join(texts.values())
     for kind, name in wanted:
-        pat = prof["declare"].get(kind)
+        pat = declare_pattern(prof, kind)
         if pat is None:
             problems.append(f"the active profile '{pol['active_profile']}' cannot declare a {kind}")
             continue
@@ -103,7 +110,8 @@ def check_build(impl: Path, wanted: list[tuple[str, str]], pol: dict) -> list[st
             problems.append(f"## Resources lists {kind} `{name}`, but the code never declares it")
         elif len(hits) > 1:
             problems.append(f"{kind} `{name}` is declared {len(hits)} times; declare it once")
-    listed = set(wanted)
+    aliases = prof.get("aliases", {})
+    listed = set(wanted) | {(aliases[k], n) for k, n in wanted if k in aliases}
     for kind, pat in prof["declare"].items():
         for name in re.findall(pat.replace("{name}", r"[^\"']+"), alltext):
             if (kind, name) not in listed:
@@ -116,8 +124,8 @@ def house_rules(pol: dict, wanted: list[tuple[str, str]]) -> str:
     prof = pol["profile"]
     if wanted:
         out.append(f"Declaration syntax for this project ({pol['active_profile']}, {prof['language']}):")
-        for kind in sorted({k for k, _ in wanted}):
-            out.append(f"  {kind}: {prof['syntax'].get(kind, '(no syntax recorded)')}")
+        for kind, name in wanted:
+            out.append(f"  {kind} `{name}`: {prof['syntax'].get(kind, '(no syntax recorded)').replace('{name}', name)}")
     else:
         out.append("This spec's ## Resources says none: the code uses no infrastructure at all.")
     return "\n".join(out)
@@ -128,6 +136,8 @@ def main(argv=None) -> int:
     ap.add_argument("--spec", required=True)
     ap.add_argument("--run-dir")
     ap.add_argument("--house-rules", action="store_true")
+    ap.add_argument("--runner", action="store_true",
+                    help="print how this spec's tests must run: 'pytest', or the profile's runner when it lists resources")
     ap.add_argument("--policy", default=str(POLICY))
     a = ap.parse_args(argv)
     pol = load_policy(Path(a.policy))
@@ -138,6 +148,8 @@ def main(argv=None) -> int:
         return 2
     if a.house_rules:
         print(house_rules(pol, wanted)); return 0
+    if a.runner:
+        print(pol["profile"].get("test_runner", "pytest") if wanted else "pytest"); return 0
     if not a.run_dir:
         print(f"IFC: spec ok — resources: {', '.join(f'{k} `{n}`' for k, n in wanted) or 'none'}")
         return 0

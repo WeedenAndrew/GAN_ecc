@@ -1,1 +1,1 @@
-Builder declares the database correctly but also a topic `price-alerts` the spec never listed. Tests pass; the gate blocks the extra resource.
+Builder declares the kv store correctly, but also a secret `iaa-api-key` the spec never listed. Every test passes; the gate blocks the extra resource.

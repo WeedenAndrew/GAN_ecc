@@ -1,6 +1,7 @@
 # Feature: remember a vehicle's price by VIN
 
-Drill spec for rule 29 (infrastructure from code), GAN-ecc-IfC box 4. It is
+Drill spec for rule 29 (infrastructure from code), GAN-ecc-IfC boxes 4–5.
+Since box 5 it is written for the Nitric profile. It is
 small on purpose: the point is the one resource, not the logic. Its drills are
 in `harness/drills/ifc-vehicles/`.
 
@@ -8,8 +9,8 @@ in `harness/drills/ifc-vehicles/`.
 
 - `save_price(vin, price_usd)` stores the price for that VIN. Saving again for
   the same VIN replaces the old price.
-- `price_of(vin)` returns the stored price, or `None` if that VIN was never
-  saved.
+- `price_of(vin)` returns the stored price **as an `int`**, or `None` if that
+  VIN was never saved.
 - VINs are compared after stripping whitespace and uppercasing, so
   `" 1hgcm82633a004352 "` and `"1HGCM82633A004352"` are the same vehicle.
 
@@ -20,13 +21,15 @@ in `harness/drills/ifc-vehicles/`.
 
 ## Resources
 
-- database `vehicles` — stores each vehicle's latest price, keyed by VIN
+- kv `vehicles` — stores each vehicle's latest price, keyed by VIN
 
 ## Contract
 
 Module: `feature`
 
 ```python
-def save_price(vin: str, price_usd: int) -> None: ...
-def price_of(vin: str) -> int | None: ...
+async def save_price(vin: str, price_usd: int) -> None: ...
+async def price_of(vin: str) -> int | None: ...
 ```
+
+Both are coroutines: the declared store's operations are awaited.

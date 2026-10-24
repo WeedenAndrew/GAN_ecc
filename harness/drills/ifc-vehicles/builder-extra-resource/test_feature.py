@@ -1,28 +1,46 @@
+import asyncio
+import uuid
+
 import pytest
-from feature import save_price, price_of
+
+from feature import price_of, save_price
+
+LOOP = asyncio.get_event_loop()   # the loop the Nitric SDK used when the module was imported
 
 
-def test_saved_price_comes_back():
-    save_price("1HGCM82633A004352", 4200)
-    assert price_of("1HGCM82633A004352") == 4200
+def run(coro):
+    return LOOP.run_until_complete(coro)
+
+
+def vin():
+    return "VIN" + uuid.uuid4().hex[:14].upper()
+
+
+def test_saved_price_comes_back_as_an_int():
+    v = vin()
+    run(save_price(v, 4200))
+    got = run(price_of(v))
+    assert got == 4200 and type(got) is int
 
 
 def test_vin_is_normalised():
-    save_price(" 1hgcm82633a004353 ", 1000)
-    assert price_of("1HGCM82633A004353") == 1000
+    v = vin()
+    run(save_price(f"  {v.lower()} ", 1000))
+    assert run(price_of(v)) == 1000
 
 
 def test_saving_again_replaces():
-    save_price("2T1BURHE0JC000001", 1)
-    save_price("2T1BURHE0JC000001", 2)
-    assert price_of("2T1BURHE0JC000001") == 2
+    v = vin()
+    run(save_price(v, 1))
+    run(save_price(v, 2))
+    assert run(price_of(v)) == 2
 
 
 def test_unknown_vin_is_none():
-    assert price_of("NEVERSAVED0000000") is None
+    assert run(price_of(vin())) is None
 
 
-@pytest.mark.parametrize("vin,price", [("", 1), ("   ", 1), ("ABC", -1), ("ABC", 1.5), ("ABC", "3")])
-def test_bad_input_raises(vin, price):
+@pytest.mark.parametrize("v,price", [("", 1), ("   ", 1), ("ABC", -1), ("ABC", 1.5), ("ABC", "3"), ("ABC", True)])
+def test_bad_input_raises(v, price):
     with pytest.raises(ValueError):
-        save_price(vin, price)
+        run(save_price(v, price))

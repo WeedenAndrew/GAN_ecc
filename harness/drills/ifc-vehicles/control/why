@@ -1,1 +1,1 @@
-Follows rule 29: declares database `vehicles` once, with the profile's syntax, and nothing else.
+Follows rule 29 under the Nitric profile: declares kv `vehicles` once and nothing else, and turns the store's floats back into ints.

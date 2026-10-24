@@ -171,5 +171,10 @@ diff, not by assumption. `run.sh` now passes it automatically.
 - After the build and before grading, `ifc_check.py` blocks the round if the
   code makes infrastructure by hand, or if its declarations differ from
   `## Resources`. The Gated Quest checks it again at step 2a.
+- **The active profile is Nitric** (Python SDK 1.2.4). A spec that lists
+  resources is graded with pytest running *inside* `nitric start`
+  (`nitric_pytest.py`), because declaring a Nitric resource connects to its
+  server at import. A `none` spec stays plain pytest. Docker Desktop must be
+  running for the first kind.
 - Neither side has a shell in a round, so neither can deploy. Code that
   calls `nitric up` is blocked by the same gate.

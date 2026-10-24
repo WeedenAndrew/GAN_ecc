@@ -12,3 +12,9 @@ __pycache__/
 node_modules/
 .venv/
 .DS_Store
+
+# Nitric: grading venv and per-run local state
+harness/.venv-nitric/
+.nitric/
+.nitric-project/
+harness/spikes/*/.nitric/

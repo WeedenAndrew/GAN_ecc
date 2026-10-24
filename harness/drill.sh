@@ -28,6 +28,8 @@ PYBIN="${PYBIN_OVERRIDE:-$PYBIN}"
 DRILL_DIR="$(cd "${1:?usage: drill.sh drills/<spec>}" && pwd)"
 SPEC="$HERE/specs/$(basename "$DRILL_DIR")/spec.md"
 [[ -f "$SPEC" ]] || { echo "no spec at $SPEC" >&2; exit 2; }
+RUNNER="$("$PYBIN" "$HERE/ifc_check.py" --spec "$SPEC" --runner)" || { echo "$RUNNER" >&2; exit 2; }
+[[ "$RUNNER" == nitric ]] && echo "(this spec lists resources: each case is graded inside \`nitric start\` — Docker Desktop must be running)"
 
 printf '\n%-28s %-12s %-9s %-8s %-7s %s\n' CASE "P/C/B" VERDICT BLAME QUEST "MATCH"
 printf '%s\n' "--------------------------------------------------------------------------"
@@ -36,8 +38,12 @@ for case in "$DRILL_DIR"/*/; do
   name="$(basename "$case")"
   run="$(mktemp -d)"; mkdir -p "$run/impl" "$run/tests"
   cp "$case/feature.py" "$run/impl/"; cp "$case/test_feature.py" "$run/tests/"
-  py_out="$( cd "$run" && PYTHONPATH="$run/impl:$HERE/ifc" "$PYBIN" -m pytest tests/ -q -p no:cacheprovider \
-      --junit-xml=report.xml 2>&1 )"
+  if [[ "$RUNNER" == nitric ]]; then   # a spec with resources: pytest runs inside `nitric start`
+    py_out="$( cd "$run" && "$PYBIN" "$HERE/nitric_pytest.py" --run-dir . 2>&1 )"
+  else
+    py_out="$( cd "$run" && PYTHONPATH="$run/impl:$HERE/ifc" "$PYBIN" -m pytest tests/ -q -p no:cacheprovider \
+        --junit-xml=report.xml 2>&1 )"
+  fi
   gate_out="$(bash "$HERE/quest.sh" --run-dir "$run" --spec "$SPEC" --dry-run --no-selfcheck --no-publish 2>&1)"
   cls="$("$PYBIN" "$HERE/classify.py" "$run/report.xml" "$SPEC" 2>&1)"
   ifc="$("$PYBIN" "$HERE/ifc_check.py" --spec "$SPEC" --run-dir "$run" 2>&1)"   # rule 29 blame counts too

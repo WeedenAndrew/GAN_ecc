@@ -163,8 +163,14 @@ fi
 banner "C  grading  (tooling only — no model has a vote)"
 
 cd "$RUN_DIR" || exit 2
-PYTHONPATH="$RUN_DIR/impl:$HERE/ifc" "$PYBIN" -m pytest tests/ \
-  --junit-xml=report.xml -q 2>&1 | tail -20
+RUNNER="$("$PYBIN" "$HERE/ifc_check.py" --spec "$SPEC" --runner)"
+if [[ "$RUNNER" == nitric ]]; then        # spec lists resources: grade inside `nitric start`
+  "$PYBIN" "$HERE/nitric_pytest.py" --run-dir . 2>&1 | tail -20
+  [[ -f report.xml ]] || { echo "   could not grade inside nitric start (see above). Not graded." >&2; exit 3; }
+else
+  PYTHONPATH="$RUN_DIR/impl:$HERE/ifc" "$PYBIN" -m pytest tests/ \
+    --junit-xml=report.xml -q 2>&1 | tail -20
+fi
 
 "$PYBIN" "$HERE/classify.py" report.xml "$SPEC"
 CLASSIFY_EXIT=$?

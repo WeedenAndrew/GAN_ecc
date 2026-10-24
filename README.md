@@ -176,10 +176,15 @@ created any other way. In this loop:
   - declares an unlisted one.
 
   The Gated Quest checks it again at step 2a.
-- **The active profile is a stand-in** (`harness/ifc/infra.py`, in memory),
-  until a real framework is picked from a research run.
+- **The active profile is Nitric** (Python SDK 1.2.4), picked from a research
+  run after `harness/spikes/nitric-pytest` passed on Windows. A spec that
+  lists resources is graded with pytest running inside `nitric start`
+  (`harness/nitric_pytest.py`; Docker Desktop must be running). A `none`
+  spec stays plain pytest. `nitric up` is banned for every agent. The old
+  stand-in profile stays only so the gate's own tests can prove profile
+  switching.
 - **Prove it without models:**
-  - `python -m pytest harness/test_ifc_check.py` runs 21 unit tests;
+  - `python -m pytest harness/test_ifc_check.py` runs 48 unit tests, against both profiles;
   - `bash harness/test-ifc-loop.sh` checks the refusal and the house rules
     through `run.sh`;
   - `bash harness/drill.sh harness/drills/ifc-vehicles` runs three builds
