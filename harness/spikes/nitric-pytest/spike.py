@@ -55,8 +55,15 @@ def finish(verdict: str, extra: str = "") -> None:
 
 
 def run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
+    """Never raises on a hang or a missing program: returns a failed result
+    whose stderr says what happened, so every step can report it."""
     assert "up" not in cmd[1:2], "this spike never runs `nitric up`"
-    return subprocess.run(cmd, capture_output=True, text=True, **kw)
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, **kw)
+    except subprocess.TimeoutExpired as e:
+        return subprocess.CompletedProcess(cmd, 124, "", f"timed out after {e.timeout:.0f}s: {' '.join(cmd)}")
+    except OSError as e:
+        return subprocess.CompletedProcess(cmd, 127, "", f"could not start {cmd[0]}: {e}")
 
 
 def find_python() -> list[str] | None:
@@ -120,6 +127,10 @@ def main() -> None:
     if not shutil.which("docker"):
         say("2 docker engine", "FAIL", "docker not on PATH. Install Docker Desktop, start it, rerun."); finish("FAIL at 2")
     d = run(["docker", "info", "--format", "{{.ServerVersion}}"], timeout=60)
+    if d.returncode == 124:
+        say("2 docker engine", "FAIL", "`docker info` did not answer in 60s: the engine is still starting, or stuck. "
+            "Open Docker Desktop, wait for 'Engine running', check `docker info` answers in a few seconds, rerun.")
+        finish("FAIL at 2", "## docker info\n\n```\n" + d.stderr + "\n```")
     if d.returncode != 0 or not d.stdout.strip():
         say("2 docker engine", "FAIL", "Docker is installed but its engine is not running. Start Docker Desktop, wait for 'Engine running', rerun.")
         finish("FAIL at 2", "## docker info\n\n```\n" + (d.stderr or d.stdout).strip()[-1500:] + "\n```")
