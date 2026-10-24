@@ -12,6 +12,13 @@
 # decision, and whether all three matched the prediction. A SURPRISE is the point
 # of the exercise, not a failure of it.
 set -uo pipefail
+# PowerShell's `bash` is WSL: it hands /mnt/c/... paths to Windows python, which
+# cannot open them. Stop with the right command instead of a confusing error.
+if grep -qi microsoft /proc/version 2>/dev/null; then
+  echo "This is WSL (PowerShell's \`bash\`), not Git Bash. From PowerShell run:" >&2
+  echo "  & \"C:\\Program Files\\Git\\bin\\bash.exe\" harness/$(basename "$0") ${*}" >&2
+  exit 2
+fi
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 runnable() { [[ -x "$1" ]] && "$1" -c "import sys" >/dev/null 2>&1; }
 if runnable "$HERE/.venv/Scripts/python.exe"; then PYBIN="$HERE/.venv/Scripts/python.exe"
