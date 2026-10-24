@@ -1,0 +1,32 @@
+F1.S1	../../~~vaults~~/engineering_Journal/Instructions/29-Infrastructure-From-Code.md	29 — Infrastructure from code	449	> **In force since 2026-10-23.** Signed by Andrew together with
+F1.S2	../../~~vaults~~/engineering_Journal/Instructions/29-Infrastructure-From-Code.md	The rule	1553	**Infrastructure is declared in the application code, and derived from it.**
+F1.S3	../../~~vaults~~/engineering_Journal/Instructions/29-Infrastructure-From-Code.md	Scope — confirmed by Andrew, 2026-10-23	888	Andrew: "I want to implement this with gan_ecc and across all agents that
+F1.S4	../../~~vaults~~/engineering_Journal/Instructions/29-Infrastructure-From-Code.md	Costs this rule accepts	483	- The framework dictates the app's structure, and only a few languages are
+F1.S5	../../~~vaults~~/engineering_Journal/Instructions/29-Infrastructure-From-Code.md	Before it takes effect	743	- [x] Learning session: steps 1 and 2 of 4, then stopped at Andrew's word,
+F1.S6	../../~~vaults~~/engineering_Journal/Instructions/29-Infrastructure-From-Code.md	Where it is enforced	462	- In every repository's agent instruction files: a short block, worded for
+F2.S1	../../~~vaults~~/engineering_Journal/Ideas/Infrastructure-From-Code.md	(before the first heading)	149	---
+F2.S2	../../~~vaults~~/engineering_Journal/Ideas/Infrastructure-From-Code.md	Infrastructure from code — the reference behind [[29-Infrastructure-From-Code]]	144	Vendor names live here, so the rule can stay vendor-free.
+F2.S3	../../~~vaults~~/engineering_Journal/Ideas/Infrastructure-From-Code.md	What it is, from the sources	1986	- **Definition:** cloud infrastructure is "derived directly from application
+F2.S4	../../~~vaults~~/engineering_Journal/Ideas/Infrastructure-From-Code.md	Open	287	- Which of Andrew's projects is the first real use. `iaa_Profitability`
+F3.S1	../../~~vaults~~/engineering_Journal/Projects/GAN-ecc-IfC.md	(before the first heading)	250	---
+F3.S2	../../~~vaults~~/engineering_Journal/Projects/GAN-ecc-IfC.md	GAN-ecc-IfC — the infrastructure-from-code rule, built into GAN_ecc and every code agent	1471	Andrew, 2026-10-23: "I want to implement this with gan_ecc and across all
+F3.S3	../../~~vaults~~/engineering_Journal/Projects/GAN-ecc-IfC.md	Definition of Done — signed by Andrew, 2026-10-23	3027	Signed: "signed and potentially later we can see if we need anything that was
+F3.S4	../../~~vaults~~/engineering_Journal/Projects/GAN-ecc-IfC.md	Log	1013	- **2026-10-23** — Created at Andrew's word. Learning session on rule 29
+F4.S1	../harness/AGENTS.md	Harness agent rules	417	Loop rules for this directory. Role-specific instructions live in the
+F4.S2	../harness/AGENTS.md	v1 — rounds, and what may cross between them	2742	See `../BUILD-V1.md`. Three rules govern the loop:
+F4.S3	../harness/AGENTS.md	The isolation rule — the only one that really matters	440	**Never read `run/tests/` if you are writing implementation.**
+F4.S4	../harness/AGENTS.md	If you are writing tests	405	- Work from `spec.md` alone.
+F4.S5	../harness/AGENTS.md	If you are writing implementation	284	- Work from `spec.md` alone.
+F4.S6	../harness/AGENTS.md	What this directory is	373	```
+F4.S7	../harness/AGENTS.md	Running it	863	```bash
+F4.S8	../harness/AGENTS.md	Contract attribution	1007	`classify.py` originally reported every contract failure as spec ambiguity —
+F4.S9	../harness/AGENTS.md	Honesty rules	367	- Never claim a test passed without the output showing it.
+F4.S10	../harness/AGENTS.md	Infrastructure from code (rule 29) — common to both sides of the loop	636	- Every spec carries a `## Resources` section: each resource as
+F5.S1	../policy/ifc.json	(whole file)	3468	{
+F6.S1	../../iaa_Profitability/CONTEXT.md	Project context	62	Last updated: 2026-10-17, America/Denver.
+F6.S2	../../iaa_Profitability/CONTEXT.md	User decisions	1156	- Build toward an end-to-end pipeline using IAA vehicle listings/history to identify profitable vehi
+F6.S3	../../iaa_Profitability/CONTEXT.md	Current state	537	Context documents only. No collector, sample data, dependency environment, model, prediction results
+F6.S4	../../iaa_Profitability/CONTEXT.md	Next step	502	Inspect an authorized history sample once an actual data source is available. Record its field meani
+F6.S5	../../iaa_Profitability/CONTEXT.md	Open questions	491	- Which buying and resale geography, currency, title regimes and resale channels should each route c
+F6.S6	../../iaa_Profitability/CONTEXT.md	Canonical records	313	The complete scope and ratio definitions live in [docs/concept.md](docs/concept.md). Proposed data m
+F6.S7	../../iaa_Profitability/CONTEXT.md	Data-source check — 2026-10-17	4558	Andrew proposed comparing publicly visible IAA Buy Now prices against
