@@ -5,7 +5,7 @@ Run it from anywhere, with any Python 3:   python harness/spikes/nitric-pytest/s
 
 What it does, in order (each step reported, the run stops at the first failure):
   1  find a Python 3.11-3.13 (the Nitric SDK needs 3.11+; 3.14 changed asyncio)
-  2  find the Nitric CLI (`nitric version`), and note whether Docker is present
+  2  find the Nitric CLI (`nitric version`), and check Docker's engine is running
   3  make .venv-spike here and install the pinned SDK + pytest
   4  write nitric.yaml: one service, services/run_tests.py, started with that venv
   5  run `nitric start --no-browser` headless; the service runs pytest inside it
@@ -13,7 +13,9 @@ What it does, in order (each step reported, the run stops at the first failure):
   7  write spike-result.md — paste that file back into the chat
 
 It never runs `nitric up`, never deploys, and uses no cloud account. The key-
-value store `nitric start` provides is local files (no Docker needed for it).
+value store is local files, but `nitric start` always starts a local Postgres
+container too, so Docker Desktop must be running. The first run downloads that
+image: give it time (set SPIKE_TIMEOUT=900 if needed).
 """
 from __future__ import annotations
 
@@ -113,7 +115,15 @@ def main() -> None:
     say("2 nitric CLI", "ok" if v.returncode == 0 else "FAIL", (v.stdout or v.stderr).strip().splitlines()[-1:][0] if (v.stdout or v.stderr).strip() else f"exit {v.returncode}")
     if v.returncode != 0:
         finish("FAIL at 2")
-    say("2 docker (info only)", "info", "present" if shutil.which("docker") else "not on PATH — fine for key-value; needed later for SQL databases")
+    # `nitric start` always starts a local Postgres container (CLI source:
+    # pkg/cloud/sql/sql.go), so Docker's engine must be RUNNING, not just installed.
+    if not shutil.which("docker"):
+        say("2 docker engine", "FAIL", "docker not on PATH. Install Docker Desktop, start it, rerun."); finish("FAIL at 2")
+    d = run(["docker", "info", "--format", "{{.ServerVersion}}"], timeout=60)
+    if d.returncode != 0 or not d.stdout.strip():
+        say("2 docker engine", "FAIL", "Docker is installed but its engine is not running. Start Docker Desktop, wait for 'Engine running', rerun.")
+        finish("FAIL at 2", "## docker info\n\n```\n" + (d.stderr or d.stdout).strip()[-1500:] + "\n```")
+    say("2 docker engine", "ok", f"server {d.stdout.strip()} (nitric start pulls postgres:17.6 on first run)")
 
     # 3 venv + SDK
     if not venv_python().exists():
