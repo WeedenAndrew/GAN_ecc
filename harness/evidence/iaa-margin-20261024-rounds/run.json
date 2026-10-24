@@ -1,0 +1,8 @@
+{
+  "run_id": "fd1b6e5273ae",
+  "spec": "C:\\Users\\andre\\Desktop\\projects\\GAN_ecc\\harness\\specs\\iaa-margin\\spec.md",
+  "prior_tests_on_disk": [
+    "C:\\Users\\andre\\Desktop\\projects\\GAN_ecc\\harness\\evidence\\iaa-margin-2026-10-23\\tests\\test_feature.py",
+    "C:\\Users\\andre\\Desktop\\projects\\GAN_ecc\\harness\\evidence\\iaa-margin-20261024-baseline\\tests\\test_feature.py"
+  ]
+}

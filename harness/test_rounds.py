@@ -81,6 +81,10 @@ def test_case(tmp_path, case):
     assert summary["verdict"] == verdict, out
     assert len(summary["rounds"]) == int(rounds), summary
 
+    # Every agent call's own CLI log lands at the end, one file per call.
+    calls = len(prompts(log, "builder")) + len(prompts(log, "tester"))
+    assert len(list((run / "logs").glob("*.err"))) == calls, sorted(p.name for p in (run / "logs").glob("*"))
+
     # Round 1 was recorded on its own, before feedback could flow.
     v0 = json.loads((run / "round-1.v0.json").read_text())
     assert v0 == summary["rounds"][0]

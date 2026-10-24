@@ -243,6 +243,12 @@ def finish(ctx: dict, final: dict) -> str:
     (run / "impl" / "feature.py").write_text(final["impl"] or "", encoding="utf-8")
     if final.get("report"):
         (run / "report.xml").write_text(final["report"], encoding="utf-8")
+    # Each agent's own CLI log (stderr). The builder's lists every command it ran;
+    # neither holds the other side's work, and no agent runs after this.
+    logs = run / "logs"
+    for entry in final.get("logs", []):
+        logs.mkdir(exist_ok=True)
+        (logs / f"round-{entry['round']}-{entry['role']}-{entry['n']}.err").write_text(entry["err"], encoding="utf-8")
     if final.get("round1_classify"):
         (run / "round-1.classify.txt").write_text(final["round1_classify"], encoding="utf-8")
     (run / "rounds.json").write_text(json.dumps(final["summary"], indent=2) + "\n", encoding="utf-8")
@@ -285,7 +291,8 @@ def loop(ctx: dict) -> dict:
         summary = {"verdict": verdict, "reason": reason, "rounds": s.get("history", []),
                    "frozen": sorted(s.get("frozen", {}))}
         finish(ctx, {"tests": s.get("tests", ""), "impl": s.get("impl", ""), "report": (g or {}).get("report", ""),
-                     "round1_classify": s.get("round1_classify", ""), "summary": summary}).result()
+                     "round1_classify": s.get("round1_classify", ""), "summary": summary,
+                     "logs": s.get("logs", [])}).result()
         return summary
 
     if ctx.get("resume"):
@@ -296,9 +303,11 @@ def loop(ctx: dict) -> dict:
         # Round 1: a v0 run. Tester, then builder; neither sees the other.
         t = call_agent("tester", tests_prompt(house, spec), 1).result()
         b = call_agent("builder", build_prompt(house, spec), 1).result()
+        logs = [{"round": 1, "role": "tester", "n": 1, "err": t["err"]},
+                {"round": 1, "role": "builder", "n": 1, "err": b["err"]}]
         if t["rc"] != 0 or b["rc"] != 0:
-            return stop("AGENT", f"tester exit {t['rc']}, builder exit {b['rc']}", {}, None)
-        s = {"rnd": 1, "tests": strip_fences(t["out"]), "impl": strip_fences(b["out"]), "frozen": {},
+            return stop("AGENT", f"tester exit {t['rc']}, builder exit {b['rc']}", {"logs": logs}, None)
+        s = {"logs": logs, "rnd": 1, "tests": strip_fences(t["out"]), "impl": strip_fences(b["out"]), "frozen": {},
              "streak": {}, "history": [], "round1_classify": "", "g": None, "actions": b.get("actions", [])}
         graded = False
 
@@ -345,6 +354,7 @@ def loop(ctx: dict) -> dict:
         whole = [o for o in tester_faults if o.unit == ""]
         if whole:
             t = call_agent("tester", whole_file_prompt(house, spec, rnd, invented_name(whole[0])), rnd).result()
+            s["logs"].append({"round": rnd, "role": "tester", "n": 1, "err": t["err"]})
             if t["rc"] != 0:
                 return stop("AGENT", f"tester exit {t['rc']} in round {rnd}", s, g)
             s["tests"] = strip_fences(t["out"])
@@ -352,6 +362,7 @@ def loop(ctx: dict) -> dict:
             for unit in sorted({o.unit for o in tester_faults}):
                 o = next(x for x in tester_faults if x.unit == unit)
                 t = call_agent("tester", rewrite_prompt(house, spec, rnd, unit, invented_name(o)), rnd).result()
+                s["logs"].append({"round": rnd, "role": "tester", "n": len(s["logs"]) + 1, "err": t["err"]})
                 if t["rc"] != 0:
                     return stop("AGENT", f"tester exit {t['rc']} in round {rnd}", s, g)
                 try:
@@ -368,6 +379,7 @@ def loop(ctx: dict) -> dict:
                  + (" and the IFC block" if g["ifc_blocked"] else "")).result()
             b = call_agent("builder", fix_prompt(house, spec, rnd, s["impl"], feedback,
                                                  g["ifc"] if g["ifc_blocked"] else None), rnd).result()
+            s["logs"].append({"round": rnd, "role": "builder", "n": 1, "err": b["err"]})
             if b["rc"] != 0:
                 return stop("AGENT", f"builder exit {b['rc']} in round {rnd}", s, g)
             s["impl"] = strip_fences(b["out"])

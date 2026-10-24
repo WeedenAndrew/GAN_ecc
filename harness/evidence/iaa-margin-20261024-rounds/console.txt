@@ -1,0 +1,17 @@
+PS C:\Users\andre\Desktop\projects\GAN_ecc>    & "C:\Program Files\Git\bin\bash.exe" harness/rounds.sh harness/specs/iaa-margin --allow-prior-tests
+   tester  claude-sonnet-5-5 (medium)    builder gpt-6.1-sol (medium)
+Earlier tests for this spec are on disk, where the builder's sandbox can read them:
+   C:\Users\andre\Desktop\projects\GAN_ecc\harness\evidence\iaa-margin-2026-10-23\tests\test_feature.py
+   C:\Users\andre\Desktop\projects\GAN_ecc\harness\evidence\iaa-margin-20261024-baseline\tests\test_feature.py
+   tester exit 0; output held in memory, not on disk
+   builder exit 0; output held in memory, not on disk
+
+== round 1: IFC gate and grading (tooling only) ==
+   IFC: PASS — profile nitric; resources: none; no hand-made infrastructure
+   .............................                                            [100%]
+   29 passed in 0.48s
+
+== PASS  every test green in round 1 ==
+   tests    C:\Users\andre\Desktop\projects\GAN_ecc\harness\specs\iaa-margin\run\tests\test_feature.py
+   impl     C:\Users\andre\Desktop\projects\GAN_ecc\harness\specs\iaa-margin\run\impl\feature.py
+   summary  C:\Users\andre\Desktop\projects\GAN_ecc\harness\specs\iaa-margin\run\rounds.json

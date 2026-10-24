@@ -14,4 +14,5 @@ under `nitric start` (Docker Desktop) and the REAL Windows Credential Manager.
   (`PATH=/usr/bin:/bin`), and on Windows Python cannot start without
   `SYSTEMROOT`. So no report was written. Fixed by passing the full
   environment, with an assertion that names the cause if it happens again.
-- Run 2, for those two: see `rerun-console.txt` once it exists.
+- **Run 2, those two after the fix (`rerun-console.txt`): 11/11 passed**
+  (test_ratchet.py, which now holds two more tests).

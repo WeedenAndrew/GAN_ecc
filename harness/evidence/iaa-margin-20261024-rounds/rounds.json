@@ -1,0 +1,36 @@
+{
+  "verdict": "PASS",
+  "reason": "every test green in round 1",
+  "rounds": [
+    {
+      "round": 1,
+      "ifc_blocked": false,
+      "passed": 29,
+      "total": 29,
+      "failing": {},
+      "builder_actions": []
+    }
+  ],
+  "frozen": [
+    "test_basic_example",
+    "test_bool_costs",
+    "test_bool_in_prices",
+    "test_bool_purchase",
+    "test_does_not_modify_input",
+    "test_empty_prices",
+    "test_float_inputs_not_rounded",
+    "test_loss_single_comparable",
+    "test_negative_costs",
+    "test_negative_price",
+    "test_negative_purchase",
+    "test_non_numeric_costs",
+    "test_non_numeric_price_element",
+    "test_non_numeric_purchase",
+    "test_prices_not_list",
+    "test_unsorted_prices",
+    "test_zero_costs_ok",
+    "test_zero_price",
+    "test_zero_purchase_with_costs_ok",
+    "test_zero_total_cost"
+  ]
+}

@@ -1,0 +1,21 @@
+PS C:\Users\andre\Desktop\projects\GAN_ecc>    & "C:\Program Files\Git\bin\bash.exe" harness/drill-rounds.sh -k test_ratchet
+============================================ test session starts =============================================
+platform win32 -- Python 3.13.7, pytest-9.1.1, pluggy-1.7.0 -- C:\Users\andre\Desktop\projects\GAN_ecc\harness\.venv-rounds\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\Users\andre\Desktop\projects\GAN_ecc
+plugins: anyio-4.15.1, langsmith-0.14.12
+collected 31 items / 20 deselected / 11 selected
+
+harness/test_ratchet.py::test_kinds PASSED                                                              [  9%]
+harness/test_ratchet.py::test_only_hand_written_messages_cross PASSED                                   [ 18%]
+harness/test_ratchet.py::test_freeze_and_splice PASSED                                                  [ 27%]
+harness/test_ratchet.py::test_splice_refuses[def test_other():\n    pass\n] PASSED                      [ 36%]
+harness/test_ratchet.py::test_splice_refuses[def test_invented():\n    pass\ndef test_x():\n    pass\n] PASSED [ 45%]
+harness/test_ratchet.py::test_splice_refuses[import os\ndef test_invented():\n    pass\n] PASSED        [ 54%]
+harness/test_ratchet.py::test_splice_refuses_a_method PASSED                                            [ 63%]
+harness/test_ratchet.py::test_decide_order PASSED                                                       [ 72%]
+harness/test_ratchet.py::test_streak PASSED                                                             [ 81%]
+harness/test_ratchet.py::test_codex_actions_reads_the_cli_log PASSED                                    [ 90%]
+harness/test_ratchet.py::test_prior_tests_are_found PASSED                                              [100%]
+
+===================================== 11 passed, 20 deselected in 1.79s ======================================
