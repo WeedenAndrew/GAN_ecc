@@ -81,6 +81,35 @@ class StoreError(Exception):
 
 
 def _call(request: dict, timeout: int = 300) -> dict:
+    """One save or load. If `nitric start` quits before answering, it is tried
+    once more, and if it still fails the error carries the end of Nitric's own log.
+
+    Why: `nitric start` pulls postgres:17.6 from Docker Hub on EVERY start,
+    without checking for a local copy first (nitrictech/cli
+    pkg/cloud/sql/sql.go:139). A slow handshake to Docker Hub then kills the
+    start ("TLS handshake timeout": Andrew's steward gate, 2026-10-25)."""
+    try:
+        return _call_once(request, timeout)
+    except StoreError as first:
+        if "no answer" not in str(first):
+            raise
+        print(f"   [state store] retrying once: {str(first).splitlines()[0]}", flush=True)
+        try:
+            return _call_once(request, timeout)
+        except StoreError as second:
+            raise StoreError(f"{second}\n(first attempt: {str(first).splitlines()[0]})") from second
+
+
+def _log_tail(n: int = 15) -> str:
+    try:
+        lines = (PROJ / "nitric-start.log").read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return "(no log)"
+    # nitric start's status lines repeat "[Running]: ." many times on one line
+    return "\n".join(l[-400:] for l in lines[-n:])
+
+
+def _call_once(request: dict, timeout: int = 300) -> dict:
     if not (CUSTOM_DATABASE / "custom_database" / "__init__.py").is_file():
         raise StoreError(f"custom_Database not found at {CUSTOM_DATABASE} (set GAN_CUSTOM_DATABASE)")
     nitric = shutil.which("nitric")
@@ -118,8 +147,9 @@ def _call(request: dict, timeout: int = 300) -> dict:
         log.close()
         (PROJ / "request.json").unlink(missing_ok=True)     # held a sealed record; never left behind
     if not done.exists():
-        raise StoreError(f"no answer from the state store after {int(time.time() - t0)}s; "
-                         f"log: {PROJ / 'nitric-start.log'}")
+        raise StoreError(f"no answer from the state store after {int(time.time() - t0)}s "
+                         f"(nitric start exit {proc.returncode}); log: {PROJ / 'nitric-start.log'}\n"
+                         f"--- end of that log ---\n{_log_tail()}")
     res = json.loads((PROJ / "response.json").read_text(encoding="utf-8"))
     (PROJ / "response.json").unlink(missing_ok=True)
     if "error" in res:

@@ -280,7 +280,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--codebase", help="which codebase's pin, when several pin it")
     ap.add_argument("--to", help="the version to move to (default: the report's latest)")
     ap.add_argument("--branch", action="store_true")
-    ap.add_argument("--gate", action="store_true")
+    ap.add_argument("--gate", action="store_true", help="run the codebase's gate on the branch (new or existing)")
+    ap.add_argument("--replace", action="store_true",
+                    help="rebuild an existing, unmerged steward branch from HEAD (with --branch)")
     ap.add_argument("--coverage", type=Path, default=HERE / "coverage.toml")
     a = ap.parse_args(argv)
     report = json.loads(a.report.read_text(encoding="utf-8"))
@@ -301,7 +303,16 @@ def main(argv: list[str] | None = None) -> int:
     note, meta = write_note(f, target, cb, root, detect.Net(), model, label, when)
 
     branch = f"steward/{f['name']}-{target}"
-    if a.branch:
+    exists = bool(git(root, "branch", "--list", branch))
+    if a.replace and exists:
+        # Only the steward's own, unmerged branch: rebuilt from HEAD, so it carries
+        # whatever main has gained since (a fix to the harness itself, say).
+        if git(root, "branch", "--list", "--merged", "HEAD", branch):
+            print(f"{branch} is already merged; not replacing it", file=sys.stderr); return 2
+        git(root, "branch", "-D", branch)
+        print(f"removed the old {branch}, to rebuild it from HEAD")
+        exists = False
+    if a.branch and not exists:
         rel_line = f["where"].split("/", 1)[1]
         rel, _, line = rel_line.rpartition(":")
         if not line.isdigit():
@@ -311,16 +322,31 @@ def main(argv: list[str] | None = None) -> int:
                             f"UPDATE NOTE: steward/notes/{when}-{f['name']}-{target}.md\n")
         note += f"\n## The change\n\n- Branch `{branch}` at `{commit[:10]}`, one line: `{rel}:{line}`.\n"
         print(f"branch {branch} -> {commit[:10]} (main and the working folder untouched)")
-        if a.gate:
-            # The worktree sits in a temp folder, so anything found next to the repo
-            # (custom_Database, for the round loop's store) is pointed at here.
-            gate_env = dict(os.environ, GAN_CUSTOM_DATABASE=os.environ.get(
-                "GAN_CUSTOM_DATABASE", str((GAN.parent / "custom_Database").resolve())))
-            ok, log = run_gate(root, branch, cb, gate_env)
-            note += (f"\n## Gate: {'PASSED' if ok else 'FAILED'}\n\nThe branch was checked out in a temporary "
-                     f"worktree, with fresh venvs from its own pins.\n\n```\n{log}\n```\n")
-            print(f"gate {'PASSED' if ok else 'FAILED'}")
-        note += (f"\nTo merge, if Andrew agrees:\n\n```\ngit -C {root} merge --no-ff {branch}\n```\n")
+    elif a.branch:
+        print(f"{branch} already exists; pass --replace to rebuild it from HEAD, or --gate alone to re-run its gate",
+              file=sys.stderr)
+        return 2
+    elif exists:
+        commit = git(root, "rev-parse", branch)
+        note += f"\n## The change\n\n- Branch `{branch}` at `{commit[:10]}` (made earlier).\n"
+    gate_ok = None
+    if a.gate:
+        if not git(root, "branch", "--list", branch):
+            print(f"no branch {branch} to gate; pass --branch", file=sys.stderr); return 2
+        # The worktree sits in a temp folder, so anything found next to the repo
+        # (custom_Database, for the round loop's store) is pointed at here.
+        gate_env = dict(os.environ, GAN_CUSTOM_DATABASE=os.environ.get(
+            "GAN_CUSTOM_DATABASE", str((GAN.parent / "custom_Database").resolve())))
+        gate_ok, log = run_gate(root, branch, cb, gate_env)
+        note += (f"\n## Gate: {'PASSED' if gate_ok else 'FAILED'}\n\nThe branch was checked out in a temporary "
+                 f"worktree, with fresh venvs from its own pins.\n\n```\n{log}\n```\n")
+        print(f"gate {'PASSED' if gate_ok else 'FAILED'}")
+    if gate_ok:
+        note += f"\nTo merge, if Andrew agrees:\n\n```\ngit -C {root} merge --no-ff {branch}\n```\n"
+    elif gate_ok is False:
+        note += "\n**Do not merge: the gate failed.** Read the failure above; fix it, then run the gate again.\n"
+    elif git(root, "branch", "--list", branch):
+        note += "\nThe gate has not run on this branch. Run it with `--gate` before merging.\n"
     out = HERE / "notes" / f"{when}-{f['name']}-{target}.md"
     out.parent.mkdir(exist_ok=True)
     out.write_text(note, encoding="utf-8")

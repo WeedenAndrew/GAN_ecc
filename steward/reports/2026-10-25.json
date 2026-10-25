@@ -21,20 +21,6 @@
       "breaks_at": ""
     },
     {
-      "codebase": "GAN_ecc",
-      "kind": "code",
-      "name": "GAN_ecc code",
-      "pinned": "",
-      "where": "<frozen importlib._bootstrap>:488; <frozen importlib._bootstrap>:488",
-      "latest": "",
-      "verdict": "deprecated (still works)",
-      "why": [
-        "2 deprecated call(s) in our own code: DeprecationWarning: Type google._upb._message.MessageMapContainer uses PyType_Spec with a metaclass ; DeprecationWarning: Type google._upb._message.ScalarMapContainer uses PyType_Spec with a metaclass t"
-      ],
-      "sources": [],
-      "breaks_at": ""
-    },
-    {
       "codebase": "custom_Database",
       "kind": "code",
       "name": "custom_Database code",
@@ -51,13 +37,13 @@
     {
       "codebase": "docs_Chatbot",
       "kind": "library",
-      "name": "googleapis-common-protos",
+      "name": "protobuf",
       "pinned": "(not pinned)",
-      "where": "C:\\Users\\andre\\Desktop\\projects\\docs_Chatbot\\.venv\\Lib\\site-packages\\google\\protobuf\\internal\\well_known_types.py:93",
+      "where": "<frozen importlib._bootstrap>:488 (no file of its own; owner from the module it names: C:\\Users\\andre\\Desktop\\projects\\docs_Chatbot\\.venv\\Lib\\site-packages\\google\\_upb\\_message.pyd)",
       "latest": "",
       "verdict": "deprecated (still works)",
       "why": [
-        "2 deprecation warning(s) at test time, inside googleapis-common-protos"
+        "6 deprecation warning(s) at test time, inside protobuf"
       ],
       "sources": [],
       "breaks_at": ""
@@ -365,38 +351,52 @@
   ],
   "problems": [],
   "warnings": {
-    "ours:GAN_ecc": [
+    "protobuf": [
       {
         "category": "DeprecationWarning",
         "message": "Type google._upb._message.MessageMapContainer uses PyType_Spec with a metaclass that has custom tp_new. This is deprecated and will no longer be allowed in Python 3.14.",
-        "where": "<frozen importlib._bootstrap>:488",
-        "origin": "ours (GAN_ecc)",
+        "where": "<frozen importlib._bootstrap>:488 (no file of its own; owner from the module it names: C:\\Users\\andre\\Desktop\\projects\\docs_Chatbot\\.venv\\Lib\\site-packages\\google\\_upb\\_message.pyd)",
+        "origin": "dependency protobuf",
         "codebase": "docs_Chatbot",
         "test_exit": 0
       },
       {
         "category": "DeprecationWarning",
         "message": "Type google._upb._message.ScalarMapContainer uses PyType_Spec with a metaclass that has custom tp_new. This is deprecated and will no longer be allowed in Python 3.14.",
-        "where": "<frozen importlib._bootstrap>:488",
-        "origin": "ours (GAN_ecc)",
-        "codebase": "docs_Chatbot",
-        "test_exit": 0
-      }
-    ],
-    "googleapis-common-protos": [
-      {
-        "category": "DeprecationWarning",
-        "message": "datetime.datetime.utcfromtimestamp() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.fromtimestamp(timestamp, datetime.UTC).",
-        "where": "C:\\Users\\andre\\Desktop\\projects\\docs_Chatbot\\.venv\\Lib\\site-packages\\google\\protobuf\\internal\\well_known_types.py:93",
-        "origin": "dependency googleapis-common-protos",
+        "where": "<frozen importlib._bootstrap>:488 (no file of its own; owner from the module it names: C:\\Users\\andre\\Desktop\\projects\\docs_Chatbot\\.venv\\Lib\\site-packages\\google\\_upb\\_message.pyd)",
+        "origin": "dependency protobuf",
         "codebase": "docs_Chatbot",
         "test_exit": 0
       },
       {
         "category": "DeprecationWarning",
         "message": "datetime.datetime.utcfromtimestamp() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.fromtimestamp(timestamp, datetime.UTC).",
+        "where": "C:\\Users\\andre\\Desktop\\projects\\docs_Chatbot\\.venv\\Lib\\site-packages\\google\\protobuf\\internal\\well_known_types.py:93",
+        "origin": "dependency protobuf",
+        "codebase": "docs_Chatbot",
+        "test_exit": 0
+      },
+      {
+        "category": "DeprecationWarning",
+        "message": "Type google._upb._message.MessageMapContainer uses PyType_Spec with a metaclass that has custom tp_new. This is deprecated and will no longer be allowed in Python 3.14.",
+        "where": "<frozen importlib._bootstrap>:488 (no file of its own; owner from the module it names: C:\\Users\\andre\\Desktop\\projects\\custom_Database\\tools\\.venv-nitric\\Lib\\site-packages\\google\\_upb\\_message.pyd)",
+        "origin": "dependency protobuf",
+        "codebase": "custom_Database",
+        "test_exit": 0
+      },
+      {
+        "category": "DeprecationWarning",
+        "message": "Type google._upb._message.ScalarMapContainer uses PyType_Spec with a metaclass that has custom tp_new. This is deprecated and will no longer be allowed in Python 3.14.",
+        "where": "<frozen importlib._bootstrap>:488 (no file of its own; owner from the module it names: C:\\Users\\andre\\Desktop\\projects\\custom_Database\\tools\\.venv-nitric\\Lib\\site-packages\\google\\_upb\\_message.pyd)",
+        "origin": "dependency protobuf",
+        "codebase": "custom_Database",
+        "test_exit": 0
+      },
+      {
+        "category": "DeprecationWarning",
+        "message": "datetime.datetime.utcfromtimestamp() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.fromtimestamp(timestamp, datetime.UTC).",
         "where": "C:\\Users\\andre\\Desktop\\projects\\custom_Database\\tools\\.venv-nitric\\Lib\\site-packages\\google\\protobuf\\internal\\well_known_types.py:93",
-        "origin": "dependency googleapis-common-protos",
+        "origin": "dependency protobuf",
         "codebase": "custom_Database",
         "test_exit": 0
       }

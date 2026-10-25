@@ -148,3 +148,56 @@ def test_the_gate_runs_on_the_branch_in_a_worktree(repo):
     ok, log = note.run_gate(repo, "steward/cryptography-50.0.2", {"gate": [bad, check]})
     assert not ok and "exit 3" in log and log.count("$ ") == 1   # stops at the first failure
     assert git(repo, "worktree", "list").count("\n") == 0        # the worktree is gone again
+
+
+# --- the whole command: merge is suggested only after a passing gate --------------------------------
+
+def setup_main(tmp_path, repo, gate_exit, monkeypatch):
+    os.environ.setdefault("GIT_AUTHOR_NAME", "t"); os.environ.setdefault("GIT_AUTHOR_EMAIL", "t@t")
+    os.environ.setdefault("GIT_COMMITTER_NAME", "t"); os.environ.setdefault("GIT_COMMITTER_EMAIL", "t@t")
+    report = tmp_path / "report.json"
+    report.write_text(json.dumps({"findings": [dict(FINDING, where="GAN_ecc/harness/requirements-rounds.txt:2")]}))
+    cov = tmp_path / "coverage.toml"
+    gate = f'[["$HOST_PYTHON", "-c", "import sys; sys.exit({gate_exit})"]]'
+    cov.write_text(f'[[codebase]]\nname = "GAN_ecc"\nroot = "{repo.as_posix()}"\ngate = {gate}\n'
+                   f'[[codebase]]\nname = "docs_Chatbot"\nroot = "{repo.as_posix()}"\n')
+    monkeypatch.setattr(note, "docs_chatbot_model", lambda root: (None, "stub"))
+    monkeypatch.setattr(note, "write_note", lambda *a, **k: ("# NOTE\n", {"flagged": []}))
+    monkeypatch.setattr(note, "HERE", tmp_path)
+    return ["--report", str(report), "--pick", "cryptography", "--coverage", str(cov)]
+
+
+def written(tmp_path):
+    return next((tmp_path / "notes").glob("*.md")).read_text()
+
+
+def test_a_failed_gate_never_suggests_merging(tmp_path, repo, monkeypatch):
+    args = setup_main(tmp_path, repo, 1, monkeypatch)
+    assert note.main(args + ["--branch", "--gate"]) == 0
+    t = written(tmp_path)
+    assert "## Gate: FAILED" in t and "Do not merge" in t and "merge --no-ff" not in t
+
+
+def test_a_passed_gate_suggests_the_merge(tmp_path, repo, monkeypatch):
+    args = setup_main(tmp_path, repo, 0, monkeypatch)
+    assert note.main(args + ["--branch", "--gate"]) == 0
+    t = written(tmp_path)
+    assert "## Gate: PASSED" in t and "merge --no-ff steward/cryptography-50.0.2" in t
+
+
+def test_rerun_the_gate_or_rebuild_an_existing_branch(tmp_path, repo, monkeypatch):
+    args = setup_main(tmp_path, repo, 0, monkeypatch)
+    assert note.main(args + ["--branch"]) == 0
+    first = git(repo, "rev-parse", "steward/cryptography-50.0.2")
+    assert "The gate has not run" in written(tmp_path)
+    assert note.main(args + ["--branch"]) == 2                     # refuses to overwrite
+    assert note.main(args + ["--gate"]) == 0                       # the gate alone, on the existing branch
+    assert "## Gate: PASSED" in written(tmp_path)
+    (repo / "harness" / "fix.txt").write_text("a harness fix on main\n")
+    git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "add", "-A")
+    git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "fix on main")
+    assert note.main(args + ["--branch", "--replace", "--gate"]) == 0
+    assert git(repo, "rev-parse", "steward/cryptography-50.0.2") != first
+    assert git(repo, "show", "steward/cryptography-50.0.2:harness/fix.txt") == "a harness fix on main"
+    git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-ff", "-m", "m", "steward/cryptography-50.0.2")
+    assert note.main(args + ["--branch", "--replace"]) == 2         # a merged branch is never replaced
