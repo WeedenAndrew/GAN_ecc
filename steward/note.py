@@ -148,24 +148,35 @@ def git(repo: Path, *args: str, env: dict | None = None, input: str | None = Non
     return r.stdout if raw else r.stdout.strip()
 
 
+def git_bytes(repo: Path, *args: str, env: dict | None = None, input: bytes | None = None) -> bytes:
+    """git with bytes in and out. File content must never pass through text
+    mode: on Windows that turns every \n into \r\n (found on Andrew's machine,
+    2026-10-24, when a one-line pin change came out as a whole-file change)."""
+    r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, env=env, input=input)
+    if r.returncode != 0:
+        raise RuntimeError(f"git {' '.join(args)}: {r.stderr.decode('utf-8', 'replace').strip()}")
+    return r.stdout
+
+
 def pin_branch(repo: Path, rel: str, line_no: int, old: str, new: str, branch: str, message: str) -> str:
-    """Commit `old` -> `new` on line `line_no` of `rel` to a NEW branch from HEAD."""
+    """Commit `old` -> `new` on line `line_no` of `rel` to a NEW branch from HEAD.
+    Every other byte of the file, line endings included, is kept as HEAD has it."""
     if git(repo, "branch", "--list", branch):
         raise RuntimeError(f"branch {branch} already exists")
     head = git(repo, "rev-parse", "HEAD")
-    content = git(repo, "show", f"HEAD:{rel}", raw=True)
-    lines = content.split("\n")
-    if old not in lines[line_no - 1]:
+    content = git_bytes(repo, "show", f"HEAD:{rel}")
+    lines = content.split(b"\n")
+    if line_no > len(lines) or old.encode() not in lines[line_no - 1]:
         raise RuntimeError(f"{rel}:{line_no} does not hold {old!r} at HEAD (commit the pin first)")
-    lines[line_no - 1] = lines[line_no - 1].replace(old, new, 1)
+    lines[line_no - 1] = lines[line_no - 1].replace(old.encode(), new.encode(), 1)
     with tempfile.TemporaryDirectory(prefix="steward-index-") as tmp:
         env = dict(os.environ, GIT_INDEX_FILE=str(Path(tmp) / "index"))
         git(repo, "read-tree", head, env=env)
-        blob = git(repo, "hash-object", "-w", "--stdin", input="\n".join(lines))
+        blob = git_bytes(repo, "hash-object", "-w", "--no-filters", "--stdin", input=b"\n".join(lines)).decode().strip()
         mode = git(repo, "ls-tree", head, "--", rel).split()[0]
         git(repo, "update-index", "--add", "--cacheinfo", f"{mode},{blob},{rel}", env=env)
         tree = git(repo, "write-tree", env=env)
-    commit = git(repo, "commit-tree", tree, "-p", head, input=message)
+    commit = git_bytes(repo, "commit-tree", tree, "-p", head, input=message.encode()).decode().strip()
     git(repo, "update-ref", f"refs/heads/{branch}", commit, "")   # "" = refuse if it already exists
     return commit
 

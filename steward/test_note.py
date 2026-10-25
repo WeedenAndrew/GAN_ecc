@@ -107,9 +107,25 @@ def test_pin_branch_changes_one_line_on_a_new_branch_only(repo):
         "langgraph==1.2.17\ncryptography==50.0.2"
     diff = git(repo, "diff", "--stat", "main", "steward/cryptography-50.0.2")
     assert "1 file changed, 1 insertion(+), 1 deletion(-)" in diff
+    # byte for byte: only the pin changed, every line ending kept as HEAD has it
+    old = subprocess.run(["git", "-C", str(repo), "show", "main:harness/requirements-rounds.txt"], capture_output=True).stdout
+    new = subprocess.run(["git", "-C", str(repo), "show", "steward/cryptography-50.0.2:harness/requirements-rounds.txt"],
+                         capture_output=True).stdout
+    assert new == old.replace(b"cryptography==46.0.7", b"cryptography==50.0.2")
     with pytest.raises(RuntimeError, match="already exists"):
         note.pin_branch(repo, "harness/requirements-rounds.txt", 2, "cryptography==46.0.7", "cryptography==50.0.2",
                         "steward/cryptography-50.0.2", "again\n")
+
+
+def test_pin_branch_keeps_crlf_endings(repo):
+    (repo / "harness" / "win.txt").write_bytes(b"a==1.0\r\ncryptography==46.0.7\r\nb==2.0\r\n")
+    git(repo, "-c", "core.autocrlf=false", "-c", "user.name=t", "-c", "user.email=t@t", "add", "harness/win.txt")
+    git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "crlf")
+    os.environ.setdefault("GIT_AUTHOR_NAME", "t"); os.environ.setdefault("GIT_AUTHOR_EMAIL", "t@t")
+    os.environ.setdefault("GIT_COMMITTER_NAME", "t"); os.environ.setdefault("GIT_COMMITTER_EMAIL", "t@t")
+    note.pin_branch(repo, "harness/win.txt", 2, "cryptography==46.0.7", "cryptography==50.0.2", "steward/w", "m\n")
+    new = subprocess.run(["git", "-C", str(repo), "show", "steward/w:harness/win.txt"], capture_output=True).stdout
+    assert new == b"a==1.0\r\ncryptography==50.0.2\r\nb==2.0\r\n"
 
 
 def test_pin_branch_refuses_a_pin_that_is_not_committed(repo):
