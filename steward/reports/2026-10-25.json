@@ -2,20 +2,6 @@
   "date": "2026-10-25",
   "findings": [
     {
-      "codebase": "custom_Database",
-      "kind": "code",
-      "name": "custom_Database code",
-      "pinned": "",
-      "where": "C:\\Users\\andre\\Desktop\\projects\\custom_Database\\tests\\acceptance_common.py:3",
-      "latest": "",
-      "verdict": "deprecated (still works)",
-      "why": [
-        "1 deprecated call(s) in our own code: DeprecationWarning: There is no current event loop"
-      ],
-      "sources": [],
-      "breaks_at": ""
-    },
-    {
       "codebase": "docs_Chatbot",
       "kind": "library",
       "name": "protobuf",
@@ -394,16 +380,6 @@
         "message": "datetime.datetime.utcfromtimestamp() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.fromtimestamp(timestamp, datetime.UTC).",
         "where": "C:\\Users\\andre\\Desktop\\projects\\custom_Database\\tools\\.venv-nitric\\Lib\\site-packages\\google\\protobuf\\internal\\well_known_types.py:93",
         "origin": "dependency protobuf",
-        "codebase": "custom_Database",
-        "test_exit": 0
-      }
-    ],
-    "ours:custom_Database": [
-      {
-        "category": "DeprecationWarning",
-        "message": "There is no current event loop",
-        "where": "C:\\Users\\andre\\Desktop\\projects\\custom_Database\\tests\\acceptance_common.py:3",
-        "origin": "ours (custom_Database)",
         "codebase": "custom_Database",
         "test_exit": 0
       }
