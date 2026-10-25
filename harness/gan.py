@@ -13,6 +13,13 @@ Andrew, 2026-10-25: "ensure that it runs before the the specs are written so
 that any changes that are needed can be applied this way we can loop the
 fixes into one gan_ecc run".
 
+Before the plan, the install step (Steward-Install; steward/install.py, which
+has no command of its own): the target's venvs and GAN_ecc's harness venvs are
+brought to their pins, pip/setuptools/wheel upgraded first. Every command is
+listed and runs only on a yes; the steward then re-reads each venv and says
+"at its pins, tooling current" or what is still wrong. The plan is written
+from the venvs as they are after that.
+
 The plan (harness/plans/<target>/<stamp>/plan.json and plan.md) lists:
   pins         pinned packages to move (out of support, or will break), file:line
   constraints  pulled-in packages that can move, as constraint pins
@@ -95,6 +102,37 @@ def rel_where(where: str, name: str) -> list[tuple[str, int | None]]:
         f, _, ln = rest.rpartition(":")
         out.append((f, int(ln)) if ln.isdigit() else (rest, None))
     return out
+
+
+# --- 0. the install step (Steward-Install) ---------------------------------------------------------
+
+def install_step(target: str, coverage: dict, base: Path = GAN, net=None, stdin=None, runner=None,
+                 env: dict | None = None) -> dict[str, str]:
+    """Bring the target's venvs, and GAN_ecc's own harness venvs, to their pins,
+    BEFORE the plan is written. This is the only place anything is installed:
+    pointing GAN_ecc at a codebase (Andrew, 2026-10-25). Every command is shown
+    first and runs only on a yes. -> per venv, the steward's reading afterwards."""
+    import install
+    names = [target] if target == "GAN_ecc" else ["GAN_ecc", target]
+    names = [n for n in names if any(c["name"] == n for c in coverage.get("codebase", []))]
+    steps = install.steps_for(coverage, names, base, detect.venv_pins)
+    banner(f"the install step: {', '.join(names)}'s venvs to their pins")
+    if not steps:
+        say("no venvs listed for these codebases in steward/coverage.toml: nothing to install")
+        return {}
+    say(install.show(steps))
+    failed: dict[str, list[str]] = {}
+    if any(st.commands for st in steps):
+        if install.ask_yes("   run these commands? [y/N] ", stdin):
+            failed = install.run(steps, **({"runner": runner} if runner else {}), env=env)
+        else:
+            say("not run: the plan reads the venvs as they are now")
+    net = net or detect.Net()
+    result = install.verify(steps, coverage, base, detect.venv_pins, net, failed)
+    banner("the venvs now, as the steward reads them")
+    for label, verdict in result.items():
+        say(f"{label}: {verdict}")
+    return result
 
 
 # --- 1. the plan ----------------------------------------------------------------------------------
@@ -491,8 +529,11 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(args)
     coverage = tomllib.loads(a.coverage.read_text(encoding="utf-8"))
     if not a.specs:
+        codebase(coverage, a.target)               # an unknown target is refused before anything runs
+        net = detect.Net()
+        install_step(a.target, coverage, net=net)
         banner(f"the steward on GAN_ecc and {a.target}, before any spec is written")
-        p = make_plan(a.target, coverage, scan=a.scan)
+        p = make_plan(a.target, coverage, net=net, scan=a.scan)
         say((p.parent / "plan.md").read_text(encoding="utf-8"))
         say(f"plan: {p}")
         return 0
