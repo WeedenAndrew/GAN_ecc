@@ -18,57 +18,56 @@ Written 2026-10-25 by `steward/note.py`, from the report's finding. Andrew merge
 
 ### WHAT CHANGED
 
-- 50.0.2 updates Windows, macOS, and Linux wheels to use OpenSSL 4.0.3. (https://cryptography.io/en/latest/changelog/)
-- 50.0.2 adds `abi3.abi3t` wheels for free-threaded CPython 3.15 and later. (https://cryptography.io/en/latest/changelog/)
-- 50.0.2 updates PyO3 to 0.29.2, fixing builds on Cygwin and MSYS2. (https://cryptography.io/en/latest/changelog/)
-- Across the upgrade, 50.0.0 changes `pkcs7_decrypt_der()` and its PEM and S/MIME variants to avoid distinguishable errors or timing when unwrapping a `RecipientInfo`’s `encryptedKey`. (https://cryptography.io/en/latest/changelog/)
-- 50.0.0 deprecates finite-field Diffie-Hellman key exchange and related types and key-loading support. (https://cryptography.io/en/latest/changelog/)
-- Other changes that matter to the code lines given: not in the release notes I was given. (https://cryptography.io/en/latest/changelog/)
+- Windows, macOS, and Linux wheels now use OpenSSL 4.0.3. (https://cryptography.io/en/latest/changelog/)
+- Added `abi3.abi3t` wheels for free-threaded CPython 3.15 and later. (https://cryptography.io/en/latest/changelog/)
+- Updated to PyO3 0.29.2, fixing builds on Cygwin and MSYS2. (https://cryptography.io/en/latest/changelog/)
+- Version 50.0.0 changed `pkcs7_decrypt_der()` and its PEM and S/MIME variants to avoid distinguishable errors or timing when unwrapping `RecipientInfo` encrypted keys. (https://cryptography.io/en/latest/changelog/)
+- Version 50.0.0 deprecated finite-field Diffie-Hellman key exchange and its related types and key-loading support. (https://cryptography.io/en/latest/changelog/)
 
 ### DOES OUR CODE NEED TO CHANGE
 
-No based on the supplied code line: `harness/sealed.py:26` imports `Fernet` and `InvalidToken`; the release notes do not identify changes to those names. (https://cryptography.io/en/latest/changelog/)
+No change is indicated by the supplied code line: `harness/sealed.py:26` imports `Fernet` and `InvalidToken`. The relevant release-note changes above concern wheels/builds, PKCS7 decryption, and finite-field Diffie-Hellman; no impact on this import is stated. (https://cryptography.io/en/latest/changelog/)
 
 ### WHAT ELSE TO UPDATE
 
-Docs, other dependency pins, or settings touched by this upgrade: not in the release notes I was given. (https://cryptography.io/en/latest/changelog/)
+- Python and platform requirements, additional pins, or settings to update: not in the release notes I was given. (https://cryptography.io/en/latest/changelog/)
 
 ## The change
 
-- Branch `steward/cryptography-50.0.2` at `5da77f86c9`, one line: `harness/requirements-rounds.txt:7`.
+- Branch `steward/cryptography-50.0.2` at `8f34c715ec`, one line: `harness/requirements-rounds.txt:7`.
 
-## Gate: FAILED
+## Gate: PASSED
 
 The branch was checked out in a temporary worktree, with fresh venvs from its own pins.
 
 ```
 $ C:\Program Files\Git\bin\bash.exe harness/drill-rounds.sh
-E                    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
-E           File "C:\Users\andre\AppData\Local\Temp\steward-gate-t322ayts\repo\harness\.venv-rounds\Lib\site-packages\langgraph\_internal\_runnable.py", line 707, in invoke
-E             input = context.run(step.invoke, input, config, **kwargs)
-E           File "C:\Users\andre\AppData\Local\Temp\steward-gate-t322ayts\repo\harness\.venv-rounds\Lib\site-packages\langgraph\_internal\_runnable.py", line 447, in invoke
-E             ret = self.func(*args, **kwargs)
-E           File "C:\Users\andre\AppData\Local\Temp\steward-gate-t322ayts\repo\harness\rounds.py", line 225, in save
-E             STORE.put(ctx["run_id"], rnd, record)
-E             ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-E           File "C:\Users\andre\AppData\Local\Temp\steward-gate-t322ayts\repo\harness\state_store.py", line 131, in put
-E             _call({"op": "put", "run": run_id, "round": rnd, "record": record})
-E             ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-E           File "C:\Users\andre\AppData\Local\Temp\steward-gate-t322ayts\repo\harness\state_store.py", line 121, in _call
-E             raise StoreError(f"no answer from the state store after {int(time.time() - t0)}s; "
-E                              f"log: {PROJ / 'nitric-start.log'}")
-E         state_store.StoreError: no answer from the state store after 13s; log: C:\Users\andre\AppData\Local\Temp\pytest-of-andre\pytest-15\test_case_stall_0\state\nitric-start.log
-E         During task with name 'save' and id 'a6af47b6-12dc-829f-2787-d24b310137df'
-E         During task with name 'loop' and id '6898412d-97c7-8ab5-799a-6f894c527fb7'
-E         
-E       assert 1 == 6
-E        +  where 1 = CompletedProcess(args=['C:\\Users\\andre\\AppData\\Local\\Temp\\steward-gate-t322ayts\\repo\\harness\\.venv-rounds\\Scripts\\python.exe', 'C:\\Users\\andre\\AppData\\Local\\Temp\\steward-gate-t322ayts\\repo\\harness\\rounds.py', 'C:\\Users\\andre\\AppData\\Local\\Temp\\pytest-of-andre\\pytest-15\\test_case_stall_0\\spec'], returncode=1, stdout="   tester exit 0; output held in memory, not on disk\n   builder exit 0; output held in memory, not on disk\n\n\x1b[1m== round 1: IFC gate and grading (tooling only) ==\x1b[0m\n   IFC: PASS — profile nitric; resources: none; no hand-made infrastructure\n   =========================== short test summary info ===========================\n   FAILED tests/test_feature.py::test_case - AssertionError: counting is case-in...\n   1 failed, 5 passed in 0.12s\n   round 1 saved to custom_Database (namespace gan-run-2c0dba9e6863); tests sealed\n\n\x1b[1m== SIGN-OFF after round 1 ==\x1b[0m\n   passed 5 of 6\n   behaviour: test_case\n   round 1's tests, for review: C:\\Users\\andre\\AppData\\Local\\Temp\\pytest-of-andre\\pytest-15\\test_case_stall_0\\spec\\run\\review\\test_feature.py\n   Continue to the next round? [y/N] y\n   round 2: builder gets 1 c...site-packages\\langgraph\\_internal\\_runnable.py", line 447, in invoke\n    ret = self.func(*args, **kwargs)\n  File "C:\\Users\\andre\\AppData\\Local\\Temp\\steward-gate-t322ayts\\repo\\harness\\rounds.py", line 225, in save\n    STORE.put(ctx["run_id"], rnd, record)\n    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File "C:\\Users\\andre\\AppData\\Local\\Temp\\steward-gate-t322ayts\\repo\\harness\\state_store.py", line 131, in put\n    _call({"op": "put", "run": run_id, "round": rnd, "record": record})\n    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File "C:\\Users\\andre\\AppData\\Local\\Temp\\steward-gate-t322ayts\\repo\\harness\\state_store.py", line 121, in _call\n    raise StoreError(f"no answer from the state store after {int(time.time() - t0)}s; "\n                     f"log: {PROJ / \'nitric-start.log\'}")\nstate_store.StoreError: no answer from the state store after 13s; log: C:\\Users\\andre\\AppData\\Local\\Temp\\pytest-of-andre\\pytest-15\\test_case_stall_0\\state\\nitric-start.log\nDuring task with name \'save\' and id \'a6af47b6-12dc-829f-2787-d24b310137df\'\nDuring task with name \'loop\' and id \'6898412d-97c7-8ab5-799a-6f894c527fb7\'\n').returncode
+harness/test_state_store.py::test_a_start_that_gives_no_answer_is_tried_once_more PASSED [ 35%]
+harness/test_state_store.py::test_two_failures_report_both_and_the_log PASSED [ 38%]
+harness/test_state_store.py::test_a_store_error_that_is_not_a_missing_answer_is_not_retried PASSED [ 41%]
+harness/test_rounds.py::test_case[cap] PASSED                            [ 44%]
+harness/test_rounds.py::test_case[fix] PASSED                            [ 47%]
+harness/test_rounds.py::test_case[halt] PASSED                           [ 50%]
+harness/test_rounds.py::test_case[ifc] PASSED                            [ 52%]
+harness/test_rounds.py::test_case[noanswer] PASSED                       [ 55%]
+harness/test_rounds.py::test_case[pass] PASSED                           [ 58%]
+harness/test_rounds.py::test_case[snoop] PASSED                          [ 61%]
+harness/test_rounds.py::test_case[stall] PASSED                          [ 64%]
+harness/test_rounds.py::test_case[stopped] PASSED                        [ 67%]
+harness/test_rounds.py::test_case[tester-fault] PASSED                   [ 70%]
+harness/test_rounds.py::test_fix_feedback_is_the_budget PASSED           [ 73%]
+harness/test_rounds.py::test_tester_fault_rewrites_one_test_only PASSED  [ 76%]
+harness/test_rounds.py::test_stall_counts_builder_rounds PASSED          [ 79%]
+harness/test_rounds.py::test_regression_in_frozen_test_is_the_builders PASSED [ 82%]
+harness/test_rounds.py::test_signoff_blocks_until_answered PASSED        [ 85%]
+harness/test_rounds.py::test_snooping_builder_finds_nothing PASSED       [ 88%]
+harness/test_rounds.py::test_saved_records_hold_no_test_text PASSED      [ 91%]
+harness/test_rounds.py::test_kill_mid_round_then_resume_matches PASSED   [ 94%]
+harness/test_rounds.py::test_resume_refuses_with_nothing_saved PASSED    [ 97%]
+harness/test_rounds.py::test_rule29_gate_on_the_loops_own_state PASSED   [100%]
 
-harness\test_rounds.py:79: AssertionError
-=========================== short test summary info ===========================
-FAILED harness/test_rounds.py::test_case[stall] - AssertionError:    tester e...
-================== 1 failed, 30 passed in 702.73s (0:11:42) ===================
-exit 1
+======================= 34 passed in 735.09s (0:12:15) ========================
+exit 0
 ```
 
 To merge, if Andrew agrees:

@@ -2,25 +2,6 @@
   "date": "2026-10-25",
   "findings": [
     {
-      "codebase": "GAN_ecc",
-      "kind": "library",
-      "name": "cryptography",
-      "pinned": "46.0.7",
-      "where": "GAN_ecc/harness/requirements-rounds.txt:7",
-      "latest": "50.0.2",
-      "verdict": "out of support",
-      "why": [
-        "7 known vulnerabilities in 46.0.7 (GHSA-537c-gmf6-5ccf, GHSA-m2h6-j472-rp4c, GHSA-g6cj-pr64-35w5, GHSA-jwv3-5hgf-82ww, PYSEC-2026-3552, PYSEC-2026-3553, PYSEC-2026-3554); fixed in 48.0.1, 49.0.0, 50.0.0",
-        "latest is 50.0.2"
-      ],
-      "sources": [
-        "https://pypi.org/pypi/cryptography/json",
-        "https://pypi.org/pypi/cryptography/46.0.7/json",
-        "https://pypi.org/simple/cryptography/"
-      ],
-      "breaks_at": ""
-    },
-    {
       "codebase": "custom_Database",
       "kind": "code",
       "name": "custom_Database code",
@@ -137,6 +118,22 @@
       ],
       "sources": [
         "https://platform.claude.com/docs/en/about-claude/model-deprecations.md"
+      ],
+      "breaks_at": ""
+    },
+    {
+      "codebase": "GAN_ecc",
+      "kind": "library",
+      "name": "cryptography",
+      "pinned": "50.0.2",
+      "where": "GAN_ecc/harness/requirements-rounds.txt:7",
+      "latest": "50.0.2",
+      "verdict": "current",
+      "why": [],
+      "sources": [
+        "https://pypi.org/pypi/cryptography/json",
+        "https://pypi.org/pypi/cryptography/50.0.2/json",
+        "https://pypi.org/simple/cryptography/"
       ],
       "breaks_at": ""
     },
