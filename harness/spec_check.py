@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Refuse incomplete interview specs before handing them to the loop.
+
+    python harness/spec_check.py --spec harness/specs/iaa-margin/spec.md
+
+Exit 0: complete. Exit 2: refused, with one REFUSED line per problem.
+This is a standalone check; it does not start any agents.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import tomllib
+from pathlib import Path
+
+import classify
+import ifc_check
+import target
+
+REQUIRED_PREFIXES = ("What it must do", "Errors", "Edge cases", "Non-functional")
+CONTRACT_FIELDS = ("Module", "Public", "Signature")
+
+
+def problems(spec: Path) -> list[str]:
+    text = spec.read_text(encoding="utf-8")
+    headings = re.findall(r"^## ([^\r\n]+)", text, re.M)
+    out = [
+        f"missing ## {name} section"
+        for name in REQUIRED_PREFIXES
+        if not any(heading.startswith(name) for heading in headings)
+    ]
+
+    try:
+        ifc_check.resources(text, ifc_check.load_policy()["kinds"])
+    except ifc_check.SpecError as exc:
+        out.append(f"## Resources: {exc}")
+
+    contract = target.section(text, "Contract")
+    if contract is None:
+        out.append("missing ## Contract section")
+    else:
+        declared = set()
+        for line in contract.splitlines():
+            match = classify._DECLARED.fullmatch(line)
+            if match and match.group(1).strip():
+                label = re.search(r"\*\*(Module|Public|Signature):?\*\*", line)
+                declared.add(label.group(1))
+        for name in CONTRACT_FIELDS:
+            if name not in declared:
+                out.append(f"## Contract is missing **{name}:**")
+
+    if target.target_of(text) is not None:
+        try:
+            coverage_path = Path(os.environ.get("GAN_COVERAGE") or target.COVERAGE)
+            raw = coverage_path.read_text(encoding="utf-8")
+            coverage = json.loads(raw) if coverage_path.suffix == ".json" else tomllib.loads(raw)
+            base = Path(os.environ.get("GAN_BASE") or target.GAN)
+            out.extend(target.problems(spec, coverage, base))
+        except (OSError, ValueError) as exc:
+            out.append(f"## Target / ## Steward could not be checked: {exc}")
+    return out
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--spec", type=Path, required=True)
+    args = parser.parse_args(argv)
+    try:
+        found = problems(args.spec)
+    except OSError as exc:
+        found = [f"spec could not be read: {exc}"]
+    for problem in found:
+        print(f"REFUSED: {problem}")
+    return 2 if found else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
