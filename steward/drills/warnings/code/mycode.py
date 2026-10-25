@@ -36,5 +36,13 @@ def plant_dependency():
     fakedep.old()
 
 
+def plant_from_import_machinery():
+    # Python raises some deprecations from its import machinery, with no file
+    # of its own (protobuf's "Type google._upb._message.X ..." on 3.13). The
+    # owner must come from the module the message names, never "ours".
+    warnings.warn_explicit("PLANT-7 Type fakedep.inner.Thing uses a deprecated metaclass", DeprecationWarning,
+                           "<frozen importlib._bootstrap>", 488)
+
+
 def plant_not_a_deprecation():
     warnings.warn("PLANT-X an ordinary UserWarning: must not be recorded", UserWarning, stacklevel=1)

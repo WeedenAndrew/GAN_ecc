@@ -56,20 +56,28 @@ def distribution(top: str) -> str:
     return re.sub(r"-[\d.]+\.dist-info$", "", top).lower().replace("_", "-")
 
 
-def origin(filename: str, roots: dict[str, Path], dist: str | None = None) -> tuple[str, str]:
-    """-> (key used for verdicts, plain label). `dist` is the distribution the
-    plugin found in the test's own venv; without it the name is guessed here."""
-    top = site_package(filename)
+def origin(filename: str, roots: dict[str, Path], dist: str | None = None, real: bool = True,
+           owner_file: str | None = None) -> tuple[str, str]:
+    """-> (key used for verdicts, plain label).
+
+    A dependency is named by the plugin, which read the test's own venv. Ours
+    means a REAL file inside a covered codebase. A warning with no file (Python's
+    import machinery) was once counted as ours, because "<frozen ...>" resolved
+    against the codebase folder; it never is now (found 2026-10-25)."""
+    if dist:
+        return dist.lower(), f"dependency {dist.lower()}"
+    top = site_package(owner_file or filename)
     if top:
-        d = (dist or distribution(top)).lower()
+        d = distribution(top)
         return d, f"dependency {d}"
-    try:
-        f = Path(filename).resolve()
-        for name, root in roots.items():
-            if f.is_relative_to(root):
-                return f"ours:{name}", f"ours ({name})"
-    except (OSError, ValueError):
-        pass
+    if real:
+        try:
+            f = Path(filename).resolve()
+            for name, root in roots.items():
+                if f.is_file() and f.is_relative_to(root):
+                    return f"ours:{name}", f"ours ({name})"
+        except (OSError, ValueError):
+            pass
     return "python", "python (standard library or import machinery)"
 
 
@@ -102,8 +110,11 @@ def scan(coverage: dict, full: bool = False, base: Path = GAN) -> dict[str, list
                 rc = f"{type(e).__name__}: {e}"
             for line in log.read_text(encoding="utf-8").splitlines() if log.is_file() else []:
                 w = json.loads(line)
-                key, label = origin(w["filename"], roots, w.get("dist"))
+                key, label = origin(w["filename"], roots, w.get("dist"), w.get("real_file", True),
+                                    w.get("owner_file"))
                 where = f"{w['filename']}:{w['lineno']}"
+                if w.get("via") == "named in the message":
+                    where += f" (no file of its own; owner from the module it names: {w.get('owner_file')})"
                 sig = (key, w["category"], w["message"], where)
                 if sig in seen:
                     continue

@@ -40,9 +40,30 @@ def test_each_planted_category_is_caught_with_its_file_and_line():
 
 
 def test_a_dependency_s_warning_is_its_own():
-    dep = scanned().get("fakedep", [])
-    assert len(dep) == 1 and dep[0]["message"].startswith("PLANT-6") and dep[0]["origin"] == "dependency fakedep"
-    assert "site-packages" in dep[0]["where"]
+    dep = {w["message"].split()[0]: w for w in scanned().get("fakedep", [])}
+    assert set(dep) == {"PLANT-6", "PLANT-7"}, dep
+    assert dep["PLANT-6"]["origin"] == "dependency fakedep" and "site-packages" in dep["PLANT-6"]["where"]
+
+
+def test_a_warning_from_import_machinery_is_never_ours():
+    """2026-10-25: "<frozen importlib._bootstrap>" resolved against the codebase folder and
+    was reported as our code. It belongs to the module its message names."""
+    found = scanned()
+    assert not any("PLANT-7" in w["message"] for w in found.get("ours:drill", []))
+    w = next(w for w in found["fakedep"] if "PLANT-7" in w["message"])
+    assert "<frozen importlib._bootstrap>:488" in w["where"] and "the module it names" in w["where"]
+
+
+def test_the_owner_is_the_distribution_that_installed_the_file():
+    """2026-10-25: protobuf's file under site-packages/google/ was pinned on
+    googleapis-common-protos, which shares the google/ folder. Ownership comes
+    from each distribution's own file list."""
+    import os, steward_warnings as sw
+    site = os.path.join(os.sep, "venv", "Lib", "site-packages")
+    f = os.path.join(site, "google", "protobuf", "internal", "well_known_types.py")
+    table = {sw._norm(f): "protobuf", sw._norm(os.path.join(site, "google", "api", "x.py")): "googleapis-common-protos"}
+    assert sw.owner_of(f, table) == "protobuf"
+    assert sw.owner_of(os.path.join(site, "google", "other.py"), {}) == "google"   # no RECORD entry: the folder
 
 
 def test_an_ordinary_userwarning_is_not_a_deprecation():

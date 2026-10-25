@@ -1,0 +1,415 @@
+{
+  "date": "2026-10-25",
+  "findings": [
+    {
+      "codebase": "GAN_ecc",
+      "kind": "library",
+      "name": "cryptography",
+      "pinned": "46.0.7",
+      "where": "GAN_ecc/harness/requirements-rounds.txt:7",
+      "latest": "50.0.2",
+      "verdict": "out of support",
+      "why": [
+        "7 known vulnerabilities in 46.0.7 (GHSA-537c-gmf6-5ccf, GHSA-m2h6-j472-rp4c, GHSA-g6cj-pr64-35w5, GHSA-jwv3-5hgf-82ww, PYSEC-2026-3552, PYSEC-2026-3553, PYSEC-2026-3554); fixed in 48.0.1, 49.0.0, 50.0.0",
+        "latest is 50.0.2"
+      ],
+      "sources": [
+        "https://pypi.org/pypi/cryptography/json",
+        "https://pypi.org/pypi/cryptography/46.0.7/json",
+        "https://pypi.org/simple/cryptography/"
+      ],
+      "breaks_at": ""
+    },
+    {
+      "codebase": "GAN_ecc",
+      "kind": "code",
+      "name": "GAN_ecc code",
+      "pinned": "",
+      "where": "<frozen importlib._bootstrap>:488; <frozen importlib._bootstrap>:488",
+      "latest": "",
+      "verdict": "deprecated (still works)",
+      "why": [
+        "2 deprecated call(s) in our own code: DeprecationWarning: Type google._upb._message.MessageMapContainer uses PyType_Spec with a metaclass ; DeprecationWarning: Type google._upb._message.ScalarMapContainer uses PyType_Spec with a metaclass t"
+      ],
+      "sources": [],
+      "breaks_at": ""
+    },
+    {
+      "codebase": "custom_Database",
+      "kind": "code",
+      "name": "custom_Database code",
+      "pinned": "",
+      "where": "C:\\Users\\andre\\Desktop\\projects\\custom_Database\\tests\\acceptance_common.py:3",
+      "latest": "",
+      "verdict": "deprecated (still works)",
+      "why": [
+        "1 deprecated call(s) in our own code: DeprecationWarning: There is no current event loop"
+      ],
+      "sources": [],
+      "breaks_at": ""
+    },
+    {
+      "codebase": "docs_Chatbot",
+      "kind": "library",
+      "name": "googleapis-common-protos",
+      "pinned": "(not pinned)",
+      "where": "C:\\Users\\andre\\Desktop\\projects\\docs_Chatbot\\.venv\\Lib\\site-packages\\google\\protobuf\\internal\\well_known_types.py:93",
+      "latest": "",
+      "verdict": "deprecated (still works)",
+      "why": [
+        "2 deprecation warning(s) at test time, inside googleapis-common-protos"
+      ],
+      "sources": [],
+      "breaks_at": ""
+    },
+    {
+      "codebase": "(machine)",
+      "kind": "cli",
+      "name": "claude",
+      "pinned": "2.1.309",
+      "where": "C:\\Users\\andre\\.local\\bin\\claude.EXE",
+      "latest": "2.1.310",
+      "verdict": "behind",
+      "why": [
+        "2.1.310 is out"
+      ],
+      "sources": [
+        "https://registry.npmjs.org/@anthropic-ai/claude-code/latest"
+      ],
+      "breaks_at": ""
+    },
+    {
+      "codebase": "(machine)",
+      "kind": "cli",
+      "name": "codex",
+      "pinned": "0.164.0",
+      "where": "C:\\Users\\andre\\AppData\\Roaming\\npm\\codex.cmd",
+      "latest": "0.164.0",
+      "verdict": "current",
+      "why": [],
+      "sources": [
+        "https://registry.npmjs.org/@openai/codex/latest"
+      ],
+      "breaks_at": ""
+    },
+    {
+      "codebase": "(machine)",
+      "kind": "cli",
+      "name": "nitric",
+      "pinned": "1.61.1",
+      "where": "C:\\Users\\andre\\scoop\\shims\\nitric.EXE",
+      "latest": "1.61.1",
+      "verdict": "current",
+      "why": [],
+      "sources": [
+        "https://api.github.com/repos/nitrictech/cli/releases/latest"
+      ],
+      "breaks_at": ""
+    },
+    {
+      "codebase": "GAN_ecc",
+      "kind": "model",
+      "name": "claude-haiku-5-5",
+      "pinned": "claude-haiku-5-5",
+      "where": "GAN_ecc/research/models.sh WORKER_A_MODEL (fixed)",
+      "latest": "",
+      "verdict": "current",
+      "why": [
+        "Active; retirement Not sooner than October 7, 2027"
+      ],
+      "sources": [
+        "https://platform.claude.com/docs/en/about-claude/model-deprecations.md"
+      ],
+      "breaks_at": ""
+    },
+    {
+      "codebase": "GAN_ecc",
+      "kind": "model",
+      "name": "claude-opus-5-5",
+      "pinned": "claude-opus-5-5",
+      "where": "GAN_ecc/harness/models.sh REVIEWER_MODEL (default); GAN_ecc/research/models.sh PLANNER_MODEL (fixed); GAN_ecc/research/models.sh SYNTH_A_MODEL (fixed); GAN_ecc/research/models.sh READER_MODEL (fixed)",
+      "latest": "",
+      "verdict": "current",
+      "why": [
+        "Active; retirement Not sooner than September 22, 2027"
+      ],
+      "sources": [
+        "https://platform.claude.com/docs/en/about-claude/model-deprecations.md"
+      ],
+      "breaks_at": ""
+    },
+    {
+      "codebase": "GAN_ecc",
+      "kind": "model",
+      "name": "claude-sonnet-5-5",
+      "pinned": "claude-sonnet-5-5",
+      "where": "GAN_ecc/harness/models.sh TESTER_MODEL (default)",
+      "latest": "",
+      "verdict": "current",
+      "why": [
+        "Active; retirement Not sooner than September 28, 2027"
+      ],
+      "sources": [
+        "https://platform.claude.com/docs/en/about-claude/model-deprecations.md"
+      ],
+      "breaks_at": ""
+    },
+    {
+      "codebase": "GAN_ecc",
+      "kind": "model",
+      "name": "gpt-6-luna",
+      "pinned": "gpt-6-luna",
+      "where": "GAN_ecc/research/models.sh WORKER_B_MODEL (fixed)",
+      "latest": "",
+      "verdict": "current",
+      "why": [
+        "not listed as deprecated on the provider's deprecation page"
+      ],
+      "sources": [],
+      "breaks_at": ""
+    },
+    {
+      "codebase": "GAN_ecc",
+      "kind": "model",
+      "name": "gpt-6.1-sol",
+      "pinned": "gpt-6.1-sol",
+      "where": "GAN_ecc/harness/models.sh BUILDER_MODEL (default); GAN_ecc/research/models.sh SYNTH_B_MODEL (fixed)",
+      "latest": "",
+      "verdict": "current",
+      "why": [
+        "not listed as deprecated on the provider's deprecation page"
+      ],
+      "sources": [],
+      "breaks_at": ""
+    },
+    {
+      "codebase": "GAN_ecc",
+      "kind": "library",
+      "name": "keyring",
+      "pinned": "25.7.0",
+      "where": "GAN_ecc/harness/requirements-rounds.txt:6",
+      "latest": "25.7.0",
+      "verdict": "current",
+      "why": [],
+      "sources": [
+        "https://pypi.org/pypi/keyring/json",
+        "https://pypi.org/pypi/keyring/25.7.0/json",
+        "https://pypi.org/simple/keyring/"
+      ],
+      "breaks_at": ""
+    },
+    {
+      "codebase": "GAN_ecc",
+      "kind": "library",
+      "name": "langgraph",
+      "pinned": "1.2.17",
+      "where": "GAN_ecc/harness/requirements-rounds.txt:3",
+      "latest": "1.2.17",
+      "verdict": "current",
+      "why": [],
+      "sources": [
+        "https://pypi.org/pypi/langgraph/json",
+        "https://pypi.org/pypi/langgraph/1.2.17/json",
+        "https://pypi.org/simple/langgraph/"
+      ],
+      "breaks_at": ""
+    },
+    {
+      "codebase": "GAN_ecc",
+      "kind": "library",
+      "name": "nitric",
+      "pinned": "1.2.4",
+      "where": "GAN_ecc/harness/nitric_pytest.py",
+      "latest": "1.2.4",
+      "verdict": "current",
+      "why": [],
+      "sources": [
+        "https://pypi.org/pypi/nitric/json",
+        "https://pypi.org/pypi/nitric/1.2.4/json",
+        "https://pypi.org/simple/nitric/"
+      ],
+      "breaks_at": ""
+    },
+    {
+      "codebase": "custom_Database",
+      "kind": "library",
+      "name": "nitric",
+      "pinned": "1.2.4",
+      "where": "custom_Database/requirements.txt:1",
+      "latest": "1.2.4",
+      "verdict": "current",
+      "why": [],
+      "sources": [
+        "https://pypi.org/pypi/nitric/json"
+      ],
+      "breaks_at": ""
+    },
+    {
+      "codebase": "custom_Database",
+      "kind": "library",
+      "name": "nitric",
+      "pinned": "1.2.4",
+      "where": "custom_Database/tools/nitric_pytest.py",
+      "latest": "1.2.4",
+      "verdict": "current",
+      "why": [],
+      "sources": [
+        "https://pypi.org/pypi/nitric/json"
+      ],
+      "breaks_at": ""
+    },
+    {
+      "codebase": "custom_Database",
+      "kind": "library",
+      "name": "pytest",
+      "pinned": "9.1.1",
+      "where": "custom_Database/requirements.txt:2",
+      "latest": "9.1.1",
+      "verdict": "current",
+      "why": [],
+      "sources": [
+        "https://pypi.org/pypi/pytest/json"
+      ],
+      "breaks_at": ""
+    },
+    {
+      "codebase": "docs_Chatbot",
+      "kind": "model",
+      "name": "gpt-6-luna",
+      "pinned": "gpt-6-luna",
+      "where": "docs_Chatbot/pins.toml model.id",
+      "latest": "",
+      "verdict": "current",
+      "why": [
+        "not listed as deprecated on the provider's deprecation page"
+      ],
+      "sources": [],
+      "breaks_at": ""
+    },
+    {
+      "codebase": "docs_Chatbot",
+      "kind": "library",
+      "name": "langchain-core",
+      "pinned": "1.7.0",
+      "where": "docs_Chatbot/requirements.txt:2",
+      "latest": "1.7.0",
+      "verdict": "current",
+      "why": [],
+      "sources": [
+        "https://pypi.org/pypi/langchain-core/json",
+        "https://pypi.org/pypi/langchain-core/1.7.0/json",
+        "https://pypi.org/simple/langchain-core/"
+      ],
+      "breaks_at": ""
+    },
+    {
+      "codebase": "docs_Chatbot",
+      "kind": "library",
+      "name": "langgraph",
+      "pinned": "1.2.17",
+      "where": "docs_Chatbot/requirements.txt:1",
+      "latest": "1.2.17",
+      "verdict": "current",
+      "why": [],
+      "sources": [
+        "https://pypi.org/pypi/langgraph/json"
+      ],
+      "breaks_at": ""
+    },
+    {
+      "codebase": "docs_Chatbot",
+      "kind": "library",
+      "name": "nitric",
+      "pinned": "1.2.4",
+      "where": "docs_Chatbot/requirements.txt:5",
+      "latest": "1.2.4",
+      "verdict": "current",
+      "why": [],
+      "sources": [
+        "https://pypi.org/pypi/nitric/json"
+      ],
+      "breaks_at": ""
+    },
+    {
+      "codebase": "docs_Chatbot",
+      "kind": "library",
+      "name": "pytest",
+      "pinned": "9.1.1",
+      "where": "docs_Chatbot/requirements.txt:4",
+      "latest": "9.1.1",
+      "verdict": "current",
+      "why": [],
+      "sources": [
+        "https://pypi.org/pypi/pytest/json",
+        "https://pypi.org/pypi/pytest/9.1.1/json",
+        "https://pypi.org/simple/pytest/"
+      ],
+      "breaks_at": ""
+    },
+    {
+      "codebase": "docs_Chatbot",
+      "kind": "library",
+      "name": "pyyaml",
+      "pinned": "6.0.3",
+      "where": "docs_Chatbot/requirements.txt:3",
+      "latest": "6.0.3",
+      "verdict": "current",
+      "why": [],
+      "sources": [
+        "https://pypi.org/pypi/pyyaml/json",
+        "https://pypi.org/pypi/pyyaml/6.0.3/json",
+        "https://pypi.org/simple/pyyaml/"
+      ],
+      "breaks_at": ""
+    }
+  ],
+  "problems": [],
+  "warnings": {
+    "ours:GAN_ecc": [
+      {
+        "category": "DeprecationWarning",
+        "message": "Type google._upb._message.MessageMapContainer uses PyType_Spec with a metaclass that has custom tp_new. This is deprecated and will no longer be allowed in Python 3.14.",
+        "where": "<frozen importlib._bootstrap>:488",
+        "origin": "ours (GAN_ecc)",
+        "codebase": "docs_Chatbot",
+        "test_exit": 0
+      },
+      {
+        "category": "DeprecationWarning",
+        "message": "Type google._upb._message.ScalarMapContainer uses PyType_Spec with a metaclass that has custom tp_new. This is deprecated and will no longer be allowed in Python 3.14.",
+        "where": "<frozen importlib._bootstrap>:488",
+        "origin": "ours (GAN_ecc)",
+        "codebase": "docs_Chatbot",
+        "test_exit": 0
+      }
+    ],
+    "googleapis-common-protos": [
+      {
+        "category": "DeprecationWarning",
+        "message": "datetime.datetime.utcfromtimestamp() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.fromtimestamp(timestamp, datetime.UTC).",
+        "where": "C:\\Users\\andre\\Desktop\\projects\\docs_Chatbot\\.venv\\Lib\\site-packages\\google\\protobuf\\internal\\well_known_types.py:93",
+        "origin": "dependency googleapis-common-protos",
+        "codebase": "docs_Chatbot",
+        "test_exit": 0
+      },
+      {
+        "category": "DeprecationWarning",
+        "message": "datetime.datetime.utcfromtimestamp() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.fromtimestamp(timestamp, datetime.UTC).",
+        "where": "C:\\Users\\andre\\Desktop\\projects\\custom_Database\\tools\\.venv-nitric\\Lib\\site-packages\\google\\protobuf\\internal\\well_known_types.py:93",
+        "origin": "dependency googleapis-common-protos",
+        "codebase": "custom_Database",
+        "test_exit": 0
+      }
+    ],
+    "ours:custom_Database": [
+      {
+        "category": "DeprecationWarning",
+        "message": "There is no current event loop",
+        "where": "C:\\Users\\andre\\Desktop\\projects\\custom_Database\\tests\\acceptance_common.py:3",
+        "origin": "ours (custom_Database)",
+        "codebase": "custom_Database",
+        "test_exit": 0
+      }
+    ]
+  }
+}
