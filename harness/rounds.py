@@ -449,6 +449,9 @@ def main(argv: list[str]) -> int:
         if not os.environ.get(var):
             print(f"{var} is not set; run harness/rounds.sh, which sets it", file=sys.stderr); return 2
     py = sys.executable
+    tchk = subprocess.run([py, str(HERE / "target.py"), "--spec", str(spec)], capture_output=True, text=True)
+    if tchk.returncode != 0:           # a ## Target spec needs a current steward plan (Steward-Installed box 3)
+        print(tchk.stderr.strip(), file=sys.stderr); return 2
     chk = subprocess.run([py, str(HERE / "ifc_check.py"), "--spec", str(spec)], capture_output=True, text=True)
     if chk.returncode != 0:
         print(chk.stdout + chk.stderr, file=sys.stderr); return 2

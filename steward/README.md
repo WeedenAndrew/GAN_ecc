@@ -32,11 +32,37 @@ harness\.venv-rounds\Scripts\python steward\note.py --report steward\reports\<da
 The note is written to `steward\notes\`. To accept a change, merge the
 branch yourself. The note prints the command.
 
+## GAN_ecc runs it first: `harness/gan.sh`
+
+Point GAN_ecc at a codebase and the steward runs **before any spec is
+written**. Its fixes then join the same run as the specs:
+
+```
+& "C:\Program Files\Git\bin\bash.exe" harness/gan.sh custom_Database --scan     # 1. the plan
+#   ... write the spec(s), with ## Target and the plan in ## Steward ...
+& "C:\Program Files\Git\bin\bash.exe" harness/gan.sh custom_Database harness/specs/<name>   # 2. ONE run
+```
+
+- **Step 1** writes `harness/plans/<target>/<stamp>/plan.md`:
+  - pins to move;
+  - constraint pins;
+  - deprecated calls in our code;
+  - what is blocked;
+  - drifted venvs.
+- **Step 2** applies all of it, then the specs, on ONE branch,
+  `gan/<target>-<stamp>`, and gates it. You merge once.
+- A deprecated call in our code gets a **fix round**: the builder gets the
+  file and the warning, and the codebase's own tests (plus the warning
+  gone) are the judge.
+- `harness/gan.sh --drill` runs the whole flow on a planted target, with
+  the real agents.
+
 ## Reading a verdict
 
 | verdict | means | do |
 |---|---|---|
-| out of support | the pinned release was pulled, has known vulnerabilities, or the project is deprecated or archived on PyPI | upgrade now |
+| out of support | the release was pulled, has known vulnerabilities, or the project is deprecated or archived on PyPI. For a pulled-in package: BLOCKED (its parent holds it back, even in the parent's latest release) or "can move" (with which parents) | upgrade now, or read the note's options |
+| drifted | the venv holds a different version than its pin says | reinstall: `<venv python> -m pip install -r <requirements>` |
 | will break | something we use is deprecated, and the latest release can remove it under the package's rule (`policy.toml`) | upgrade with care: read the note |
 | deprecated (still works) | a deprecation warning or notice, not removed yet | plan the change |
 | behind | a newer release exists; nothing deprecated was seen | optional |
@@ -46,6 +72,9 @@ branch yourself. The note prints the command.
 **Where each check comes from:**
 - **Libraries:** PyPI (latest version, pulled releases, known
   vulnerabilities, PEP 792 project status).
+- **Installed packages:** every package in every covered venv, read by the
+  venv's own Python (`installed.py`). That covers pinned and pulled-in
+  packages alike, with who pulled each one in.
 - **CLIs:** npm, or GitHub releases.
 - **Models:** each provider's deprecation page, read as tables. A model
   that appears only as a *replacement* is not flagged.

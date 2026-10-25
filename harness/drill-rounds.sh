@@ -21,4 +21,4 @@ VPY="$HERE/.venv-rounds/Scripts/python.exe"; [[ -x "$VPY" ]] || VPY="$HERE/.venv
 GAN_BASH="${BASH:-bash}"
 command -v cygpath >/dev/null 2>&1 && GAN_BASH="$(cygpath -w "$GAN_BASH")"
 export GAN_BASH PYTHONUTF8=1
-cd "$HERE/.." && exec "$VPY" -m pytest harness/test_ratchet.py harness/test_state_store.py harness/test_rounds.py -v "$@"
+cd "$HERE/.." && exec "$VPY" -m pytest harness/test_ratchet.py harness/test_state_store.py harness/test_gan.py harness/test_rounds.py -v "$@"

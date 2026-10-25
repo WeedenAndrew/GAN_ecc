@@ -12,6 +12,10 @@ source, gives every finding one verdict from `steward/policy.toml`, and writes
 UPDATE NOTE through `steward/note.py`.
 
 Sources, per kind:
+  installed     every package each covered venv really holds, read by the venv's own
+                Python (installed.py): a pin that differs is drifted, and any package,
+                pinned or pulled in, with known vulnerabilities is reported with who
+                pulled it in and whether its parent lets it move
   library pin   PyPI: the latest version, whether the pinned release was pulled
                 (yanked), its known vulnerabilities, and the project's status
                 (PEP 792: active / deprecated / archived / quarantined)
@@ -20,6 +24,7 @@ Sources, per kind:
 
 Verdicts (DoD box 3), worst first:
   out of support            pulled, vulnerable, or the project itself is deprecated/archived
+  drifted                   the venv holds a different version than the pin says
   will break at <version>   deprecated, and the latest release removes it
   deprecated (still works)  a deprecation warning or notice, not yet removed
   behind                    a newer release exists; nothing deprecated seen
@@ -49,7 +54,7 @@ GAN = HERE.parent
 UA = "GAN_ecc-steward/0.1 (local deprecation check)"
 WIN = os.name == "nt"
 
-VERDICTS = ["out of support", "will break", "deprecated (still works)", "behind", "current", "could not check"]
+VERDICTS = ["out of support", "drifted", "will break", "deprecated (still works)", "behind", "current", "could not check"]
 
 
 @dataclass
@@ -64,6 +69,8 @@ class Finding:
     why: list[str] = field(default_factory=list)
     sources: list[str] = field(default_factory=list)
     breaks_at: str = ""
+    blocked: bool | None = None   # a dependency: can it move (False), or does a parent hold it back (True)?
+    moves: dict = field(default_factory=dict)   # a movable dependency: package -> version, itself and any parents
 
 
 # --- versions -----------------------------------------------------------------------------
@@ -169,6 +176,58 @@ def collect(coverage: dict, environ: dict, base: Path = GAN) -> tuple[list[Findi
             else:
                 problems.append(f"{cb['name']}: {tm['file']} has no {tm['key']}")
     return dedupe_models(findings), problems
+
+
+def venv_pins(cb: dict, root: Path, venv: dict) -> dict[str, tuple[str, str]]:
+    """The pins that apply to one venv: name -> (version, where)."""
+    out = {}
+    for rel in venv.get("pins", []):
+        p = root / rel
+        if not p.is_file():
+            continue
+        pats = [x for x in cb.get("pin_patterns", []) if x["file"] == rel]
+        if pats:
+            for pat in pats:
+                m = re.search(pat["regex"], p.read_text(encoding="utf-8"))
+                r = REQ.match(m.group("pin")) if m else None
+                if r:
+                    out[r.group(1).lower()] = (r.group(2), f"{cb['name']}/{rel}")
+        else:
+            for name, ver, line in read_requirements(p):
+                out[name] = (ver, f"{cb['name']}/{rel}:{line}")
+    return out
+
+
+def merge_rows(findings: list[Finding]) -> list[Finding]:
+    """Report cleanup: the same pin read from two files of one codebase is one row."""
+    out, by = [], {}
+    for f in findings:
+        if f.kind != "library":
+            out.append(f); continue
+        k = (f.codebase, f.name, f.pinned, f.verdict)
+        if k in by:
+            if f.where not in by[k].where:
+                by[k].where += "; " + f.where
+        else:
+            by[k] = f; out.append(f)
+    return out
+
+
+def group_warnings(warnings: dict | None) -> dict | None:
+    """Report cleanup: one warning seen in several venvs is ONE entry, with every place listed."""
+    if warnings is None:
+        return None
+    out = {}
+    for key, ws in warnings.items():
+        seen = {}
+        for w in ws:
+            k = (w["category"], w["message"])
+            if k in seen:
+                seen[k]["places"].append(w["where"])
+            else:
+                seen[k] = {**w, "places": [w["where"]]}
+        out[key] = list(seen.values())
+    return out
 
 
 def dedupe_models(findings: list[Finding]) -> list[Finding]:
@@ -398,7 +457,7 @@ def decide_cli(f: Finding) -> None:
 # --- the run ---------------------------------------------------------------------------------------
 
 def run(coverage: dict, policy: dict, net: Net, environ: dict, warnings: dict[str, list[dict]] | None,
-        clis: bool = True, base: Path = GAN) -> tuple[list[Finding], list[str]]:
+        clis: bool = True, base: Path = GAN, installed_lister=None) -> tuple[list[Finding], list[str]]:
     findings, problems = collect(coverage, environ, base)
     lib_facts: dict[tuple[str, str], dict] = {}
     for f in findings:
@@ -442,6 +501,16 @@ def run(coverage: dict, policy: dict, net: Net, environ: dict, warnings: dict[st
             decide_cli(f)
             findings.append(f)
 
+    # what each venv really holds (installed.py): drifted pins and vulnerable packages
+    if any(cb.get("venvs") for cb in coverage.get("codebase", [])) and installed_lister is not False:
+        import installed
+        kw = {"lister": installed_lister} if installed_lister else {}
+        more, probs = installed.check(coverage, base, net, Finding, pins_of=venv_pins, **kw)
+        problems += probs
+        flagged_libs = {(f.name, f.pinned) for f in findings if f.kind == "library" and f.verdict == "out of support"}
+        findings += [m for m in more if not (m.kind == "dependency" and (m.name, m.pinned) in flagged_libs)]
+
+    warnings = group_warnings(warnings)
     # deprecation warnings whose package is not a pinned library still need a line
     pinned_names = {f.name for f in findings if f.kind == "library"}
     for pkg, ws in (warnings or {}).items():
@@ -458,6 +527,7 @@ def run(coverage: dict, policy: dict, net: Net, environ: dict, warnings: dict[st
         findings.append(f)
     for w in (warnings or {}).get("(not scanned)", []):
         problems.append(w["message"])
+    findings = merge_rows(findings)
     findings.sort(key=lambda f: (VERDICTS.index(f.verdict) if f.verdict in VERDICTS else 99, f.codebase, f.name))
     return findings, problems
 
@@ -479,39 +549,67 @@ def report_md(findings: list[Finding], problems: list[str], warnings: dict | Non
         lines += ["", "## Deprecation warnings at test time", ""]
         if not any(warnings.values()):
             lines.append("None.")
-        for pkg, ws in sorted(warnings.items()):
+        for pkg, ws in sorted((group_warnings(warnings) or {}).items()):
             for w in ws:
-                lines.append(f"- `{pkg}` ({w['origin']}) {w['category']}: {w['message'][:200]} — {w['where']}")
+                places = w.get("places") or [w["where"]]
+                lines.append(f"- `{pkg}` ({w['origin']}) {w['category']}: {w['message'][:200]}")
+                lines += [f"  - {p}" for p in places]
     if problems:
         lines += ["", "## Could not read", ""] + [f"- {p}" for p in problems]
     return "\n".join(lines) + "\n"
+
+
+def heads(coverage: dict, base: Path = GAN) -> dict[str, str]:
+    """Each covered codebase's git HEAD, so a plan or scan can tell it is still current."""
+    out = {}
+    for cb in coverage.get("codebase", []):
+        root = (base / cb["root"]).resolve()
+        r = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True)
+        out[cb["name"]] = r.stdout.strip() if r.returncode == 0 else ""
+    return out
+
+
+def only(coverage: dict, names: list[str] | None) -> dict:
+    """The coverage cut down to some codebases (the CLIs and model pages stay)."""
+    if not names:
+        return coverage
+    unknown = set(names) - {cb["name"] for cb in coverage.get("codebase", [])}
+    if unknown:
+        raise SystemExit(f"not in coverage.toml: {', '.join(sorted(unknown))}")
+    return {**coverage, "codebase": [cb for cb in coverage.get("codebase", []) if cb["name"] in names]}
+
+
+def save_report(out: Path, findings, problems, warnings, hd: dict, name: str) -> Path:
+    out.mkdir(parents=True, exist_ok=True)
+    (out / f"{name}.md").write_text(report_md(findings, problems, warnings, name), encoding="utf-8")
+    (out / f"{name}.json").write_text(json.dumps({"date": name, "heads": hd, "findings": [asdict(f) for f in findings],
+                                                  "problems": problems, "warnings": warnings}, indent=2) + "\n",
+                                      encoding="utf-8")
+    return out / f"{name}.md"
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--warnings", action="store_true", help="also run each covered quick test suite")
     ap.add_argument("--full-tests", action="store_true", help="with --warnings: the slow suites too")
+    ap.add_argument("--only", help="comma-separated codebase names (default: all in coverage.toml)")
     ap.add_argument("--coverage", type=Path, default=HERE / "coverage.toml")
     ap.add_argument("--out", type=Path, default=HERE / "reports")
     a = ap.parse_args(argv)
-    coverage = tomllib.loads(a.coverage.read_text(encoding="utf-8"))
+    coverage = only(tomllib.loads(a.coverage.read_text(encoding="utf-8")), a.only.split(",") if a.only else None)
     warnings = None
     if a.warnings or a.full_tests:
         import warnscan
         warnings = warnscan.scan(coverage, full=a.full_tests)
     findings, problems = run(coverage, load_policy(), Net(), dict(os.environ), warnings)
     when = dt.datetime.now().strftime("%Y-%m-%d")
-    a.out.mkdir(parents=True, exist_ok=True)
-    (a.out / f"{when}.md").write_text(report_md(findings, problems, warnings, when), encoding="utf-8")
-    (a.out / f"{when}.json").write_text(json.dumps({"date": when, "findings": [asdict(f) for f in findings],
-                                                    "problems": problems, "warnings": warnings}, indent=2) + "\n",
-                                        encoding="utf-8")
+    path = save_report(a.out, findings, problems, warnings, heads(coverage), when)
     for f in findings:
         if f.verdict != "current":
-            print(f"{f.verdict:<26} {f.codebase:<16} {f.kind:<8} {f.name} {f.pinned} -> {f.latest}  {'; '.join(f.why)}")
+            print(f"{f.verdict:<26} {f.codebase:<16} {f.kind:<10} {f.name} {f.pinned} -> {f.latest}  {'; '.join(f.why)}")
     for p in problems:
         print(f"could not read: {p}")
-    print(f"report: {a.out / (when + '.md')}")
+    print(f"report: {path}")
     return 0 if all(f.verdict == "current" for f in findings) and not problems else 1
 
 

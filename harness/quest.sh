@@ -76,6 +76,8 @@ echo "== gated quest: $(basename "$(dirname "$SPEC")") $( [[ $DRY -eq 1 ]] && ec
 # or the harness venv. Run from Git Bash: & "C:\Program Files\Git\bin\bash.exe"
 HINT="run from Git Bash, not PowerShell's bash (that one is usually WSL)"
 [[ -n "$PYBIN" ]] && "$PYBIN" -c "import sys" >/dev/null 2>&1 || fail "0 preflight" "no working python ($HINT)"
+# A spec with a ## Target needs a current steward plan, made before it was written (target.py).
+TCHK="$("$PYBIN" "$HERE/target.py" --spec "$SPEC" 2>&1)" || fail "0 preflight" "$TCHK"
 if [[ $SELFCHECK -eq 1 ]]; then
   command -v node >/dev/null 2>&1 || fail "0 preflight" "node not found on PATH ($HINT)"
   "$PYBIN" -c "import pytest" >/dev/null 2>&1 || fail "0 preflight" "pytest not importable by $PYBIN ($HINT)"

@@ -15,6 +15,11 @@ models_sh = ["harness/models.sh", "research/models.sh"]
 tests = [["$PY", "-m", "pytest", "harness/test_ratchet.py", "harness/test_ifc_check.py"]]
 full_tests = [["$PY", "-m", "pytest", "harness/test_ratchet.py", "harness/test_ifc_check.py", "harness/test_rounds.py"]]
 python = ["harness/.venv-rounds/Scripts/python.exe", "harness/.venv-rounds/bin/python"]
+# The venvs whose installed packages are read (installed.py), each with the pins it is built from.
+venvs = [
+  { name = "rounds", python = ["harness/.venv-rounds/Scripts/python.exe", "harness/.venv-rounds/bin/python"], pins = ["harness/requirements-rounds.txt"] },
+  { name = "nitric", python = ["harness/.venv-nitric/Scripts/python.exe", "harness/.venv-nitric/bin/python"], pins = ["harness/nitric_pytest.py"] },
+]
 # The gate a steward branch must pass (note.py --gate), run in a fresh
 # worktree: drill-rounds.sh makes the loop's venv from the branch's own pins.
 gate = [["$BASH", "harness/drill-rounds.sh"]]
@@ -26,6 +31,7 @@ requirements = ["requirements.txt"]
 toml_models = [{ file = "pins.toml", key = "model.id" }]
 tests = [["$PY", "-m", "pytest"]]
 python = [".venv/Scripts/python.exe", ".venv/bin/python"]
+venvs = [{ name = "venv", python = [".venv/Scripts/python.exe", ".venv/bin/python"], pins = ["requirements.txt"] }]
 gate = [["$HOST_PYTHON", "-m", "venv", ".venv"], ["$VENV_PY", "-m", "pip", "install", "-q", "-r", "requirements.txt"],
         ["$VENV_PY", "-m", "pytest"]]
 
@@ -39,6 +45,7 @@ pin_patterns = [
 # Its acceptance suite runs inside `nitric start`, one process per test.
 tests = [["$PY", "tools/nitric_pytest.py"]]
 python = ["$HOST_PYTHON"]
+venvs = [{ name = "tools-nitric", python = ["tools/.venv-nitric/Scripts/python.exe", "tools/.venv-nitric/bin/python"], pins = ["tools/nitric_pytest.py"] }]
 gate = [["$HOST_PYTHON", "tools/nitric_pytest.py"]]
 
 [[cli]]

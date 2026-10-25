@@ -273,6 +273,126 @@ def write_note(finding: dict, target: str, cb: dict, root: Path, net: detect.Net
     return "\n".join(head + facts + [""] + body) + "\n", meta
 
 
+# --- a pulled-in package (Steward-Installed box 2) ---------------------------------------------------
+
+def advisory_links(why: list[str]) -> list[str]:
+    ids = sorted({i for w in why for i in re.findall(r"\b(GHSA-[\w-]+|PYSEC-\d{4}-\d+)\b", w)})
+    return [f"https://osv.dev/vulnerability/{i}" for i in ids]
+
+
+def constraint_places(f: dict, coverage: dict) -> tuple[list[tuple[dict, str]], list[tuple[dict, str]]]:
+    """Where a constraint pin for a pulled-in package can go. A venv built from a
+    requirements file takes one more line there. A venv built by code (nitric's
+    SDK_PIN in nitric_pytest.py) needs a code change instead, which is a fix
+    for the GAN_ecc run's plan, not a one-line pin."""
+    files, code, seen = [], [], set()
+    for label in f["where"].split("; "):
+        cbn, _, vn = label.partition("/")
+        cb = next((c for c in coverage.get("codebase", []) if c["name"] == cbn), None)
+        venv = next((v for v in (cb or {}).get("venvs", []) if v["name"] == vn), None)
+        for rel in (venv or {}).get("pins", []):
+            if (cbn, rel) in seen:
+                continue
+            seen.add((cbn, rel))
+            (files if rel in cb.get("requirements", []) else code).append((cb, rel))
+    return files, code
+
+
+def dependency_note(f: dict, coverage: dict, when: str) -> str:
+    """Facts only, no model: what it is, who pulled it in, and what is possible."""
+    head = [f"# UPDATE NOTE — {f['name']} {f['pinned']} (pulled in{'; BLOCKED' if f.get('blocked') else ''})", "",
+            f"Written {when} by `steward/note.py`, from the report's finding. Nothing here touched `main`.", "",
+            "## The facts (from the report; no model)", "",
+            f"- **Verdict:** {f['verdict']}",
+            f"- **Installed in:** `{f['where']}`"]
+    head += [f"- {w}" for w in f["why"]]
+    head += ["- **Advisories:** " + ", ".join(advisory_links(f["why"]) or ["—"]),
+             "- **Sources:** " + ", ".join(f.get("sources") or ["—"]), ""]
+    if f.get("blocked"):
+        holder = next((m.group(1) for w in f["why"] for m in [re.search(r"BLOCKED: .*?\. (\S+) [\d.]+ \(pinned\)", w)] if m),
+                      "its parent")
+        head += ["## It cannot move on its own", "",
+                 "Upgrading it would break the requirement shown above, so pip would refuse, or the parent would run "
+                 "with a version it was never tested on. **No branch is made.**", "",
+                 "## The options (Andrew decides)", "",
+                 f"1. **Wait for {holder}** to release a version that allows the fix. The steward reads the "
+                 "parent's latest release on every run, so this note changes on its own when that happens.",
+                 f"2. **Override at our own risk:** force the fixed version under {holder}. It is untested by "
+                 f"{holder}'s authors, so the full gate would have to prove it.",
+                 f"3. **Move off {holder}:** replace it with something that does not hold the old version.",
+                 "", "First, read the advisories above: whether they reach us depends on how we use the package."]
+    else:
+        files, code = constraint_places(f, coverage)
+        moves = f.get("moves") or {}
+        head += ["## It can move", "",
+                 "Constraint pins, so the venv installs the fixed versions:", ""]
+        head += [f"- `{k}=={v}`" for k, v in moves.items()]
+        if files:
+            head += ["", "Added to: " + ", ".join(f"`{cb['name']}/{rel}`" for cb, rel in files)]
+        if code:
+            head += ["", "**Needs a code change** (the venv is built by code, not a requirements file), so it goes "
+                     "into the next GAN_ecc run's plan: " + ", ".join(f"`{cb['name']}/{rel}`" for cb, rel in code)]
+    return "\n".join(head) + "\n"
+
+
+def append_branch(repo: Path, rel: str, add: list[str], branch: str, message: str) -> str:
+    """Commit `add` lines to the end of `rel` on a NEW branch from HEAD; every
+    existing byte, line endings included, is kept."""
+    if git(repo, "branch", "--list", branch):
+        raise RuntimeError(f"branch {branch} already exists")
+    head = git(repo, "rev-parse", "HEAD")
+    content = git_bytes(repo, "show", f"HEAD:{rel}")
+    nl = b"\r\n" if b"\r\n" in content else b"\n"
+    if content and not content.endswith(b"\n"):
+        content += nl
+    content += nl.join(x.encode() for x in add) + nl
+    with tempfile.TemporaryDirectory(prefix="steward-index-") as tmp:
+        env = dict(os.environ, GIT_INDEX_FILE=str(Path(tmp) / "index"))
+        git(repo, "read-tree", head, env=env)
+        blob = git_bytes(repo, "hash-object", "-w", "--no-filters", "--stdin", input=content).decode().strip()
+        mode = git(repo, "ls-tree", head, "--", rel).split()[0]
+        git(repo, "update-index", "--add", "--cacheinfo", f"{mode},{blob},{rel}", env=env)
+        tree = git(repo, "write-tree", env=env)
+    commit = git_bytes(repo, "commit-tree", tree, "-p", head, input=message.encode()).decode().strip()
+    git(repo, "update-ref", f"refs/heads/{branch}", commit, "")
+    return commit
+
+
+def main_dependency(a, f: dict, coverage: dict, base: Path) -> int:
+    when = dt.date.today().isoformat()
+    note = dependency_note(f, coverage, when)
+    if f.get("blocked"):
+        if a.branch:
+            print(f"{f['name']} is blocked by its parent: no branch is made (see the note)")
+    elif a.branch:
+        files, _ = constraint_places(f, coverage)
+        moves = f.get("moves") or {}
+        target = moves.get(f["name"], f.get("latest", ""))
+        lines = [f"{k}=={v}   # steward: constraint, pulled in; fixes {f['name']} {f['pinned']} (see steward/notes)"
+                 for k, v in moves.items()]
+        for cb, rel in files:
+            root = (base / cb["root"]).resolve()
+            branch = f"steward/{f['name']}-{target}"
+            commit = append_branch(root, rel, lines, branch,
+                                   f"steward: constraint pins for {f['name']} {f['pinned']} -> {target}\n\n"
+                                   + "\n".join(lines) + "\n")
+            note += f"\n## The change in {cb['name']}\n\n- Branch `{branch}` at `{commit[:10]}`, {len(lines)} line(s) added to `{rel}`.\n"
+            print(f"branch {branch} in {cb['name']} -> {commit[:10]}")
+            if a.gate:
+                gate_env = dict(os.environ, GAN_CUSTOM_DATABASE=os.environ.get(
+                    "GAN_CUSTOM_DATABASE", str((GAN.parent / "custom_Database").resolve())))
+                ok, log = run_gate(root, branch, cb, gate_env)
+                note += f"\n### Gate: {'PASSED' if ok else 'FAILED'}\n\n```\n{log}\n```\n"
+                note += (f"\nTo merge, if Andrew agrees: `git -C {root} merge --no-ff {branch}`\n" if ok
+                         else "\n**Do not merge: the gate failed.**\n")
+                print(f"gate {'PASSED' if ok else 'FAILED'} in {cb['name']}")
+    out = HERE / "notes" / f"{when}-{f['name']}-{f['pinned']}.md"
+    out.parent.mkdir(exist_ok=True)
+    out.write_text(note, encoding="utf-8")
+    print(f"note: {out}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--report", type=Path, required=True)
@@ -287,7 +407,10 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     report = json.loads(a.report.read_text(encoding="utf-8"))
     cands = [f for f in report["findings"] if f["name"] == a.pick and f["kind"] == "library"
-             and (not a.codebase or f["codebase"] == a.codebase) and f["verdict"] != "current"]
+             and (not a.codebase or f["codebase"] == a.codebase) and f["verdict"] not in ("current", "drifted")]
+    deps = [f for f in report["findings"] if f["name"] == a.pick and f["kind"] == "dependency"]
+    if not cands and deps:
+        return main_dependency(a, deps[0], tomllib.loads(a.coverage.read_text(encoding="utf-8")), GAN)
     if len(cands) != 1:
         print(f"need exactly one non-current library finding for {a.pick}; found {len(cands)}: "
               f"{[(f['codebase'], f['verdict']) for f in cands]}", file=sys.stderr)

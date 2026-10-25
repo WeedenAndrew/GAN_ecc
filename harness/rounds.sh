@@ -48,4 +48,5 @@ GAN_BASH="${BASH:-bash}"
 command -v cygpath >/dev/null 2>&1 && GAN_BASH="$(cygpath -w "$GAN_BASH")"
 export GAN_BASH
 echo "   tester  $TESTER_MODEL ($TESTER_EFFORT)    builder $BUILDER_MODEL ($BUILDER_EFFORT)"
-exec "$PYBIN" "$HERE/rounds.py" "$@"
+# gan.sh reuses this setup and runs gan.py instead (GAN_ENTRY).
+exec "$PYBIN" "$HERE/${GAN_ENTRY:-rounds.py}" "$@"

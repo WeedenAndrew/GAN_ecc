@@ -58,6 +58,8 @@ RUN_DIR="$SPEC_DIR/run"
 rm -rf "$RUN_DIR"
 # Rule 29 (infrastructure from code): a spec must say what infrastructure the
 # code may use, before any agent runs. ifc_check.py refuses it otherwise.
+# A spec with a ## Target needs a current steward plan, made before it was written (target.py).
+"$PYBIN" "$HERE/target.py" --spec "$SPEC" || exit 2
 IFC_SPEC="$("$PYBIN" "$HERE/ifc_check.py" --spec "$SPEC")" || { echo "$IFC_SPEC" >&2; exit 2; }
 HOUSE_RULES="$("$PYBIN" "$HERE/ifc_check.py" --spec "$SPEC" --house-rules)" || { echo "house rules failed: $HOUSE_RULES" >&2; exit 2; }
 

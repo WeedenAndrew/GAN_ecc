@@ -201,3 +201,56 @@ def test_rerun_the_gate_or_rebuild_an_existing_branch(tmp_path, repo, monkeypatc
     assert git(repo, "show", "steward/cryptography-50.0.2:harness/fix.txt") == "a harness fix on main"
     git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-ff", "-m", "m", "steward/cryptography-50.0.2")
     assert note.main(args + ["--branch", "--replace"]) == 2         # a merged branch is never replaced
+
+
+# --- pulled-in packages (Steward-Installed box 2) ------------------------------------------------------
+
+BLOCKED = {"codebase": "GAN_ecc", "kind": "dependency", "name": "protobuf", "pinned": "4.23.3",
+           "where": "GAN_ecc/nitric; docs_Chatbot/venv", "latest": "5.29.6", "verdict": "out of support",
+           "why": ["4 known vulnerabilities in 4.23.3 (GHSA-8qvm-5x2c-j2w7, GHSA-7gcm-g887-7qv7, PYSEC-2026-1806, PYSEC-2026-1805)",
+                   "pulled in by nitric → protobuf", "nitric 1.2.4 requires protobuf==4.23.3",
+                   "BLOCKED: the first fixed version is 5.29.6. nitric 1.2.4 (pinned) requires protobuf==4.23.3, "
+                   "and even its latest release, 1.2.4, requires protobuf==4.23.3"],
+           "sources": [], "breaks_at": "", "blocked": True, "moves": {}}
+
+
+def dep_setup(tmp_path, repo, finding, monkeypatch, gate_exit=0):
+    os.environ.setdefault("GIT_AUTHOR_NAME", "t"); os.environ.setdefault("GIT_AUTHOR_EMAIL", "t@t")
+    os.environ.setdefault("GIT_COMMITTER_NAME", "t"); os.environ.setdefault("GIT_COMMITTER_EMAIL", "t@t")
+    report = tmp_path / "report.json"
+    report.write_text(json.dumps({"findings": [finding]}))
+    cov = tmp_path / "coverage.toml"
+    cov.write_text(
+        f'[[codebase]]\nname = "GAN_ecc"\nroot = "{repo.as_posix()}"\nrequirements = ["harness/requirements-rounds.txt"]\n'
+        f'gate = [["$HOST_PYTHON", "-c", "import sys; sys.exit({gate_exit})"]]\n'
+        'venvs = [ { name = "rounds", python = ["x"], pins = ["harness/requirements-rounds.txt"] }, '
+        '{ name = "nitric", python = ["y"], pins = ["harness/nitric_pytest.py"] } ]\n')
+    monkeypatch.setattr(note, "HERE", tmp_path)
+    return ["--report", str(report), "--pick", finding["name"], "--coverage", str(cov)]
+
+
+def test_a_blocked_dependency_gets_options_and_no_branch(tmp_path, repo, monkeypatch, capsys):
+    args = dep_setup(tmp_path, repo, BLOCKED, monkeypatch)
+    assert note.main(args + ["--branch"]) == 0
+    t = written(tmp_path)
+    assert "BLOCKED" in t and "No branch is made" in t
+    assert "1. **Wait for nitric**" in t and "2. **Override at our own risk" in t and "3. **Move off nitric" in t
+    assert "https://osv.dev/vulnerability/GHSA-8qvm-5x2c-j2w7" in t
+    assert not git(repo, "branch", "--list", "steward/*")
+    assert "no branch is made" in capsys.readouterr().out
+
+
+def test_a_movable_dependency_gets_constraint_pins_on_a_branch(tmp_path, repo, monkeypatch):
+    movable = dict(BLOCKED, name="opentelemetry-api", pinned="1.27.0", latest="1.45.1", blocked=False,
+                   where="GAN_ecc/rounds; GAN_ecc/nitric",
+                   why=["1 known vulnerabilities in 1.27.0 (GHSA-xcq7-p3pf-p88h)", "can move only together with its parents"],
+                   moves={"opentelemetry-api": "1.45.1", "opentelemetry-sdk": "1.45.1"})
+    args = dep_setup(tmp_path, repo, movable, monkeypatch)
+    assert note.main(args + ["--branch", "--gate"]) == 0
+    t = written(tmp_path)
+    new = git(repo, "show", "steward/opentelemetry-api-1.45.1:harness/requirements-rounds.txt")
+    assert new.startswith("langgraph==1.2.17\ncryptography==46.0.7\n")           # the old lines untouched
+    assert "opentelemetry-api==1.45.1   # steward: constraint" in new and "opentelemetry-sdk==1.45.1" in new
+    assert "### Gate: PASSED" in t and "merge --no-ff steward/opentelemetry-api-1.45.1" in t
+    # the nitric venv is built by code (SDK_PIN), so that part goes to the run's plan, not a pin line
+    assert "**Needs a code change**" in t and "GAN_ecc/harness/nitric_pytest.py" in t

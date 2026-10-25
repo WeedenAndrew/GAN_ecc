@@ -57,6 +57,20 @@ log = os.environ.get("STUB_LOG")
 if log:
     with open(log, "a", encoding="utf-8") as f:
         f.write(f"\n===== {role} round {rnd} =====\n{prompt}\n")
+if prompt.startswith("Fix the deprecated call"):
+    # a gan.py fix round: print <case>/fix_<file name> (fix_<file name>.2 for a second attempt)
+    m2 = re.search(r"^The file is `([^`]+)`", prompt, re.M)
+    base = Path(m2.group(1)).name if m2 else "unknown"
+    attempt = 2 if "Your previous fix did not pass" in prompt else 1
+    for c in ([case / f"fix_{base}.{attempt}"] if attempt == 2 else []) + [case / f"fix_{base}"]:
+        if c.is_file():
+            if log:
+                with open(log, "a", encoding="utf-8") as f:
+                    f.write(f"\n===== builder fix {base} attempt {attempt} =====\n{prompt}\n")
+            sys.stdout.write(c.read_text(encoding="utf-8"))
+            sys.exit(0)
+    print(f"stub: no fix_{base} in {case}", file=sys.stderr)
+    sys.exit(9)
 if os.environ.get("STUB_HANG") == f"{role}:{rnd}":
     time.sleep(3600)
 if (case / f"{role}_{rnd}.snoop").is_file():

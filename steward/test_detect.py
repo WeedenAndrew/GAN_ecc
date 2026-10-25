@@ -60,7 +60,9 @@ def tree(tmp_path):
 
 def run(tree, environ=None, net=None, warnings=None):
     base, cov = tree
-    return detect.run(cov, detect.load_policy(), net or FixtureNet(), environ or {}, warnings, clis=False, base=base)
+    # Pins only: the installed-package checks have their own tests (test_installed.py).
+    return detect.run(cov, detect.load_policy(), net or FixtureNet(), environ or {}, warnings, clis=False, base=base,
+                      installed_lister=False)
 
 
 def by(findings, name, codebase=None):
@@ -172,9 +174,9 @@ def test_verdicts(name, pinned, fx, warnings, verdict, breaks):
     assert (f.verdict, f.breaks_at) == (verdict, breaks), f.why
 
 
-def test_every_verdict_is_one_of_the_five_plus_could_not_check():
-    assert detect.VERDICTS == ["out of support", "will break", "deprecated (still works)", "behind", "current",
-                               "could not check"]
+def test_every_verdict_is_one_of_the_five_plus_drifted_and_could_not_check():
+    assert detect.VERDICTS == ["out of support", "drifted", "will break", "deprecated (still works)", "behind",
+                               "current", "could not check"]
 
 
 def test_a_package_without_a_rule_uses_the_cautious_default():

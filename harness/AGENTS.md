@@ -112,7 +112,13 @@ bash run.sh specs/wordcount            # real agents, round 1 only (v0)
 bash rounds.sh specs/wordcount         # v1: the round loop, on LangGraph
 bash rounds.sh specs/wordcount --resume   # after a crash: from the last saved round
 bash drill-rounds.sh                   # v1's drill: stub agents, no models
+bash gan.sh <codebase> --scan          # point GAN_ecc at a codebase: the steward's plan, BEFORE specs
+bash gan.sh <codebase> specs/<name>    # ONE run: the plan's fixes, then the specs, onto ONE branch
 ```
+
+A spec that builds into an existing codebase names it in `## Target` and
+records the plan in `## Steward` (`target.py`). `run.sh`, `rounds.sh` and
+`quest.sh` refuse such a spec when its plan is missing or stale.
 
 `run.sh` is v0 and stays unchanged. **v1 is `rounds.sh` → `rounds.py`**
 (LangGraph's Functional API; the rules are in `ratchet.py`). Built

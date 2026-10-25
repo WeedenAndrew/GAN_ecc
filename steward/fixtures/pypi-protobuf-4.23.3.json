@@ -1,0 +1,1 @@
+{"info": {"yanked": false, "yanked_reason": null}, "vulnerabilities": [{"id": "GHSA-8qvm-5x2c-j2w7", "fixed_in": ["4.25.8", "5.29.5", "6.31.1"]}, {"id": "GHSA-7gcm-g887-7qv7", "fixed_in": ["6.33.5", "5.29.6"]}, {"id": "PYSEC-2026-1806", "fixed_in": ["4.25.8", "5.29.5", "6.31.1"]}, {"id": "PYSEC-2026-1805", "fixed_in": ["5.29.6", "6.33.5"]}]}
