@@ -4,4 +4,4 @@ langgraph==1.2.17
 pytest
 # Box 3: the round state is sealed with a key kept in the OS credential store.
 keyring==25.7.0
-cryptography==46.0.7
+cryptography==50.0.2
