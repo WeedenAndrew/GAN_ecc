@@ -1,0 +1,12 @@
+measure_tokens.py, run by Andrew on Windows, 2026-10-25 05:56 (America/Denver).
+Tokenizer: OpenAI o200k_base (tiktoken). Module: gan/GAN_ecc-20261025-053236:harness/huffman_prompt.py.
+
+handoff-chatgpt-2026-10-25.md: 15895 characters
+  original prompt      4180 tokens
+  Huffman packet       9526 tokens  (+5346, +128%)
+  kept: the original; saved 0 tokens
+
+Reading: the packet is about 10% fewer characters (14321 vs 15895) but 128% more
+tokens. Base64 of packed bits splits into far more tokens than English, and
+the codebook adds more. R1 did its job: it kept the original and reported 0
+saved. Huffman coding does not reduce initial prompt tokens for this prompt.
