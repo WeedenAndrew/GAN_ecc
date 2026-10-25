@@ -56,8 +56,9 @@ req = json.loads((HERE / "request.json").read_text(encoding="utf-8"))
 (HERE / "request.json").unlink()
 res = {}
 try:
+    LOOP = asyncio.new_event_loop()          # set before the library (and the Nitric SDK) is imported
+    asyncio.set_event_loop(LOOP)
     from custom_database import Cache
-    LOOP = asyncio.get_event_loop()          # the loop the Nitric SDK used at import
     cache = Cache("gan-run-" + req["run"])
     if req["op"] == "put":
         LOOP.run_until_complete(cache.set("round-%d" % req["round"], req["record"]))

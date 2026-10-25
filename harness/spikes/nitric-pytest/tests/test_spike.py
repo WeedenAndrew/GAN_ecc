@@ -9,9 +9,12 @@ from pathlib import Path
 
 import pytest
 
+LOOP = asyncio.new_event_loop()
+asyncio.set_event_loop(LOOP)   # set BEFORE the Nitric SDK is imported: its own get_event_loop() at import
+                               # then finds this loop (Python 3.14 makes get_event_loop() with no loop an error)
+
 import cache_feature as cf
 
-LOOP = asyncio.get_event_loop()          # the same loop the SDK used at import
 OUT = Path(__file__).resolve().parent.parent / "spike-out"
 FINDINGS = OUT / "findings.json"
 

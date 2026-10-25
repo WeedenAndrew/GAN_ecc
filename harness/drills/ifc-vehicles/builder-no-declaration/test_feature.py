@@ -3,9 +3,12 @@ import uuid
 
 import pytest
 
+LOOP = asyncio.new_event_loop()
+asyncio.set_event_loop(LOOP)   # set BEFORE the Nitric SDK is imported: its own get_event_loop() at import
+                               # then finds this loop (Python 3.14 makes get_event_loop() with no loop an error)
+
 from feature import price_of, save_price
 
-LOOP = asyncio.get_event_loop()   # the loop the Nitric SDK used when the module was imported
 
 
 def run(coro):
