@@ -128,9 +128,13 @@ Invalid input must raise before anything is written.
   fake clock, so they never sleep.
 - **Single-process.** `incr` is read-modify-write and not atomic across
   processes: the store has no compare-and-set. Last write wins.
-- **The SDK's coroutines must run on the event loop it used at import:**
-  `asyncio.get_event_loop().run_until_complete(...)`. Do not call
-  `asyncio.run` per call.
+- **The SDK's coroutines must run on the event loop it used at import.**
+  Make that loop and set it before importing the module:
+  `LOOP = asyncio.new_event_loop(); asyncio.set_event_loop(LOOP)`, then
+  `LOOP.run_until_complete(...)`. Do not call `asyncio.run` per call, or
+  `asyncio.get_event_loop()`.
+  > Changed 2026-10-25 with Andrew's approval (Event-Loop-Fix): this line said
+  > `asyncio.get_event_loop()`, which warns now and fails on Python 3.14.
 - No other infrastructure; see `## Resources`.
 
 ## Resources
