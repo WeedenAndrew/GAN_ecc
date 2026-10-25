@@ -1,0 +1,64 @@
+# CLI-Overhead variants. Each adds real flags to the loop's own command, right after
+# `claude -p` (tester) or `codex exec` (builder). `source` is where the flag was read:
+# Andrew's `claude --help` (claude 2.1.309) and `codex exec --help` (codex-cli 0.164.0),
+# 2026-10-25, saved as evidence/cli-overhead-help/; Codex config keys from its
+# reference, https://learn.chatgpt.com/docs/config-file/config-reference.md.
+# {OVERHEAD} becomes this folder's path. The baseline is added by probe.py.
+
+# --- tester: claude -p ---------------------------------------------------------
+
+[[variant]]
+role = "tester"
+name = "no-tools"
+extra = "--tools ''"
+source = 'claude-help.txt:255-259  --tools <tools...> ... Use "" to disable all tools'
+
+[[variant]]
+role = "tester"
+name = "safe-mode"
+extra = "--safe-mode"
+source = "claude-help.txt:213-223  --safe-mode  Start with all customizations (CLAUDE.md, skills, installed plugins, hooks, MCP servers, custom commands and agents, output styles, ...) disabled"
+
+[[variant]]
+role = "tester"
+name = "no-slash-commands"
+extra = "--disable-slash-commands"
+source = "claude-help.txt:80  --disable-slash-commands  Disable all skills and commands"
+
+[[variant]]
+role = "tester"
+name = "short-system-prompt"
+extra = "--system-prompt 'You are a careful Python developer working from a written specification. Follow the instructions in the user message exactly. Print only what they ask for: no prose, no markdown fences, no explanation.'"
+source = "claude-help.txt:232  --system-prompt <prompt>  System prompt to use for the session"
+
+[[variant]]
+role = "tester"
+name = "all-three-lean"
+extra = "--tools '' --safe-mode --system-prompt 'You are a careful Python developer working from a written specification. Follow the instructions in the user message exactly. Print only what they ask for: no prose, no markdown fences, no explanation.'"
+source = "claude-help.txt:255-259, 213-223, 232 (no-tools + safe-mode + short-system-prompt together)"
+
+# --- builder: codex exec -------------------------------------------------------
+
+[[variant]]
+role = "builder"
+name = "ignore-user-config"
+extra = "--ignore-user-config"
+source = "codex-help.txt:92-93  --ignore-user-config  Do not load `$CODEX_HOME/config.toml`; auth still uses `CODEX_HOME`"
+
+[[variant]]
+role = "builder"
+name = "tools-off"
+extra = "--disable shell_tool --disable multi_agent --disable apps -c 'web_search=\"disabled\"'"
+source = "codex-help.txt:30-31 --disable <FEATURE> (= -c features.<name>=false); reference: features.shell_tool, features.multi_agent, features.apps, web_search = \"disabled\" removes the tool"
+
+[[variant]]
+role = "builder"
+name = "short-instructions"
+extra = "-c 'model_instructions_file=\"{OVERHEAD}/lean-instructions.md\"'"
+source = "codex-help.txt:19-25 -c, --config <key=value>; reference: model_instructions_file, Replacement for built-in instructions"
+
+[[variant]]
+role = "builder"
+name = "all-three-lean"
+extra = "--ignore-user-config --disable shell_tool --disable multi_agent --disable apps -c 'web_search=\"disabled\"' -c 'model_instructions_file=\"{OVERHEAD}/lean-instructions.md\"'"
+source = "ignore-user-config + tools-off + short-instructions together"
