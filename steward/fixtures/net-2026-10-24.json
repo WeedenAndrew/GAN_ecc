@@ -1,0 +1,174 @@
+{
+ "https://api.github.com/repos/nitrictech/cli/releases/latest": {
+  "_note": "MADE UP for the tests: GitHub was not reachable from the agent's workspace",
+  "tag_name": "v9.9.9"
+ },
+ "https://pypi.org/pypi/cryptography/46.0.7/json": {
+  "info": {
+   "yanked": false,
+   "yanked_reason": null
+  },
+  "vulnerabilities": [
+   {
+    "fixed_in": [
+     "48.0.1"
+    ],
+    "id": "GHSA-537c-gmf6-5ccf"
+   },
+   {
+    "fixed_in": [
+     "49.0.0"
+    ],
+    "id": "GHSA-m2h6-j472-rp4c"
+   },
+   {
+    "fixed_in": [
+     "50.0.0"
+    ],
+    "id": "GHSA-g6cj-pr64-35w5"
+   },
+   {
+    "fixed_in": [
+     "49.0.0"
+    ],
+    "id": "GHSA-jwv3-5hgf-82ww"
+   },
+   {
+    "fixed_in": [
+     "50.0.0"
+    ],
+    "id": "PYSEC-2026-3552"
+   },
+   {
+    "fixed_in": [
+     "49.0.0"
+    ],
+    "id": "PYSEC-2026-3553"
+   },
+   {
+    "fixed_in": [
+     "49.0.0"
+    ],
+    "id": "PYSEC-2026-3554"
+   }
+  ]
+ },
+ "https://pypi.org/pypi/cryptography/json": {
+  "info": {
+   "version": "50.0.2"
+  }
+ },
+ "https://pypi.org/pypi/keyring/25.7.0/json": {
+  "info": {
+   "yanked": false,
+   "yanked_reason": null
+  },
+  "vulnerabilities": []
+ },
+ "https://pypi.org/pypi/keyring/json": {
+  "info": {
+   "version": "25.7.0"
+  }
+ },
+ "https://pypi.org/pypi/langchain-core/1.7.0/json": {
+  "info": {
+   "yanked": false,
+   "yanked_reason": null
+  },
+  "vulnerabilities": []
+ },
+ "https://pypi.org/pypi/langchain-core/json": {
+  "info": {
+   "version": "1.7.0"
+  }
+ },
+ "https://pypi.org/pypi/langgraph/1.2.17/json": {
+  "info": {
+   "yanked": false,
+   "yanked_reason": null
+  },
+  "vulnerabilities": []
+ },
+ "https://pypi.org/pypi/langgraph/json": {
+  "info": {
+   "version": "1.2.17"
+  }
+ },
+ "https://pypi.org/pypi/nitric/1.2.4/json": {
+  "info": {
+   "yanked": false,
+   "yanked_reason": null
+  },
+  "vulnerabilities": []
+ },
+ "https://pypi.org/pypi/nitric/json": {
+  "info": {
+   "version": "1.2.4"
+  }
+ },
+ "https://pypi.org/pypi/pytest/9.1.1/json": {
+  "info": {
+   "yanked": false,
+   "yanked_reason": null
+  },
+  "vulnerabilities": []
+ },
+ "https://pypi.org/pypi/pytest/json": {
+  "info": {
+   "version": "9.1.1"
+  }
+ },
+ "https://pypi.org/pypi/pyyaml/6.0.3/json": {
+  "info": {
+   "yanked": false,
+   "yanked_reason": null
+  },
+  "vulnerabilities": []
+ },
+ "https://pypi.org/pypi/pyyaml/json": {
+  "info": {
+   "version": "6.0.3"
+  }
+ },
+ "https://pypi.org/simple/cryptography/": {
+  "project-status": {
+   "status": "active"
+  }
+ },
+ "https://pypi.org/simple/keyring/": {
+  "project-status": {
+   "status": "active"
+  }
+ },
+ "https://pypi.org/simple/langchain-core/": {
+  "project-status": {
+   "status": "active"
+  }
+ },
+ "https://pypi.org/simple/langgraph/": {
+  "project-status": {
+   "status": "active"
+  }
+ },
+ "https://pypi.org/simple/nitric/": {
+  "project-status": {
+   "status": "active"
+  }
+ },
+ "https://pypi.org/simple/pytest/": {
+  "project-status": {
+   "status": "active"
+  }
+ },
+ "https://pypi.org/simple/pyyaml/": {
+  "project-status": {
+   "status": "active"
+  }
+ },
+ "https://registry.npmjs.org/@anthropic-ai/claude-code/latest": {
+  "version": "2.1.310"
+ },
+ "https://registry.npmjs.org/@openai/codex/latest": {
+  "version": "0.164.0"
+ }
+}

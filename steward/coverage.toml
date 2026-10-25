@@ -1,0 +1,63 @@
+# What the deprecation steward watches (DoD box 5). Paths are relative to
+# the GAN_ecc folder. Andrew, 2026-10-24: the harness first, then
+# docs_Chatbot and custom_Database. network_Basilisk is never covered.
+
+[[codebase]]
+name = "GAN_ecc"
+root = "."
+requirements = ["harness/requirements-rounds.txt"]
+pin_patterns = [
+  { file = "harness/nitric_pytest.py", regex = 'SDK_PIN = "(?P<pin>[^"]+)"' },
+]
+models_sh = ["harness/models.sh", "research/models.sh"]
+# The quick suites. The round-loop drill (test_rounds.py) takes ~13 minutes
+# under real Nitric, so it runs only with --full-tests.
+tests = [["$PY", "-m", "pytest", "harness/test_ratchet.py", "harness/test_ifc_check.py"]]
+full_tests = [["$PY", "-m", "pytest", "harness/test_ratchet.py", "harness/test_ifc_check.py", "harness/test_rounds.py"]]
+python = ["harness/.venv-rounds/Scripts/python.exe", "harness/.venv-rounds/bin/python"]
+# The gate a steward branch must pass (note.py --gate), run in a fresh
+# worktree: drill-rounds.sh makes the loop's venv from the branch's own pins.
+gate = [["$BASH", "harness/drill-rounds.sh"]]
+
+[[codebase]]
+name = "docs_Chatbot"
+root = "../docs_Chatbot"
+requirements = ["requirements.txt"]
+toml_models = [{ file = "pins.toml", key = "model.id" }]
+tests = [["$PY", "-m", "pytest"]]
+python = [".venv/Scripts/python.exe", ".venv/bin/python"]
+gate = [["$HOST_PYTHON", "-m", "venv", ".venv"], ["$VENV_PY", "-m", "pip", "install", "-q", "-r", "requirements.txt"],
+        ["$VENV_PY", "-m", "pytest"]]
+
+[[codebase]]
+name = "custom_Database"
+root = "../custom_Database"
+requirements = ["requirements.txt"]
+pin_patterns = [
+  { file = "tools/nitric_pytest.py", regex = 'SDK_PIN = "(?P<pin>[^"]+)"' },
+]
+# Its acceptance suite runs inside `nitric start`, one process per test.
+tests = [["$PY", "tools/nitric_pytest.py"]]
+python = ["$HOST_PYTHON"]
+gate = [["$HOST_PYTHON", "tools/nitric_pytest.py"]]
+
+[[cli]]
+name = "codex"
+version = ["codex", "--version"]
+prefer_npm_global = true       # the harness uses npm's copy, not an older one on PATH
+latest = "npm:@openai/codex"
+
+[[cli]]
+name = "claude"
+version = ["claude", "--version"]
+latest = "npm:@anthropic-ai/claude-code"
+
+[[cli]]
+name = "nitric"
+version = ["nitric", "version"]
+latest = "github:nitrictech/cli"
+
+[models]
+# The deprecation pages, as markdown (both serve a .md copy).
+anthropic = "https://platform.claude.com/docs/en/about-claude/model-deprecations.md"
+openai = "https://developers.openai.com/api/docs/deprecations.md"

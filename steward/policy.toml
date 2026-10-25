@@ -1,0 +1,28 @@
+# When a deprecated thing actually breaks (DoD box 3). Each rule is from the
+# package's own published policy, as the research map read it on 2026-10-24
+# (Misc/Deprecation-Steward-Direction.md, "Telling still works from will break").
+#
+#   breaks = "next-major"   a deprecated feature is removed at the next major
+#   breaks = "x+3"          warned in X+1 and X+2, removed in X+3
+#   breaks = "at:2.0"       removed at that version
+#
+# A package with no rule here counts as "next-major": the cautious default.
+
+[default]
+breaks = "next-major"
+
+[package.pytest]
+breaks = "next-major"
+source = "PytestRemovedInXWarning becomes an error at X.0; removals only at majors"
+
+[package.cryptography]
+breaks = "x+3"
+source = "https://cryptography.io/en/46.0.1/_sources/api-stability.rst.txt"
+
+[package.langchain-core]
+breaks = "at:2.0"
+source = "deprecations stay working through 1.x; removal at 2.0"
+
+[package.langgraph]
+breaks = "next-major"
+source = "at least one minor of warning, then removal at a major"
