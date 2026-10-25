@@ -1,0 +1,594 @@
+{
+  "meta": {
+    "spec": "C:\\Users\\andre\\Desktop\\projects\\GAN_ecc\\harness\\specs\\prompt-compression-experiment\\spec.md",
+    "prompt_tokens_o200k": {
+      "tester": 2818,
+      "builder": 2816
+    },
+    "known_pair": {
+      "passed": 166,
+      "total": 166,
+      "note": ""
+    },
+    "variants": [
+      {
+        "name": "baseline",
+        "role": "tester",
+        "extra": "",
+        "source": "the loop's own command (rounds.sh)"
+      },
+      {
+        "name": "baseline",
+        "role": "builder",
+        "extra": "",
+        "source": "the loop's own command (rounds.sh)"
+      },
+      {
+        "role": "tester",
+        "name": "no-tools",
+        "extra": "--tools ''",
+        "source": "claude-help.txt:255-259  --tools <tools...> ... Use \"\" to disable all tools"
+      },
+      {
+        "role": "tester",
+        "name": "safe-mode",
+        "extra": "--safe-mode",
+        "source": "claude-help.txt:213-223  --safe-mode  Start with all customizations (CLAUDE.md, skills, installed plugins, hooks, MCP servers, custom commands and agents, output styles, ...) disabled"
+      },
+      {
+        "role": "tester",
+        "name": "no-slash-commands",
+        "extra": "--disable-slash-commands",
+        "source": "claude-help.txt:80  --disable-slash-commands  Disable all skills and commands"
+      },
+      {
+        "role": "tester",
+        "name": "short-system-prompt",
+        "extra": "--system-prompt 'You are a careful Python developer working from a written specification. Follow the instructions in the user message exactly. Print only what they ask for: no prose, no markdown fences, no explanation.'",
+        "source": "claude-help.txt:232  --system-prompt <prompt>  System prompt to use for the session"
+      },
+      {
+        "role": "tester",
+        "name": "all-three-lean",
+        "extra": "--tools '' --safe-mode --system-prompt 'You are a careful Python developer working from a written specification. Follow the instructions in the user message exactly. Print only what they ask for: no prose, no markdown fences, no explanation.'",
+        "source": "claude-help.txt:255-259, 213-223, 232 (no-tools + safe-mode + short-system-prompt together)"
+      },
+      {
+        "role": "builder",
+        "name": "ignore-user-config",
+        "extra": "--ignore-user-config",
+        "source": "codex-help.txt:92-93  --ignore-user-config  Do not load `$CODEX_HOME/config.toml`; auth still uses `CODEX_HOME`"
+      },
+      {
+        "role": "builder",
+        "name": "tools-off",
+        "extra": "--disable shell_tool --disable multi_agent --disable apps -c 'web_search=\"disabled\"'",
+        "source": "codex-help.txt:30-31 --disable <FEATURE> (= -c features.<name>=false); reference: features.shell_tool, features.multi_agent, features.apps, web_search = \"disabled\" removes the tool"
+      },
+      {
+        "role": "builder",
+        "name": "short-instructions",
+        "extra": "-c 'model_instructions_file=\"{OVERHEAD}/lean-instructions.md\"'",
+        "source": "codex-help.txt:19-25 -c, --config <key=value>; reference: model_instructions_file, Replacement for built-in instructions"
+      },
+      {
+        "role": "builder",
+        "name": "all-three-lean",
+        "extra": "--ignore-user-config --disable shell_tool --disable multi_agent --disable apps -c 'web_search=\"disabled\"' -c 'model_instructions_file=\"{OVERHEAD}/lean-instructions.md\"'",
+        "source": "ignore-user-config + tools-off + short-instructions together"
+      }
+    ],
+    "baseline": {
+      "tester": "claude -p --model claude-sonnet-5-5 --effort medium --output-format json --strict-mcp-config --disallowedTools Read Write Edit Bash Glob Grep NotebookEdit WebFetch WebSearch Agent Task",
+      "builder": "C:/Users/andre/AppData/Roaming/npm/codex exec -m gpt-6.1-sol -c model_reasoning_effort=medium --sandbox read-only --skip-git-repo-check --ephemeral --json -"
+    }
+  },
+  "rows": [
+    {
+      "variant": "baseline",
+      "role": "tester",
+      "exit": 0,
+      "input_all": 24706,
+      "cached": 24704,
+      "output": 11899,
+      "cost_usd": 0.1981657,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 19667,
+        "cache_read_input_tokens": 5037,
+        "output_tokens": 11899,
+        "total_cost_usd": 0.1981657
+      },
+      "answer_chars": 21581,
+      "answer_sha256": "07c83a8d2f108837",
+      "actions": [],
+      "passed": 145,
+      "total": 146,
+      "grade_note": "",
+      "rep": 1
+    },
+    {
+      "variant": "baseline",
+      "role": "builder",
+      "exit": 0,
+      "input_all": 20642,
+      "cached": 13440,
+      "output": 2584,
+      "cost_usd": null,
+      "reported": {
+        "input_tokens": 20642,
+        "cached_input_tokens": 13440,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 2584,
+        "reasoning_output_tokens": 298
+      },
+      "answer_chars": 10001,
+      "answer_sha256": "11b40523b53e90fd",
+      "actions": [],
+      "passed": 166,
+      "total": 166,
+      "grade_note": "",
+      "rep": 1
+    },
+    {
+      "variant": "no-tools",
+      "role": "tester",
+      "exit": 0,
+      "input_all": 9562,
+      "cached": 9560,
+      "output": 20759,
+      "cost_usd": 0.24330290000000002,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 8911,
+        "cache_read_input_tokens": 649,
+        "output_tokens": 20759,
+        "total_cost_usd": 0.24330290000000002
+      },
+      "answer_chars": 23786,
+      "answer_sha256": "f4ba57e10a2e39f9",
+      "actions": [],
+      "passed": 222,
+      "total": 223,
+      "grade_note": "",
+      "rep": 1
+    },
+    {
+      "variant": "safe-mode",
+      "role": "tester",
+      "exit": 0,
+      "input_all": 13741,
+      "cached": 13739,
+      "output": 7132,
+      "cost_usd": 0.1066357,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 8702,
+        "cache_read_input_tokens": 5037,
+        "output_tokens": 7132,
+        "total_cost_usd": 0.1066357
+      },
+      "answer_chars": 15915,
+      "answer_sha256": "c093a9902ffeacef",
+      "actions": [],
+      "passed": 86,
+      "total": 88,
+      "grade_note": "",
+      "rep": 1
+    },
+    {
+      "variant": "no-slash-commands",
+      "role": "tester",
+      "exit": 0,
+      "input_all": 13564,
+      "cached": 13562,
+      "output": 8859,
+      "cost_usd": 0.1256274,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 9148,
+        "cache_read_input_tokens": 4414,
+        "output_tokens": 8859,
+        "total_cost_usd": 0.1256274
+      },
+      "answer_chars": 17950,
+      "answer_sha256": "1b8fc62f8fbb8d13",
+      "actions": [],
+      "passed": 118,
+      "total": 120,
+      "grade_note": "",
+      "rep": 1
+    },
+    {
+      "variant": "short-system-prompt",
+      "role": "tester",
+      "exit": 0,
+      "input_all": 22495,
+      "cached": 22493,
+      "output": 7582,
+      "cost_usd": 0.165796,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 22493,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 7582,
+        "total_cost_usd": 0.165796
+      },
+      "answer_chars": 15283,
+      "answer_sha256": "ba0bddfe63e92c41",
+      "actions": [],
+      "passed": 91,
+      "total": 91,
+      "grade_note": "",
+      "rep": 1
+    },
+    {
+      "variant": "all-three-lean",
+      "role": "tester",
+      "exit": 0,
+      "input_all": 5329,
+      "cached": 5327,
+      "output": 7799,
+      "cost_usd": 0.099302,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 5327,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 7799,
+        "total_cost_usd": 0.099302
+      },
+      "answer_chars": 14929,
+      "answer_sha256": "b0e3d19f07964aee",
+      "actions": [],
+      "passed": 110,
+      "total": 110,
+      "grade_note": "",
+      "rep": 1
+    },
+    {
+      "variant": "ignore-user-config",
+      "role": "builder",
+      "exit": 0,
+      "input_all": 18956,
+      "cached": 12416,
+      "output": 2593,
+      "cost_usd": null,
+      "reported": {
+        "input_tokens": 18956,
+        "cached_input_tokens": 12416,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 2593,
+        "reasoning_output_tokens": 332
+      },
+      "answer_chars": 10033,
+      "answer_sha256": "7d01719ab8d7f2a6",
+      "actions": [],
+      "passed": 166,
+      "total": 166,
+      "grade_note": "",
+      "rep": 1
+    },
+    {
+      "variant": "tools-off",
+      "role": "builder",
+      "exit": 0,
+      "input_all": 15107,
+      "cached": 9856,
+      "output": 2525,
+      "cost_usd": null,
+      "reported": {
+        "input_tokens": 15107,
+        "cached_input_tokens": 9856,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 2525,
+        "reasoning_output_tokens": 248
+      },
+      "answer_chars": 10134,
+      "answer_sha256": "c2a4582744c3bf68",
+      "actions": [],
+      "passed": 166,
+      "total": 166,
+      "grade_note": "",
+      "rep": 1
+    },
+    {
+      "variant": "short-instructions",
+      "role": "builder",
+      "exit": 0,
+      "input_all": 16529,
+      "cached": 9216,
+      "output": 2571,
+      "cost_usd": null,
+      "reported": {
+        "input_tokens": 16529,
+        "cached_input_tokens": 9216,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 2571,
+        "reasoning_output_tokens": 421
+      },
+      "answer_chars": 9470,
+      "answer_sha256": "714b233d5ee52f04",
+      "actions": [],
+      "passed": 166,
+      "total": 166,
+      "grade_note": "",
+      "rep": 1
+    },
+    {
+      "variant": "all-three-lean",
+      "role": "builder",
+      "exit": 0,
+      "input_all": 9312,
+      "cached": 0,
+      "output": 2658,
+      "cost_usd": null,
+      "reported": {
+        "input_tokens": 9312,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 2658,
+        "reasoning_output_tokens": 449
+      },
+      "answer_chars": 9646,
+      "answer_sha256": "a2423e38997cf2f6",
+      "actions": [],
+      "passed": 166,
+      "total": 166,
+      "grade_note": "",
+      "rep": 1
+    },
+    {
+      "variant": "baseline",
+      "role": "tester",
+      "exit": 0,
+      "input_all": 24703,
+      "cached": 24701,
+      "output": 8683,
+      "cost_usd": 0.1659937,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 19664,
+        "cache_read_input_tokens": 5037,
+        "output_tokens": 8683,
+        "total_cost_usd": 0.1659937
+      },
+      "answer_chars": 16221,
+      "answer_sha256": "e2832425d421bee2",
+      "actions": [],
+      "passed": 107,
+      "total": 107,
+      "grade_note": "",
+      "rep": 2
+    },
+    {
+      "variant": "baseline",
+      "role": "builder",
+      "exit": 0,
+      "input_all": 20638,
+      "cached": 13440,
+      "output": 2478,
+      "cost_usd": null,
+      "reported": {
+        "input_tokens": 20638,
+        "cached_input_tokens": 13440,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 2478,
+        "reasoning_output_tokens": 179
+      },
+      "answer_chars": 10200,
+      "answer_sha256": "57f7184aba19f346",
+      "actions": [],
+      "passed": 166,
+      "total": 166,
+      "grade_note": "",
+      "rep": 2
+    },
+    {
+      "variant": "no-tools",
+      "role": "tester",
+      "exit": 0,
+      "input_all": 9565,
+      "cached": 9563,
+      "output": 18385,
+      "cost_usd": 0.2195749,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 8914,
+        "cache_read_input_tokens": 649,
+        "output_tokens": 18385,
+        "total_cost_usd": 0.2195749
+      },
+      "answer_chars": 27750,
+      "answer_sha256": "d22379dd5d4740c7",
+      "actions": [],
+      "passed": 203,
+      "total": 204,
+      "grade_note": "",
+      "rep": 2
+    },
+    {
+      "variant": "safe-mode",
+      "role": "tester",
+      "exit": 0,
+      "input_all": 13739,
+      "cached": 13737,
+      "output": 6745,
+      "cost_usd": 0.0799427,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 2850,
+        "cache_read_input_tokens": 10887,
+        "output_tokens": 6745,
+        "total_cost_usd": 0.0799427
+      },
+      "answer_chars": 14986,
+      "answer_sha256": "804125b30e25d01d",
+      "actions": [],
+      "passed": 89,
+      "total": 89,
+      "grade_note": "",
+      "rep": 2
+    },
+    {
+      "variant": "no-slash-commands",
+      "role": "tester",
+      "exit": 0,
+      "input_all": 13561,
+      "cached": 13559,
+      "output": 12372,
+      "cost_usd": 0.16074539999999998,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 9145,
+        "cache_read_input_tokens": 4414,
+        "output_tokens": 12372,
+        "total_cost_usd": 0.16074539999999998
+      },
+      "answer_chars": 23577,
+      "answer_sha256": "cedbbc247841500a",
+      "actions": [],
+      "passed": 163,
+      "total": 163,
+      "grade_note": "",
+      "rep": 2
+    },
+    {
+      "variant": "short-system-prompt",
+      "role": "tester",
+      "exit": 0,
+      "input_all": 22495,
+      "cached": 22493,
+      "output": 7777,
+      "cost_usd": 0.1311679,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 13114,
+        "cache_read_input_tokens": 9379,
+        "output_tokens": 7777,
+        "total_cost_usd": 0.1311679
+      },
+      "answer_chars": 14570,
+      "answer_sha256": "b7f8df3f3153410f",
+      "actions": [],
+      "passed": 107,
+      "total": 107,
+      "grade_note": "",
+      "rep": 2
+    },
+    {
+      "variant": "all-three-lean",
+      "role": "tester",
+      "exit": 0,
+      "input_all": 5331,
+      "cached": 5329,
+      "output": 9315,
+      "cost_usd": 0.0952781,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 408,
+        "cache_read_input_tokens": 4921,
+        "output_tokens": 9315,
+        "total_cost_usd": 0.0952781
+      },
+      "answer_chars": 16699,
+      "answer_sha256": "fe82d6a509cbb6cf",
+      "actions": [],
+      "passed": 118,
+      "total": 118,
+      "grade_note": "",
+      "rep": 2
+    },
+    {
+      "variant": "ignore-user-config",
+      "role": "builder",
+      "exit": 0,
+      "input_all": 18952,
+      "cached": 12416,
+      "output": 2712,
+      "cost_usd": null,
+      "reported": {
+        "input_tokens": 18952,
+        "cached_input_tokens": 12416,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 2712,
+        "reasoning_output_tokens": 420
+      },
+      "answer_chars": 10226,
+      "answer_sha256": "87db059e1dd2ebab",
+      "actions": [],
+      "passed": 166,
+      "total": 166,
+      "grade_note": "",
+      "rep": 2
+    },
+    {
+      "variant": "tools-off",
+      "role": "builder",
+      "exit": 0,
+      "input_all": 16857,
+      "cached": 4864,
+      "output": 2854,
+      "cost_usd": null,
+      "reported": {
+        "input_tokens": 16857,
+        "cached_input_tokens": 4864,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 2854,
+        "reasoning_output_tokens": 516
+      },
+      "answer_chars": 10463,
+      "answer_sha256": "c73598e2fa9393b6",
+      "actions": [],
+      "passed": 166,
+      "total": 166,
+      "grade_note": "",
+      "rep": 2
+    },
+    {
+      "variant": "short-instructions",
+      "role": "builder",
+      "exit": 0,
+      "input_all": 14781,
+      "cached": 8320,
+      "output": 2602,
+      "cost_usd": null,
+      "reported": {
+        "input_tokens": 14781,
+        "cached_input_tokens": 8320,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 2602,
+        "reasoning_output_tokens": 368
+      },
+      "answer_chars": 9846,
+      "answer_sha256": "5652ed679690bc3d",
+      "actions": [],
+      "passed": 166,
+      "total": 166,
+      "grade_note": "",
+      "rep": 2
+    },
+    {
+      "variant": "all-three-lean",
+      "role": "builder",
+      "exit": 0,
+      "input_all": 11062,
+      "cached": 4864,
+      "output": 2700,
+      "cost_usd": null,
+      "reported": {
+        "input_tokens": 11062,
+        "cached_input_tokens": 4864,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 2700,
+        "reasoning_output_tokens": 516
+      },
+      "answer_chars": 9483,
+      "answer_sha256": "c35aa5f44e9854b5",
+      "actions": [],
+      "passed": 166,
+      "total": 166,
+      "grade_note": "",
+      "rep": 2
+    }
+  ]
+}

@@ -1,0 +1,65 @@
+   tester  claude-sonnet-5-5 (medium)    builder gpt-6.1-sol (medium)
+   known pair: 166/166 passing; 11 variant(s) x 2
+   tester   baseline                   rep 1: input 24706, cached 24704, output 11899, passed 145/146 
+   builder  baseline                   rep 1: input 20642, cached 13440, output 2584, passed 166/166 
+   tester   no-tools                   rep 1: input 9562, cached 9560, output 20759, passed 222/223 
+   tester   safe-mode                  rep 1: input 13741, cached 13739, output 7132, passed 86/88 
+   tester   no-slash-commands          rep 1: input 13564, cached 13562, output 8859, passed 118/120 
+   tester   short-system-prompt        rep 1: input 22495, cached 22493, output 7582, passed 91/91 
+   tester   all-three-lean             rep 1: input 5329, cached 5327, output 7799, passed 110/110 
+   builder  ignore-user-config         rep 1: input 18956, cached 12416, output 2593, passed 166/166 
+   builder  tools-off                  rep 1: input 15107, cached 9856, output 2525, passed 166/166 
+   builder  short-instructions         rep 1: input 16529, cached 9216, output 2571, passed 166/166 
+   builder  all-three-lean             rep 1: input 9312, cached 0, output 2658, passed 166/166 
+   tester   baseline                   rep 2: input 24703, cached 24701, output 8683, passed 107/107 
+   builder  baseline                   rep 2: input 20638, cached 13440, output 2478, passed 166/166 
+   tester   no-tools                   rep 2: input 9565, cached 9563, output 18385, passed 203/204 
+   tester   safe-mode                  rep 2: input 13739, cached 13737, output 6745, passed 89/89 
+   tester   no-slash-commands          rep 2: input 13561, cached 13559, output 12372, passed 163/163 
+   tester   short-system-prompt        rep 2: input 22495, cached 22493, output 7777, passed 107/107 
+   tester   all-three-lean             rep 2: input 5331, cached 5329, output 9315, passed 118/118 
+   builder  ignore-user-config         rep 2: input 18952, cached 12416, output 2712, passed 166/166 
+   builder  tools-off                  rep 2: input 16857, cached 4864, output 2854, passed 166/166 
+   builder  short-instructions         rep 2: input 14781, cached 8320, output 2602, passed 166/166 
+   builder  all-three-lean             rep 2: input 11062, cached 4864, output 2700, passed 166/166 
+
+role     variant                    rep input (all)   cached  output  cost $      passed  note
+----------------------------------------------------------------------------------------------
+tester   baseline                     1       24706    24704   11899   0.198     145/146  
+builder  baseline                     1       20642    13440    2584       -     166/166  
+tester   no-tools                     1        9562     9560   20759   0.243     222/223  
+tester   safe-mode                    1       13741    13739    7132   0.107       86/88  
+tester   no-slash-commands            1       13564    13562    8859   0.126     118/120  
+tester   short-system-prompt          1       22495    22493    7582   0.166       91/91  
+tester   all-three-lean               1        5329     5327    7799   0.099     110/110  
+builder  ignore-user-config           1       18956    12416    2593       -     166/166  
+builder  tools-off                    1       15107     9856    2525       -     166/166  
+builder  short-instructions           1       16529     9216    2571       -     166/166  
+builder  all-three-lean               1        9312        0    2658       -     166/166  
+tester   baseline                     2       24703    24701    8683   0.166     107/107  
+builder  baseline                     2       20638    13440    2478       -     166/166  
+tester   no-tools                     2        9565     9563   18385   0.220     203/204  
+tester   safe-mode                    2       13739    13737    6745   0.080       89/89  
+tester   no-slash-commands            2       13561    13559   12372   0.161     163/163  
+tester   short-system-prompt          2       22495    22493    7777   0.131     107/107  
+tester   all-three-lean               2        5331     5329    9315   0.095     118/118  
+builder  ignore-user-config           2       18952    12416    2712       -     166/166  
+builder  tools-off                    2       16857     4864    2854       -     166/166  
+builder  short-instructions           2       14781     8320    2602       -     166/166  
+builder  all-three-lean               2       11062     4864    2700       -     166/166  
+
+mean per variant, against its role's baseline:
+  tester   baseline                   input    24704  +0 input (+0%)             passed 145/146, 107/107
+  builder  baseline                   input    20640  +0 input (+0%)             passed 166/166, 166/166
+  tester   no-tools                   input     9564  -15,141 input (-61%)       passed 222/223, 203/204
+  tester   safe-mode                  input    13740  -10,964 input (-44%)       passed 86/88, 89/89
+  tester   no-slash-commands          input    13562  -11,142 input (-45%)       passed 118/120, 163/163
+  tester   short-system-prompt        input    22495  -2,210 input (-9%)         passed 91/91, 107/107
+  tester   all-three-lean             input     5330  -19,374 input (-78%)       passed 110/110, 118/118
+  builder  ignore-user-config         input    18954  -1,686 input (-8%)         passed 166/166, 166/166
+  builder  tools-off                  input    15982  -4,658 input (-23%)        passed 166/166, 166/166
+  builder  short-instructions         input    15655  -4,985 input (-24%)        passed 166/166, 166/166
+  builder  all-three-lean             input    10187  -10,453 input (-51%)       passed 166/166, 166/166
+
+   saved: harness\evidence\cli-overhead-20261025\results.json
+          harness\evidence\cli-overhead-20261025\table.txt
