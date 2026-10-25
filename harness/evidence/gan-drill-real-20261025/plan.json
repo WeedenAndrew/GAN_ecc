@@ -1,0 +1,31 @@
+{
+  "target": "drill-target",
+  "head": "469eb7843ce0dfc1b1d2bf0c4edaf4b277d81fbb",
+  "made": "2026-10-25T03:23:44",
+  "scan": "scanned now, at drill-target 469eb7843c",
+  "fixes_known": true,
+  "pins": [
+    {
+      "name": "cryptography",
+      "from": "46.0.7",
+      "to": "50.0.2",
+      "file": "requirements.txt",
+      "line": 1,
+      "why": "7 known vulnerabilities in 46.0.7 (GHSA-537c-gmf6-5ccf, GHSA-m2h6-j472-rp4c, GHSA-g6cj-pr64-35w5, GHSA-jwv3-5hgf-82ww, PYSEC-2026-3552, PYSEC-2026-3553, PYSEC-2026-3554); fixed in 48.0.1, 49.0.0, 50.0.0; latest is 50.0.2"
+    }
+  ],
+  "constraints": [],
+  "code_constraints": [],
+  "fixes": [
+    {
+      "file": "clock.py",
+      "line": 6,
+      "category": "DeprecationWarning",
+      "message": "datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC)."
+    }
+  ],
+  "blocked": [],
+  "drifted": [],
+  "harness": [],
+  "problems": []
+}

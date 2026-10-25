@@ -110,6 +110,9 @@ def test_one_run_one_branch_with_the_pin_the_fix_and_the_spec(world):
     clock = git(world["repo"], "show", f"{branch}:clock.py")
     assert "utcnow" not in clock and "timezone.utc" in clock
     assert "def count_words" in git(world["repo"], "show", f"{branch}:wordcount.py")
+    # exactly the three files changed: no __pycache__ or other test leftovers on the branch
+    assert git(world["repo"], "diff", "--name-only", "main", branch).splitlines() == \
+        ["clock.py", "requirements.txt", "wordcount.py"]
     record = sorted(p.parent.glob("run-*.md"))[-1].read_text()
     assert "## Gate: PASSED" in record and f"merge --no-ff {branch}" in record
     # the fix round's builder saw the file and the warning, never a test

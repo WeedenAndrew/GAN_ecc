@@ -61,6 +61,10 @@ COVERAGE = GAN / "steward" / "coverage.toml"
 PLANS = HERE / "plans"
 
 
+# A venv's own installer tooling: upgraded in place, never a constraint pin.
+TOOLING = {"pip", "setuptools", "wheel"}
+
+
 class Stop(Exception):
     """A step failed: the run stops there and keeps the branch as it is, for reading."""
 
@@ -129,6 +133,7 @@ def make_plan(target: str, coverage: dict, base: Path = GAN, net=None, scan: boo
     plan = {"target": target, "head": hd[target], "made": dt.datetime.now().isoformat(timespec="seconds"),
             "scan": scan_source, "fixes_known": warnings is not None,
             "pins": [], "constraints": [], "code_constraints": [], "fixes": [], "blocked": [], "drifted": [],
+            "tooling": [],
             "harness": [], "problems": problems}
     for f in findings:
         mine = f.codebase == target
@@ -140,6 +145,9 @@ def make_plan(target: str, coverage: dict, base: Path = GAN, net=None, scan: boo
         elif f.kind == "library" and f.verdict == "drifted":
             plan["drifted"].append({"codebase": f.codebase, "name": f.name, "pin": f.pinned, "installed": f.latest,
                                     "where": f.where})
+        elif f.kind == "dependency" and f.name in TOOLING:
+            plan["tooling"].append({"name": f.name, "installed": f.pinned, "to": f.latest, "why": "; ".join(f.why),
+                                    "places": f.where.split("; ")})
         elif f.kind == "dependency":
             places = [p for p in f.where.split("; ")]
             here = [p for p in places if p.startswith(target + "/")]
@@ -175,9 +183,9 @@ def make_plan(target: str, coverage: dict, base: Path = GAN, net=None, scan: boo
 def plan_md(plan: dict, out: Path, base: Path) -> str:
     rel = (out / "plan.json").resolve()
     try:
-        rel = rel.relative_to(base.resolve())
+        rel = rel.relative_to(GAN.resolve())          # a plan inside GAN_ecc is written relative to it
     except ValueError:
-        pass
+        pass                                          # elsewhere (the drill's temp folder): the full path
     L = [f"# GAN_ecc plan — {plan['target']} at {plan['head'][:10]}", "",
          f"Made {plan['made']} by `harness/gan.sh`, before any spec is written. Deprecated-call scan: {plan['scan']}.", "",
          "**A spec written against this plan puts this in its `## Steward` section:**", "",
@@ -197,6 +205,8 @@ def plan_md(plan: dict, out: Path, base: Path) -> str:
     block("Needs a code change to pin (built by code, not a requirements file)", plan["code_constraints"],
           lambda i: f"- `{i['file']}`: {i['name']} {i['installed']} → " + ", ".join(f"{k}=={v}" for k, v in i["moves"].items()))
     block("Blocked (printed; the run goes on)", plan["blocked"], lambda i: f"- {i['name']} {i['installed']}: {i['why']}")
+    block("Venv tooling to upgrade in place (not pinned: `<venv python> -m pip install -U <name>`)", plan["tooling"],
+          lambda i: f"- {i['name']} {i['installed']} → {i['to']} in {', '.join(i['places'])}: {i['why'][:200]}")
     block("Drifted venvs (reinstall from the pins)", plan["drifted"],
           lambda i: f"- {i['where']}: {i['name']} pin {i['pin']}, installed {i['installed'] or 'nothing'}")
     block("GAN_ecc's own harness (not changed by this run; steward/note.py)", plan["harness"],
@@ -219,8 +229,11 @@ def sh(cmd: list[str], cwd: Path, env: dict | None = None, timeout: int = 7200, 
                           env=env, timeout=timeout, stdin=stdin)
 
 
-def commit(tree: Path, message: str) -> str:
-    sh(["git", "add", "-A"], tree)
+def commit(tree: Path, message: str, paths: list[str]) -> str:
+    """Commit exactly `paths`. Never `git add -A`: running the target's tests in
+    the worktree leaves __pycache__ and the like, which must not land on the
+    branch (found in the first real run, 2026-10-25)."""
+    sh(["git", "add", "--", *paths], tree)
     r = sh(["git", "commit", "-q", "-m", message], tree)
     if r.returncode != 0 and "nothing to commit" not in (r.stdout + r.stderr):
         raise RuntimeError(f"git commit failed: {(r.stderr or r.stdout).strip()[-300:]}")
@@ -372,13 +385,13 @@ def run(target: str, specs: list[Path], coverage: dict, base: Path = GAN, plans:
                 return b"\n".join(lines)
             edit_bytes(tree / p["file"], pin)
             msg = "gan: pin {} {} -> {}".format(p["name"], p["from"], p["to"])
-            log.append(f"- pin `{p['file']}`: {p['name']} {p['from']} → {p['to']} ({commit(tree, msg)})")
+            log.append(f"- pin `{p['file']}`: {p['name']} {p['from']} → {p['to']} ({commit(tree, msg, [p['file']])})")
             say(log[-1])
         for c in plan["constraints"]:
             add = [f"{k}=={v}   # gan: constraint, pulled in; fixes {c['name']} {c['installed']}" for k, v in c["moves"].items()]
             edit_bytes(tree / c["file"], lambda b, nl, add=add: (b if b.endswith(b"\n") or not b else b + nl) +
                        nl.join(x.encode() for x in add) + nl)
-            log.append(f"- constraints in `{c['file']}`: {', '.join(add)} ({commit(tree, 'gan: constraint pins for ' + c['name'])})")
+            log.append(f"- constraints in `{c['file']}`: {', '.join(add)} ({commit(tree, 'gan: constraint pins for ' + c['name'], [c['file']])})")
             say(log[-1])
 
         by_file: dict[str, list[dict]] = {}
@@ -392,7 +405,7 @@ def run(target: str, specs: list[Path], coverage: dict, base: Path = GAN, plans:
             if not good:
                 ok = False
                 raise Stop
-            log.append(f"  commit {commit(tree, 'gan: fix deprecated call(s) in ' + file)}")
+            log.append(f"  commit {commit(tree, 'gan: fix deprecated call(s) in ' + file, [file])}")
 
         banner(f"3. the specs ({len(specs)})")
         for s in specs:
@@ -405,7 +418,7 @@ def run(target: str, specs: list[Path], coverage: dict, base: Path = GAN, plans:
             dest = tree / t["path"]
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(s / "run" / "impl" / "feature.py", dest)
-            log.append(f"  placed at `{t['path']}` ({commit(tree, 'gan: ' + s.name + ' -> ' + t['path'])})")
+            log.append(f"  placed at `{t['path']}` ({commit(tree, 'gan: ' + s.name + ' -> ' + t['path'], [t['path']])})")
             say(log[-1].strip())
     except Stop:
         pass

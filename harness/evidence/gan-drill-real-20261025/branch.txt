@@ -1,0 +1,10 @@
+ff30ef9 gan: wordcount-into-drill -> wordcount.py
+1a1efe4 gan: fix deprecated call(s) in clock.py
+5be600e gan: pin cryptography 46.0.7 -> 50.0.2
+
+ __pycache__/clock.cpython-313.pyc                        | Bin 0 -> 502 bytes
+ clock.py                                                 |   3 ++-
+ requirements.txt                                         |   2 +-
+ .../__pycache__/test_clock.cpython-313-pytest-9.1.1.pyc  | Bin 0 -> 1714 bytes
+ wordcount.py                                             |  13 +++++++++++++
+ 5 files changed, 16 insertions(+), 2 deletions(-)

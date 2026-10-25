@@ -1,6 +1,84 @@
 {
   "date": "2026-10-25",
+  "heads": {
+    "GAN_ecc": "d04472322a22e3cde9280f327552693515fa396c",
+    "docs_Chatbot": "46510aef5407c7ed207cfa06dc84c9114eb6fb7d",
+    "custom_Database": "a672839f259487735f40dc8397ba0956e3f0cf20"
+  },
   "findings": [
+    {
+      "codebase": "GAN_ecc",
+      "kind": "dependency",
+      "name": "opentelemetry-api",
+      "pinned": "1.27.0",
+      "where": "GAN_ecc/nitric; docs_Chatbot/venv; custom_Database/tools-nitric",
+      "latest": "1.45.1",
+      "verdict": "out of support",
+      "why": [
+        "1 known vulnerabilities in 1.27.0 (GHSA-xcq7-p3pf-p88h)",
+        "pulled in by nitric \u2192 opentelemetry-api",
+        "nitric 1.2.4 requires opentelemetry-api (any version); opentelemetry-exporter-otlp-proto-grpc 1.27.0 requires opentelemetry-api~=1.15; opentelemetry-instrumentation 0.48b0 requires opentelemetry-api~=1.4; opentelemetry-instrumentation-grpc 0.48b0 requires opentelemetry-api~=1.12; opentelemetry-sdk 1.27.0 requires opentelemetry-api==1.27.0; opentelemetry-semantic-conventions 0.48b0 requires opentelemetry-api==1.27.0",
+        "can move only together with its parents: opentelemetry-api==1.45.1, and opentelemetry-sdk (pulled in) 1.27.0 \u2192 1.45.1; opentelemetry-semantic-conventions (pulled in) 0.48b0 \u2192 0.66b1"
+      ],
+      "sources": [
+        "https://pypi.org/pypi/opentelemetry-api/1.27.0/json",
+        "https://pypi.org/pypi/opentelemetry-sdk/json",
+        "https://pypi.org/pypi/opentelemetry-semantic-conventions/json"
+      ],
+      "breaks_at": "",
+      "blocked": false,
+      "moves": {
+        "opentelemetry-api": "1.45.1",
+        "opentelemetry-sdk": "1.45.1",
+        "opentelemetry-semantic-conventions": "0.66b1"
+      }
+    },
+    {
+      "codebase": "GAN_ecc",
+      "kind": "dependency",
+      "name": "pip",
+      "pinned": "25.2",
+      "where": "GAN_ecc/rounds; GAN_ecc/nitric; docs_Chatbot/venv; custom_Database/tools-nitric",
+      "latest": "26.2.0",
+      "verdict": "out of support",
+      "why": [
+        "12 known vulnerabilities in 25.2 (GHSA-4xh5-x5gv-qwph, GHSA-6vgw-5pg2-w6jp, GHSA-58qw-9mgm-455v, GHSA-jp4c-xjxw-mgf9, PYSEC-2026-196, PYSEC-2026-1795, PYSEC-2026-1796, GHSA-wf93-45jw-7689, PYSEC-2026-2875, PYSEC-2026-2876, PYSEC-2026-3721, GHSA-qwm4-qh6w-59xr)",
+        "installed, not pinned",
+        "can move: pip==26.2.0 fixes them, and its parents allow it"
+      ],
+      "sources": [
+        "https://pypi.org/pypi/pip/25.2/json"
+      ],
+      "breaks_at": "",
+      "blocked": false,
+      "moves": {
+        "pip": "26.2.0"
+      }
+    },
+    {
+      "codebase": "GAN_ecc",
+      "kind": "dependency",
+      "name": "protobuf",
+      "pinned": "4.23.3",
+      "where": "GAN_ecc/nitric; docs_Chatbot/venv; custom_Database/tools-nitric",
+      "latest": "5.29.6",
+      "verdict": "out of support",
+      "why": [
+        "4 known vulnerabilities in 4.23.3 (GHSA-8qvm-5x2c-j2w7, GHSA-7gcm-g887-7qv7, PYSEC-2026-1806, PYSEC-2026-1805)",
+        "pulled in by nitric \u2192 protobuf",
+        "googleapis-common-protos 1.73.0 requires protobuf!=4.21.1,!=4.21.2,!=4.21.3,!=4.21.4,!=4.21.5,<7.0.0,>=3.20.2; nitric 1.2.4 requires protobuf==4.23.3; opentelemetry-proto 1.27.0 requires protobuf<5.0,>=3.19",
+        "BLOCKED: the first fixed version is 5.29.6. nitric 1.2.4 (pinned) requires protobuf==4.23.3, and even its latest release, 1.2.4, requires protobuf==4.23.3",
+        "would also need to move: opentelemetry-proto (pulled in) 1.27.0 \u2192 1.45.1, whose latest allows protobuf<8.0,>=5.0"
+      ],
+      "sources": [
+        "https://pypi.org/pypi/protobuf/4.23.3/json",
+        "https://pypi.org/pypi/nitric/json",
+        "https://pypi.org/pypi/opentelemetry-proto/json"
+      ],
+      "breaks_at": "",
+      "blocked": true,
+      "moves": {}
+    },
     {
       "codebase": "docs_Chatbot",
       "kind": "library",
@@ -10,10 +88,12 @@
       "latest": "",
       "verdict": "deprecated (still works)",
       "why": [
-        "6 deprecation warning(s) at test time, inside protobuf"
+        "3 deprecation warning(s) at test time, inside protobuf"
       ],
       "sources": [],
-      "breaks_at": ""
+      "breaks_at": "",
+      "blocked": null,
+      "moves": {}
     },
     {
       "codebase": "(machine)",
@@ -29,7 +109,9 @@
       "sources": [
         "https://registry.npmjs.org/@anthropic-ai/claude-code/latest"
       ],
-      "breaks_at": ""
+      "breaks_at": "",
+      "blocked": null,
+      "moves": {}
     },
     {
       "codebase": "(machine)",
@@ -43,7 +125,9 @@
       "sources": [
         "https://registry.npmjs.org/@openai/codex/latest"
       ],
-      "breaks_at": ""
+      "breaks_at": "",
+      "blocked": null,
+      "moves": {}
     },
     {
       "codebase": "(machine)",
@@ -57,7 +141,9 @@
       "sources": [
         "https://api.github.com/repos/nitrictech/cli/releases/latest"
       ],
-      "breaks_at": ""
+      "breaks_at": "",
+      "blocked": null,
+      "moves": {}
     },
     {
       "codebase": "GAN_ecc",
@@ -73,7 +159,9 @@
       "sources": [
         "https://platform.claude.com/docs/en/about-claude/model-deprecations.md"
       ],
-      "breaks_at": ""
+      "breaks_at": "",
+      "blocked": null,
+      "moves": {}
     },
     {
       "codebase": "GAN_ecc",
@@ -89,7 +177,9 @@
       "sources": [
         "https://platform.claude.com/docs/en/about-claude/model-deprecations.md"
       ],
-      "breaks_at": ""
+      "breaks_at": "",
+      "blocked": null,
+      "moves": {}
     },
     {
       "codebase": "GAN_ecc",
@@ -105,7 +195,9 @@
       "sources": [
         "https://platform.claude.com/docs/en/about-claude/model-deprecations.md"
       ],
-      "breaks_at": ""
+      "breaks_at": "",
+      "blocked": null,
+      "moves": {}
     },
     {
       "codebase": "GAN_ecc",
@@ -121,7 +213,9 @@
         "https://pypi.org/pypi/cryptography/50.0.2/json",
         "https://pypi.org/simple/cryptography/"
       ],
-      "breaks_at": ""
+      "breaks_at": "",
+      "blocked": null,
+      "moves": {}
     },
     {
       "codebase": "GAN_ecc",
@@ -135,7 +229,9 @@
         "not listed as deprecated on the provider's deprecation page"
       ],
       "sources": [],
-      "breaks_at": ""
+      "breaks_at": "",
+      "blocked": null,
+      "moves": {}
     },
     {
       "codebase": "GAN_ecc",
@@ -149,7 +245,9 @@
         "not listed as deprecated on the provider's deprecation page"
       ],
       "sources": [],
-      "breaks_at": ""
+      "breaks_at": "",
+      "blocked": null,
+      "moves": {}
     },
     {
       "codebase": "GAN_ecc",
@@ -165,7 +263,9 @@
         "https://pypi.org/pypi/keyring/25.7.0/json",
         "https://pypi.org/simple/keyring/"
       ],
-      "breaks_at": ""
+      "breaks_at": "",
+      "blocked": null,
+      "moves": {}
     },
     {
       "codebase": "GAN_ecc",
@@ -181,7 +281,9 @@
         "https://pypi.org/pypi/langgraph/1.2.17/json",
         "https://pypi.org/simple/langgraph/"
       ],
-      "breaks_at": ""
+      "breaks_at": "",
+      "blocked": null,
+      "moves": {}
     },
     {
       "codebase": "GAN_ecc",
@@ -197,35 +299,25 @@
         "https://pypi.org/pypi/nitric/1.2.4/json",
         "https://pypi.org/simple/nitric/"
       ],
-      "breaks_at": ""
+      "breaks_at": "",
+      "blocked": null,
+      "moves": {}
     },
     {
       "codebase": "custom_Database",
       "kind": "library",
       "name": "nitric",
       "pinned": "1.2.4",
-      "where": "custom_Database/requirements.txt:1",
+      "where": "custom_Database/requirements.txt:1; custom_Database/tools/nitric_pytest.py",
       "latest": "1.2.4",
       "verdict": "current",
       "why": [],
       "sources": [
         "https://pypi.org/pypi/nitric/json"
       ],
-      "breaks_at": ""
-    },
-    {
-      "codebase": "custom_Database",
-      "kind": "library",
-      "name": "nitric",
-      "pinned": "1.2.4",
-      "where": "custom_Database/tools/nitric_pytest.py",
-      "latest": "1.2.4",
-      "verdict": "current",
-      "why": [],
-      "sources": [
-        "https://pypi.org/pypi/nitric/json"
-      ],
-      "breaks_at": ""
+      "breaks_at": "",
+      "blocked": null,
+      "moves": {}
     },
     {
       "codebase": "custom_Database",
@@ -239,7 +331,9 @@
       "sources": [
         "https://pypi.org/pypi/pytest/json"
       ],
-      "breaks_at": ""
+      "breaks_at": "",
+      "blocked": null,
+      "moves": {}
     },
     {
       "codebase": "docs_Chatbot",
@@ -253,7 +347,9 @@
         "not listed as deprecated on the provider's deprecation page"
       ],
       "sources": [],
-      "breaks_at": ""
+      "breaks_at": "",
+      "blocked": null,
+      "moves": {}
     },
     {
       "codebase": "docs_Chatbot",
@@ -269,7 +365,9 @@
         "https://pypi.org/pypi/langchain-core/1.7.0/json",
         "https://pypi.org/simple/langchain-core/"
       ],
-      "breaks_at": ""
+      "breaks_at": "",
+      "blocked": null,
+      "moves": {}
     },
     {
       "codebase": "docs_Chatbot",
@@ -283,7 +381,9 @@
       "sources": [
         "https://pypi.org/pypi/langgraph/json"
       ],
-      "breaks_at": ""
+      "breaks_at": "",
+      "blocked": null,
+      "moves": {}
     },
     {
       "codebase": "docs_Chatbot",
@@ -297,7 +397,9 @@
       "sources": [
         "https://pypi.org/pypi/nitric/json"
       ],
-      "breaks_at": ""
+      "breaks_at": "",
+      "blocked": null,
+      "moves": {}
     },
     {
       "codebase": "docs_Chatbot",
@@ -313,7 +415,9 @@
         "https://pypi.org/pypi/pytest/9.1.1/json",
         "https://pypi.org/simple/pytest/"
       ],
-      "breaks_at": ""
+      "breaks_at": "",
+      "blocked": null,
+      "moves": {}
     },
     {
       "codebase": "docs_Chatbot",
@@ -329,7 +433,9 @@
         "https://pypi.org/pypi/pyyaml/6.0.3/json",
         "https://pypi.org/simple/pyyaml/"
       ],
-      "breaks_at": ""
+      "breaks_at": "",
+      "blocked": null,
+      "moves": {}
     }
   ],
   "problems": [],
