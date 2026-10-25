@@ -1,0 +1,18 @@
+drill-rounds.sh on Andrew's machine, 2026-10-25 14:39 (America/Denver): the last 15 lines,
+as pasted (`... 2>&1 | Select-Object -Last 15`). Real custom_Database store under nitric start.
+
+harness/test_rounds.py::test_case[stopped] PASSED                        [ 80%]
+harness/test_rounds.py::test_case[tester-fault] PASSED                   [ 81%]
+harness/test_rounds.py::test_ledger_reads_the_clis_json_modes PASSED     [ 83%]
+harness/test_rounds.py::test_fix_feedback_is_the_budget PASSED           [ 85%]
+harness/test_rounds.py::test_tester_fault_rewrites_one_test_only PASSED  [ 86%]
+harness/test_rounds.py::test_stall_counts_builder_rounds PASSED          [ 88%]
+harness/test_rounds.py::test_regression_in_frozen_test_is_the_builders PASSED [ 90%]
+harness/test_rounds.py::test_signoff_blocks_until_answered PASSED        [ 91%]
+harness/test_rounds.py::test_snooping_builder_finds_nothing PASSED       [ 93%]
+harness/test_rounds.py::test_saved_records_hold_no_test_text PASSED      [ 95%]
+harness/test_rounds.py::test_kill_mid_round_then_resume_matches PASSED   [ 96%]
+harness/test_rounds.py::test_resume_refuses_with_nothing_saved PASSED    [ 98%]
+harness/test_rounds.py::test_rule29_gate_on_the_loops_own_state PASSED   [100%]
+
+======================= 61 passed in 827.57s (0:13:47) ========================

@@ -1,0 +1,40 @@
+{
+  "target": "GAN_ecc",
+  "head": "546dbe8f2178b80a62da7cc4ed7749e5594afa52",
+  "made": "2026-10-25T06:36:27",
+  "scan": "none at GAN_ecc 546dbe8f21: run `harness/gan.sh GAN_ecc --scan`",
+  "fixes_known": false,
+  "pins": [],
+  "constraints": [],
+  "code_constraints": [
+    {
+      "name": "opentelemetry-api",
+      "installed": "1.27.0",
+      "why": "1 known vulnerabilities in 1.27.0 (GHSA-xcq7-p3pf-p88h); pulled in by nitric \u2192 opentelemetry-api; nitric 1.2.4 requires opentelemetry-api (any version); opentelemetry-exporter-otlp-proto-grpc 1.27.0 requires opentelemetry-api~=1.15; opentelemetry-instrumentation 0.48b0 requires opentelemetry-api~=1.4; opentelemetry-instrumentation-grpc 0.48b0 requires opentelemetry-api~=1.12; opentelemetry-sdk 1.27.0 requires opentelemetry-api==1.27.0; opentelemetry-semantic-conventions 0.48b0 requires opentelemetry-api==1.27.0; can move only together with its parents: opentelemetry-api==1.45.1, and opentelemetry-sdk (pulled in) 1.27.0 \u2192 1.45.1; opentelemetry-semantic-conventions (pulled in) 0.48b0 \u2192 0.66b1",
+      "places": [
+        "GAN_ecc/nitric"
+      ],
+      "file": "harness/nitric_pytest.py",
+      "moves": {
+        "opentelemetry-api": "1.45.1",
+        "opentelemetry-sdk": "1.45.1",
+        "opentelemetry-semantic-conventions": "0.66b1"
+      }
+    }
+  ],
+  "fixes": [],
+  "blocked": [
+    {
+      "name": "protobuf",
+      "installed": "4.23.3",
+      "why": "4 known vulnerabilities in 4.23.3 (GHSA-8qvm-5x2c-j2w7, GHSA-7gcm-g887-7qv7, PYSEC-2026-1806, PYSEC-2026-1805); pulled in by nitric \u2192 protobuf; googleapis-common-protos 1.73.0 requires protobuf!=4.21.1,!=4.21.2,!=4.21.3,!=4.21.4,!=4.21.5,<7.0.0,>=3.20.2; nitric 1.2.4 requires protobuf==4.23.3; opentelemetry-proto 1.27.0 requires protobuf<5.0,>=3.19; BLOCKED: the first fixed version is 5.29.6. nitric 1.2.4 (pinned) requires protobuf==4.23.3, and even its latest release, 1.2.4, requires protobuf==4.23.3; would also need to move: opentelemetry-proto (pulled in) 1.27.0 \u2192 1.45.1, whose latest allows protobuf<8.0,>=5.0",
+      "places": [
+        "GAN_ecc/nitric"
+      ]
+    }
+  ],
+  "drifted": [],
+  "tooling": [],
+  "harness": [],
+  "problems": []
+}
