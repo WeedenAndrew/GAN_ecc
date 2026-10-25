@@ -60,6 +60,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 GAN = HERE.parent
 sys.path[:0] = [str(HERE), str(GAN / "steward")]
+import ledger  # noqa: E402
 import target as T  # noqa: E402
 import detect  # noqa: E402
 import note  # noqa: E402
@@ -346,11 +347,14 @@ def fix_round(cb: dict, main_root: Path, tree: Path, file: str, fixes: list[dict
                                errors="replace")
         finally:
             shutil.rmtree(box, ignore_errors=True)
-        log.append(f"attempt {n}: builder exit {p.returncode}")
+        # The builder may answer in `codex exec --json` form (Token-Ledger): unwrap it to its text.
+        text, usage = ledger.unwrap(p.stdout)
+        log.append(f"attempt {n}: builder exit {p.returncode}"
+                   + (f"; reported {', '.join(f'{k} {v}' for k, v in usage.items())}" if usage else ""))
         if p.returncode != 0:
             log.append((p.stderr or p.stdout).strip()[-600:])
             continue
-        new = "\n".join(l for l in p.stdout.splitlines() if not l.lstrip().startswith("```")) + "\n"
+        new = "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("```")) + "\n"
         path.write_text(new, encoding="utf-8")
         ok, tlog = target_tests(cb, main_root, tree, env)
         log.append(tlog)

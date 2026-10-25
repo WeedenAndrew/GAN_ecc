@@ -60,6 +60,7 @@ HERE = Path(__file__).resolve().parent
 os.environ["LANGSMITH_TRACING"] = "false"
 os.environ["LANGCHAIN_TRACING_V2"] = "false"
 sys.path.insert(0, str(HERE))
+import ledger  # noqa: E402
 import ratchet  # noqa: E402
 import sealed  # noqa: E402
 import state_store as STORE  # noqa: E402
@@ -138,9 +139,11 @@ def invented_name(o: ratchet.Outcome) -> str:
 # --- the tasks: the only places with side effects ------------------------------------------
 
 @task
-def call_agent(role: str, prompt: str, rnd: int) -> dict:
+def call_agent(role: str, prompt: str, rnd: int, call: str, house: str, spec: str, prev_code: str = "") -> dict:
     """Run one agent's CLI in an empty directory. Prompt on stdin, code on stdout.
-    Its environment has none of the loop's variables (sealed.agent_env)."""
+    Its environment has none of the loop's variables (sealed.agent_env).
+    Returns, beside the output, one ledger row: the prompt's size by part, and
+    the CLI's own token report when it gives one (ledger.py). Numbers only."""
     cmd = os.environ["GAN_TESTER_CMD" if role == "tester" else "GAN_BUILDER_CMD"]
     shell = os.environ.get("GAN_BASH", "bash")
     box = tempfile.mkdtemp(prefix=f"gan-{role}-")
@@ -149,11 +152,19 @@ def call_agent(role: str, prompt: str, rnd: int) -> dict:
                            capture_output=True, text=True, encoding="utf-8", errors="replace")
     finally:
         shutil.rmtree(box, ignore_errors=True)
-    say(f"{role} exit {p.returncode}; output held in memory, not on disk")
-    actions = ratchet.codex_actions(p.stderr) if role == "builder" else []
+    out, usage = ledger.unwrap(p.stdout)
+    row = ledger.row(rnd, role, call, prompt, house, spec, prev_code, usage)
+    tk = row["tokens"]["total"] if isinstance(row["tokens"], dict) else "?"
+    say(f"{role} exit {p.returncode}; output held in memory, not on disk; prompt {row['chars']['total']} chars, "
+        f"{tk} tokens; " + ("reported " + ", ".join(f"{k} {v}" for k, v in usage.items()) if usage else "no usage reported"))
+    actions = []
+    if role == "builder":
+        for a in ratchet.codex_actions(p.stderr) + ledger.codex_json_actions(p.stdout):
+            if a not in actions:
+                actions.append(a)
     for a in actions:
         say(f"WARNING: the builder did more than print code: {a}")
-    return {"out": p.stdout, "err": p.stderr, "rc": p.returncode, "actions": actions}
+    return {"out": out, "err": p.stderr, "rc": p.returncode, "actions": actions, "ledger": row}
 
 
 def clear_round(rdir: Path) -> list[str]:
@@ -252,10 +263,13 @@ def finish(ctx: dict, final: dict) -> str:
     if final.get("round1_classify"):
         (run / "round-1.classify.txt").write_text(final["round1_classify"], encoding="utf-8")
     (run / "rounds.json").write_text(json.dumps(final["summary"], indent=2) + "\n", encoding="utf-8")
+    # Token-Ledger: the same rows as rounds.json's "ledger", as a table. Numbers only.
+    (run / "ledger.txt").write_text(ledger.table(final["summary"].get("ledger", [])) + "\n", encoding="utf-8")
     banner(f"{final['summary']['verdict']}  {final['summary']['reason']}")
     say(f"tests    {run / 'tests' / 'test_feature.py'}")
     say(f"impl     {run / 'impl' / 'feature.py'}")
     say(f"summary  {run / 'rounds.json'}")
+    say(f"ledger   {run / 'ledger.txt'}")
     return final["summary"]["verdict"]
 
 
@@ -289,7 +303,7 @@ def loop(ctx: dict) -> dict:
 
     def stop(verdict: str, reason: str, s: dict, g: dict | None) -> dict:
         summary = {"verdict": verdict, "reason": reason, "rounds": s.get("history", []),
-                   "frozen": sorted(s.get("frozen", {}))}
+                   "frozen": sorted(s.get("frozen", {})), "ledger": s.get("ledger", [])}
         finish(ctx, {"tests": s.get("tests", ""), "impl": s.get("impl", ""), "report": (g or {}).get("report", ""),
                      "round1_classify": s.get("round1_classify", ""), "summary": summary,
                      "logs": s.get("logs", [])}).result()
@@ -301,13 +315,14 @@ def loop(ctx: dict) -> dict:
         graded = True
     else:
         # Round 1: a v0 run. Tester, then builder; neither sees the other.
-        t = call_agent("tester", tests_prompt(house, spec), 1).result()
-        b = call_agent("builder", build_prompt(house, spec), 1).result()
+        t = call_agent("tester", tests_prompt(house, spec), 1, "tests", house, spec).result()
+        b = call_agent("builder", build_prompt(house, spec), 1, "build", house, spec).result()
         logs = [{"round": 1, "role": "tester", "n": 1, "err": t["err"]},
                 {"round": 1, "role": "builder", "n": 1, "err": b["err"]}]
+        rows = [t["ledger"], b["ledger"]]
         if t["rc"] != 0 or b["rc"] != 0:
-            return stop("AGENT", f"tester exit {t['rc']}, builder exit {b['rc']}", {"logs": logs}, None)
-        s = {"logs": logs, "rnd": 1, "tests": strip_fences(t["out"]), "impl": strip_fences(b["out"]), "frozen": {},
+            return stop("AGENT", f"tester exit {t['rc']}, builder exit {b['rc']}", {"logs": logs, "ledger": rows}, None)
+        s = {"logs": logs, "ledger": rows, "rnd": 1, "tests": strip_fences(t["out"]), "impl": strip_fences(b["out"]), "frozen": {},
              "streak": {}, "history": [], "round1_classify": "", "g": None, "actions": b.get("actions", [])}
         graded = False
 
@@ -353,16 +368,20 @@ def loop(ctx: dict) -> dict:
         tester_faults = [o for o in results if o.kind == "contract-tester"]
         whole = [o for o in tester_faults if o.unit == ""]
         if whole:
-            t = call_agent("tester", whole_file_prompt(house, spec, rnd, invented_name(whole[0])), rnd).result()
+            t = call_agent("tester", whole_file_prompt(house, spec, rnd, invented_name(whole[0])), rnd,
+                           "whole_file", house, spec).result()
             s["logs"].append({"round": rnd, "role": "tester", "n": 1, "err": t["err"]})
+            s.setdefault("ledger", []).append(t["ledger"])
             if t["rc"] != 0:
                 return stop("AGENT", f"tester exit {t['rc']} in round {rnd}", s, g)
             s["tests"] = strip_fences(t["out"])
         else:
             for unit in sorted({o.unit for o in tester_faults}):
                 o = next(x for x in tester_faults if x.unit == unit)
-                t = call_agent("tester", rewrite_prompt(house, spec, rnd, unit, invented_name(o)), rnd).result()
+                t = call_agent("tester", rewrite_prompt(house, spec, rnd, unit, invented_name(o)), rnd,
+                               "rewrite", house, spec).result()
                 s["logs"].append({"round": rnd, "role": "tester", "n": len(s["logs"]) + 1, "err": t["err"]})
+                s.setdefault("ledger", []).append(t["ledger"])
                 if t["rc"] != 0:
                     return stop("AGENT", f"tester exit {t['rc']} in round {rnd}", s, g)
                 try:
@@ -378,8 +397,10 @@ def loop(ctx: dict) -> dict:
             note(f"round {rnd}: builder gets {len(feedback)} check name(s)"
                  + (" and the IFC block" if g["ifc_blocked"] else "")).result()
             b = call_agent("builder", fix_prompt(house, spec, rnd, s["impl"], feedback,
-                                                 g["ifc"] if g["ifc_blocked"] else None), rnd).result()
+                                                 g["ifc"] if g["ifc_blocked"] else None), rnd,
+                           "fix", house, spec, s["impl"].rstrip()).result()
             s["logs"].append({"round": rnd, "role": "builder", "n": 1, "err": b["err"]})
+            s.setdefault("ledger", []).append(b["ledger"])
             if b["rc"] != 0:
                 return stop("AGENT", f"builder exit {b['rc']} in round {rnd}", s, g)
             s["impl"] = strip_fences(b["out"])

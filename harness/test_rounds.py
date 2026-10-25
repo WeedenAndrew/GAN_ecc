@@ -20,6 +20,8 @@ from pathlib import Path
 import pytest
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import ledger  # noqa: E402
 DRILLS = HERE / "drills" / "rounds"
 SPEC = HERE / "specs" / "wordcount" / "spec.md"
 EXIT = {"PASS": 0, "HALT": 5, "STALL": 6, "CAP": 7, "STOPPED": 8}
@@ -56,8 +58,9 @@ def setup(tmp_path: Path, case: str) -> tuple[Path, dict]:
     return spec_dir, env
 
 
-def run_case(tmp_path: Path, case: str) -> tuple[subprocess.CompletedProcess, Path, str]:
+def run_case(tmp_path: Path, case: str, **extra) -> tuple[subprocess.CompletedProcess, Path, str]:
     spec_dir, env = setup(tmp_path, case)
+    env.update(extra)
     answers = DRILLS / case / "answers"
     stdin = answers.read_text() if answers.is_file() else ""
     p = subprocess.run([sys.executable, str(HERE / "rounds.py"), str(spec_dir)], input=stdin, env=env,
@@ -69,6 +72,33 @@ def run_case(tmp_path: Path, case: str) -> tuple[subprocess.CompletedProcess, Pa
 def prompts(log: str, role: str) -> list[str]:
     parts = log.split("\n===== ")
     return [p for p in parts if p.startswith(f"{role} round")]
+
+
+def prompt_text(entry: str) -> str:
+    """One prompts.log entry -> exactly the prompt the stub was given."""
+    body = entry.split(" =====\n", 1)[1]
+    body = body.split("\nSNOOP ", 1)[0]          # the snoop case appends its finding after the prompt
+    return body[:-1] if body.endswith("\n") else body
+
+
+def check_ledger(summary: dict, run: Path, log: str, secret_lines: set[str]) -> None:
+    """Token-Ledger box 3: one row per agent call, in call order per role, whose
+    sizes are the prompts the agents really got; numbers only, no test or code text."""
+    rows = summary["ledger"]
+    count = ledger.counter()
+    for role in ("tester", "builder"):
+        got = [r for r in rows if r["role"] == role]
+        sent = [prompt_text(p) for p in prompts(log, role)]
+        assert [r["chars"]["total"] for r in got] == [len(p) for p in sent], (role, got)
+        for r, p in zip(got, sent):
+            if count is None:
+                assert str(r["tokens"]).startswith("not counted"), r
+            else:
+                assert r["tokens"]["total"] == count(p), r
+    text = json.dumps(rows) + (run / "ledger.txt").read_text(encoding="utf-8")
+    spec_lines = {l.strip() for l in SPEC.read_text().splitlines() if len(l.strip()) > 20}
+    for line in secret_lines | spec_lines:
+        assert line not in text, f"the ledger holds prompt text: {line}"
 
 
 @pytest.mark.parametrize("case", CASES)
@@ -115,6 +145,24 @@ def test_case(tmp_path, case):
     for tp in prompts(log, "tester"):
         for s in impl_lines:
             assert s not in tp, f"tester saw implementation: {s}"
+
+    check_ledger(summary, run, log, test_lines | impl_lines)
+
+
+def test_ledger_reads_the_clis_json_modes(tmp_path):
+    """The agents answering as `claude -p --output-format json` and `codex exec
+    --json` do: the loop still gets the code, each row carries the CLI's own
+    usage report, and a command the builder ran is still listed at sign-off."""
+    p, run, log = run_case(tmp_path, "pass", STUB_FORMAT="json")
+    out = p.stdout + p.stderr
+    assert p.returncode == EXIT["PASS"], out
+    summary = json.loads((run / "rounds.json").read_text())
+    assert summary["verdict"] == "PASS", out
+    for r in summary["ledger"]:
+        assert r["reported"]["input_tokens"] == r["chars"]["total"], r      # the stub reports len(prompt)
+        assert r["reported"].get("cached_input_tokens", r["reported"].get("cache_read_input_tokens")) == 7, r
+    assert "exec: echo hi" in summary["rounds"][0]["builder_actions"], summary["rounds"][0]
+    assert (run / "impl" / "feature.py").read_text() == (DRILLS / "pass" / "builder_1.py").read_text()
 
 
 def test_fix_feedback_is_the_budget(tmp_path):

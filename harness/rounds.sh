@@ -32,7 +32,10 @@ fi
 PYBIN="${PYBIN_OVERRIDE:-$(vpy)}"
 [[ "$1" == "--make-venv-only" ]] && exit 0     # drill-rounds.sh uses this
 
-# The agent commands: run.sh's, unchanged. GAN_TESTER_CMD / GAN_BUILDER_CMD override.
+# The agent commands: run.sh's, plus each CLI's JSON output (Token-Ledger), so every call
+# reports its own token use; rounds.py and gan.py unwrap it (ledger.unwrap) to the text.
+# --output-format sits before --disallowedTools, which takes every word after it.
+# GAN_TESTER_CMD / GAN_BUILDER_CMD override.
 source "$HERE/models.sh"
 if [[ -z "${CODEX_BIN:-}" ]]; then
   CODEX_BIN=codex
@@ -41,8 +44,8 @@ if [[ -z "${CODEX_BIN:-}" ]]; then
     for c in "$np/codex" "$np/bin/codex"; do [[ -x "$c" ]] && { CODEX_BIN="$c"; break; }; done
   fi
 fi
-export GAN_TESTER_CMD="${GAN_TESTER_CMD:-claude -p --model $TESTER_MODEL --effort $TESTER_EFFORT --strict-mcp-config --disallowedTools Read Write Edit Bash Glob Grep NotebookEdit WebFetch WebSearch Agent Task}"
-export GAN_BUILDER_CMD="${GAN_BUILDER_CMD:-$CODEX_BIN exec -m $BUILDER_MODEL -c model_reasoning_effort=$BUILDER_EFFORT --sandbox read-only --skip-git-repo-check --ephemeral -}"
+export GAN_TESTER_CMD="${GAN_TESTER_CMD:-claude -p --model $TESTER_MODEL --effort $TESTER_EFFORT --output-format json --strict-mcp-config --disallowedTools Read Write Edit Bash Glob Grep NotebookEdit WebFetch WebSearch Agent Task}"
+export GAN_BUILDER_CMD="${GAN_BUILDER_CMD:-$CODEX_BIN exec -m $BUILDER_MODEL -c model_reasoning_effort=$BUILDER_EFFORT --sandbox read-only --skip-git-repo-check --ephemeral --json -}"
 # rounds.py runs each command with this same bash, never PowerShell's (WSL) one.
 GAN_BASH="${BASH:-bash}"
 command -v cygpath >/dev/null 2>&1 && GAN_BASH="$(cygpath -w "$GAN_BASH")"

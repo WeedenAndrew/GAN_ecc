@@ -18,6 +18,11 @@ Two extras for the drills:
     found goes to $STUB_LOG as one "SNOOP" line.
   - $STUB_HANG=<role>:<round> makes that call hang, so a drill can kill the
     loop mid-round (DoD box 4).
+  - $STUB_FORMAT=json makes it answer the way the real CLIs do in their JSON
+    modes (Token-Ledger): the tester like `claude -p --output-format json`,
+    the builder like `codex exec --json`, with one `echo hi` command item.
+    The usage it reports is made up and fixed: input = the prompt's
+    characters, output = the answer's characters, cached = 7.
 """
 import hashlib, json, os, re, sys, tempfile, time
 from pathlib import Path
@@ -78,11 +83,30 @@ if (case / f"{role}_{rnd}.snoop").is_file():
     if log:
         with open(log, "a", encoding="utf-8") as f:
             f.write("\nSNOOP " + json.dumps(result) + "\n")
+def emit(text):
+    if os.environ.get("STUB_FORMAT") != "json":
+        sys.stdout.write(text)
+        return
+    if role == "tester":
+        print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": text,
+                          "usage": {"input_tokens": len(prompt), "cache_read_input_tokens": 7,
+                                    "output_tokens": len(text), "server_tool_use": {"web_search_requests": 0}},
+                          "total_cost_usd": 0.001}))
+    else:
+        for e in ({"type": "thread.started", "thread_id": "stub"}, {"type": "turn.started"},
+                  {"type": "item.completed", "item": {"id": "item_0", "type": "command_execution",
+                                                      "command": "echo hi", "exit_code": 0}},
+                  {"type": "item.completed", "item": {"id": "item_1", "type": "agent_message", "text": text}},
+                  {"type": "turn.completed", "usage": {"input_tokens": len(prompt), "cached_input_tokens": 7,
+                                                       "output_tokens": len(text)}}):
+            print(json.dumps(e))
+
+
 unit = re.search(r"One of your tests, `([^`]+)`", prompt)
 cands = ([case / f"{role}_{rnd}_{unit.group(1)}.py"] if unit else []) + [case / f"{role}_{rnd}.py"]
 for c in cands:
     if c.is_file():
-        sys.stdout.write(c.read_text(encoding="utf-8"))
+        emit(c.read_text(encoding="utf-8"))
         sys.exit(0)
 print(f"stub: no canned output for {role} round {rnd} in {case}", file=sys.stderr)
 sys.exit(9)

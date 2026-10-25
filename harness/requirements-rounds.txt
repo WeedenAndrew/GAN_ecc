@@ -5,3 +5,5 @@ pytest
 # Box 3: the round state is sealed with a key kept in the OS credential store.
 keyring==25.7.0
 cryptography==50.0.2
+# Token-Ledger: counts each prompt locally (OpenAI o200k_base); harness/ledger.py.
+tiktoken==0.14.0
