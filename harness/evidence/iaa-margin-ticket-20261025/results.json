@@ -1,0 +1,461 @@
+{
+  "spec": "C:\\Users\\andre\\Desktop\\projects\\GAN_ecc\\harness\\specs\\iaa-margin",
+  "mutants": [
+    {
+      "id": "m000",
+      "what": "line 29: return x -> return None"
+    },
+    {
+      "id": "m001",
+      "what": "line 5: return x -> return None"
+    },
+    {
+      "id": "m002",
+      "what": "line 7: not x -> x"
+    },
+    {
+      "id": "m003",
+      "what": "line 9: not x -> x"
+    },
+    {
+      "id": "m004",
+      "what": "line 12: Or -> And"
+    },
+    {
+      "id": "m005",
+      "what": "line 14: Or -> And"
+    },
+    {
+      "id": "m006",
+      "what": "line 21: Add -> Sub"
+    },
+    {
+      "id": "m007",
+      "what": "line 22: Eq -> NotEq"
+    },
+    {
+      "id": "m008",
+      "what": "line 26: Div -> Mult"
+    },
+    {
+      "id": "m009",
+      "what": "line 27: Sub -> Add"
+    },
+    {
+      "id": "m010",
+      "what": "line 5: And -> Or"
+    },
+    {
+      "id": "m011",
+      "what": "line 12: not x -> x"
+    },
+    {
+      "id": "m012",
+      "what": "line 12: not x -> x"
+    },
+    {
+      "id": "m013",
+      "what": "line 14: not x -> x"
+    },
+    {
+      "id": "m014",
+      "what": "line 14: not x -> x"
+    },
+    {
+      "id": "m015",
+      "what": "line 18: Or -> And"
+    },
+    {
+      "id": "m016",
+      "what": "line 22: 0 -> 1"
+    },
+    {
+      "id": "m017",
+      "what": "line 35: Div -> Mult"
+    },
+    {
+      "id": "m018",
+      "what": "line 36: Div -> Mult"
+    },
+    {
+      "id": "m019",
+      "what": "line 5: not x -> x"
+    },
+    {
+      "id": "m020",
+      "what": "line 12: GtE -> Gt"
+    },
+    {
+      "id": "m021",
+      "what": "line 14: GtE -> Gt"
+    },
+    {
+      "id": "m022",
+      "what": "line 18: not x -> x"
+    },
+    {
+      "id": "m023",
+      "what": "line 18: not x -> x"
+    },
+    {
+      "id": "m024",
+      "what": "line 12: 0 -> 1"
+    },
+    {
+      "id": "m025",
+      "what": "line 14: 0 -> 1"
+    },
+    {
+      "id": "m026",
+      "what": "line 18: Gt -> GtE"
+    },
+    {
+      "id": "m027",
+      "what": "line 18: 0 -> 1"
+    }
+  ],
+  "baseline_commands": {
+    "tester": "claude -p --model claude-sonnet-5-5 --effort medium --output-format json --strict-mcp-config --disallowedTools Read Write Edit Bash Glob Grep NotebookEdit WebFetch WebSearch Agent Task",
+    "builder": "C:/Users/andre/AppData/Roaming/npm/codex exec -m gpt-6.1-sol -c model_reasoning_effort=medium --sandbox read-only --skip-git-repo-check --ephemeral --json -"
+  },
+  "tester": {
+    "reference": 1.0,
+    "tolerance": 0.0,
+    "max_wrong_tests": 1,
+    "baseline_cost_usd": 0.08390969999999999,
+    "steps": [
+      {
+        "cut": "(start) no-slash-commands+safe-mode+short-system-prompt+effort-low",
+        "config": "no-slash-commands+safe-mode+short-system-prompt+effort-low",
+        "scores": [
+          0.9285714285714286,
+          0.9285714285714286
+        ],
+        "cost_usd": 0.011839700000000002,
+        "input_all": 5986.0,
+        "decision": "rejected: mutation score 0.929 < 1.000"
+      }
+    ],
+    "ticket": [],
+    "ticket_command": "",
+    "stopped": "the --start setup no longer passes against the baseline: rejected: mutation score 0.929 < 1.000",
+    "final_scores": {
+      "baseline": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "unkilled": []
+  },
+  "builder": {
+    "baseline_input": 18142.666666666668,
+    "ticket_input": 8278.0,
+    "steps": [
+      {
+        "cut": "(start) short-instructions+tools-off+ignore-user-config",
+        "config": "short-instructions+tools-off+ignore-user-config",
+        "input_all": 8278.0,
+        "decision": "kept"
+      }
+    ],
+    "ticket": [
+      "short-instructions",
+      "tools-off",
+      "ignore-user-config"
+    ],
+    "ticket_command": "C:/Users/andre/AppData/Roaming/npm/codex exec -c 'model_instructions_file=\"C:/Users/andre/Desktop/projects/GAN_ecc/harness/overhead/lean-instructions.md\"' --disable shell_tool --disable multi_agent --disable apps -c 'web_search=\"disabled\"' --ignore-user-config -m gpt-6.1-sol -c model_reasoning_effort=medium --sandbox read-only --skip-git-repo-check --ephemeral --json -"
+  },
+  "loaded": [],
+  "rows": [
+    {
+      "exit": 0,
+      "input_all": 21377,
+      "cached": 21375,
+      "output": 1960,
+      "cost_usd": 0.0854597,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 16338,
+        "cache_read_input_tokens": 5037,
+        "output_tokens": 1960,
+        "total_cost_usd": 0.0854597
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "baseline",
+      "rep": 1,
+      "warmup": false,
+      "key": "baseline#1",
+      "answer": "answers\\tester-baseline-1\\test_feature.py",
+      "usable": true,
+      "tests": 34,
+      "wrong_tests": 0,
+      "killed": 28
+    },
+    {
+      "exit": 0,
+      "input_all": 21380,
+      "cached": 21378,
+      "output": 1737,
+      "cost_usd": 0.0832417,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 16341,
+        "cache_read_input_tokens": 5037,
+        "output_tokens": 1737,
+        "total_cost_usd": 0.0832417
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "baseline",
+      "rep": 2,
+      "warmup": false,
+      "key": "baseline#2",
+      "answer": "answers\\tester-baseline-2\\test_feature.py",
+      "usable": true,
+      "tests": 32,
+      "wrong_tests": 0,
+      "killed": 28
+    },
+    {
+      "exit": 0,
+      "input_all": 21374,
+      "cached": 21372,
+      "output": 1718,
+      "cost_usd": 0.0830277,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 16335,
+        "cache_read_input_tokens": 5037,
+        "output_tokens": 1718,
+        "total_cost_usd": 0.0830277
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "baseline",
+      "rep": 3,
+      "warmup": false,
+      "key": "baseline#3",
+      "answer": "answers\\tester-baseline-3\\test_feature.py",
+      "usable": true,
+      "tests": 30,
+      "wrong_tests": 0,
+      "killed": 28
+    },
+    {
+      "exit": 0,
+      "input_all": 5989,
+      "cached": 5987,
+      "output": 904,
+      "cost_usd": 0.032992,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 5987,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 904,
+        "total_cost_usd": 0.032992
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "no-slash-commands+safe-mode+short-system-prompt+effort-low",
+      "rep": 0,
+      "warmup": true,
+      "key": "no-slash-commands+safe-mode+short-system-prompt+effort-low#warmup1",
+      "answer": "",
+      "note": "warm-up: not judged"
+    },
+    {
+      "exit": 0,
+      "input_all": 5987,
+      "cached": 5985,
+      "output": 941,
+      "cost_usd": 0.0121887,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 558,
+        "cache_read_input_tokens": 5427,
+        "output_tokens": 941,
+        "total_cost_usd": 0.0121887
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "no-slash-commands+safe-mode+short-system-prompt+effort-low",
+      "rep": 1,
+      "warmup": false,
+      "key": "no-slash-commands+safe-mode+short-system-prompt+effort-low#1",
+      "answer": "answers\\tester-no-slash-commands+safe-mode+short-system-prompt+effort-low-1\\test_feature.py",
+      "usable": true,
+      "tests": 25,
+      "wrong_tests": 0,
+      "killed": 26
+    },
+    {
+      "exit": 0,
+      "input_all": 5985,
+      "cached": 5983,
+      "output": 872,
+      "cost_usd": 0.011490700000000001,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 556,
+        "cache_read_input_tokens": 5427,
+        "output_tokens": 872,
+        "total_cost_usd": 0.011490700000000001
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "no-slash-commands+safe-mode+short-system-prompt+effort-low",
+      "rep": 2,
+      "warmup": false,
+      "key": "no-slash-commands+safe-mode+short-system-prompt+effort-low#2",
+      "answer": "answers\\tester-no-slash-commands+safe-mode+short-system-prompt+effort-low-2\\test_feature.py",
+      "usable": true,
+      "tests": 25,
+      "wrong_tests": 0,
+      "killed": 26
+    },
+    {
+      "exit": 0,
+      "input_all": 18726,
+      "cached": 13440,
+      "output": 389,
+      "cost_usd": null,
+      "reported": {
+        "input_tokens": 18726,
+        "cached_input_tokens": 13440,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 389,
+        "reasoning_output_tokens": 84
+      },
+      "actions": [],
+      "role": "builder",
+      "config": "baseline",
+      "rep": 1,
+      "warmup": false,
+      "key": "baseline#1",
+      "answer": "answers\\builder-baseline-1\\feature.py",
+      "usable": true,
+      "suites": 6,
+      "suites_failed": []
+    },
+    {
+      "exit": 0,
+      "input_all": 16980,
+      "cached": 13440,
+      "output": 459,
+      "cost_usd": null,
+      "reported": {
+        "input_tokens": 16980,
+        "cached_input_tokens": 13440,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 459,
+        "reasoning_output_tokens": 150
+      },
+      "actions": [],
+      "role": "builder",
+      "config": "baseline",
+      "rep": 2,
+      "warmup": false,
+      "key": "baseline#2",
+      "answer": "answers\\builder-baseline-2\\feature.py",
+      "usable": true,
+      "suites": 6,
+      "suites_failed": []
+    },
+    {
+      "exit": 0,
+      "input_all": 18722,
+      "cached": 13440,
+      "output": 477,
+      "cost_usd": null,
+      "reported": {
+        "input_tokens": 18722,
+        "cached_input_tokens": 13440,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 477,
+        "reasoning_output_tokens": 172
+      },
+      "actions": [],
+      "role": "builder",
+      "config": "baseline",
+      "rep": 3,
+      "warmup": false,
+      "key": "baseline#3",
+      "answer": "answers\\builder-baseline-3\\feature.py",
+      "usable": true,
+      "suites": 6,
+      "suites_failed": []
+    },
+    {
+      "exit": 0,
+      "input_all": 9148,
+      "cached": 4864,
+      "output": 380,
+      "cost_usd": null,
+      "reported": {
+        "input_tokens": 9148,
+        "cached_input_tokens": 4864,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 380,
+        "reasoning_output_tokens": 88
+      },
+      "actions": [],
+      "role": "builder",
+      "config": "short-instructions+tools-off+ignore-user-config",
+      "rep": 0,
+      "warmup": true,
+      "key": "short-instructions+tools-off+ignore-user-config#warmup1",
+      "answer": "",
+      "note": "warm-up: not judged"
+    },
+    {
+      "exit": 0,
+      "input_all": 7404,
+      "cached": 4864,
+      "output": 371,
+      "cost_usd": null,
+      "reported": {
+        "input_tokens": 7404,
+        "cached_input_tokens": 4864,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 371,
+        "reasoning_output_tokens": 71
+      },
+      "actions": [],
+      "role": "builder",
+      "config": "short-instructions+tools-off+ignore-user-config",
+      "rep": 1,
+      "warmup": false,
+      "key": "short-instructions+tools-off+ignore-user-config#1",
+      "answer": "answers\\builder-short-instructions+tools-off+ignore-user-config-1\\feature.py",
+      "usable": true,
+      "suites": 6,
+      "suites_failed": []
+    },
+    {
+      "exit": 0,
+      "input_all": 9152,
+      "cached": 4864,
+      "output": 426,
+      "cost_usd": null,
+      "reported": {
+        "input_tokens": 9152,
+        "cached_input_tokens": 4864,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 426,
+        "reasoning_output_tokens": 109
+      },
+      "actions": [],
+      "role": "builder",
+      "config": "short-instructions+tools-off+ignore-user-config",
+      "rep": 2,
+      "warmup": false,
+      "key": "short-instructions+tools-off+ignore-user-config#2",
+      "answer": "answers\\builder-short-instructions+tools-off+ignore-user-config-2\\feature.py",
+      "usable": true,
+      "suites": 6,
+      "suites_failed": []
+    }
+  ]
+}

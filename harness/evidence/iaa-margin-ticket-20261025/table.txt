@@ -1,0 +1,14 @@
+TESTER  reference mutation score 1.000, tolerance 0.000, wrong tests at most 1
+cut                        input (mean)  cost $  scores  decision
+(start) no-slash-commands+safe-mode+short-system-prompt+effort-low         5986   0.012  [0.929, 0.929]  rejected: mutation score 0.929 < 1.000
+STOPPED: the --start setup no longer passes against the baseline: rejected: mutation score 0.929 < 1.000
+
+winning ticket: (the baseline: no cut passed)
+  command: 
+final mutation scores (against every suite seen): baseline [1.0, 1.0, 1.0]
+
+BUILDER  baseline input (mean) 18143
+cut                        input (mean)  decision
+(start) short-instructions+tools-off+ignore-user-config         8278  kept
+winning ticket: short-instructions + tools-off + ignore-user-config
+  command: C:/Users/andre/AppData/Roaming/npm/codex exec -c 'model_instructions_file="C:/Users/andre/Desktop/projects/GAN_ecc/harness/overhead/lean-instructions.md"' --disable shell_tool --disable multi_agent --disable apps -c 'web_search="disabled"' --ignore-user-config -m gpt-6.1-sol -c model_reasoning_effort=medium --sandbox read-only --skip-git-repo-check --ephemeral --json -

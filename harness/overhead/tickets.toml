@@ -21,7 +21,8 @@ cli = "codex"
 version = "0.164.0"
 cuts = ["short-instructions", "tools-off", "ignore-user-config"]
 found = "2026-10-25"
-specs = ["prompt-compression-experiment"]
+specs = ["prompt-compression-experiment", "iaa-margin"]
 evidence = ["harness/evidence/prompt-compression-experiment-ticket-builder",
-            "harness/evidence/prompt-compression-experiment-ticket-regrade"]
-why = "input 19,470 -> 10,188 tokens (-48%); every answer passes all 14 suites"
+            "harness/evidence/prompt-compression-experiment-ticket-regrade",
+            "harness/evidence/iaa-margin-ticket-20261025"]
+why = "input 19,470 -> 10,188 tokens (-48%); every answer passes all 14 suites | iaa-margin: input 18,143 -> 8,278 (-54%), the start judged and kept, every answer passes all 6 suites (recorded by hand: that search stopped on the tester side, so --write-ticket did not run)"
