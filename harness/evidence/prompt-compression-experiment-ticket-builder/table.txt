@@ -1,0 +1,7 @@
+BUILDER  baseline input (mean) 19470
+cut                        input (mean)  decision
+short-instructions                15654  kept
+tools-off                         11000  kept
+ignore-user-config                10188  kept
+winning ticket: short-instructions + tools-off + ignore-user-config
+  flags: -c 'model_instructions_file="{OVERHEAD}/lean-instructions.md"' --disable shell_tool --disable multi_agent --disable apps -c 'web_search="disabled"' --ignore-user-config

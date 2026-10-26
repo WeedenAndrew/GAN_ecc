@@ -1,0 +1,24 @@
+   tester  claude-sonnet-5-5 (medium)    builder gpt-6.1-sol (medium)
+   builder baseline                                 rep 1: input 20636, output 2631, failed 0 of 1 suites
+   builder baseline                                 rep 2: input 18888, output 2556, failed 0 of 1 suites
+   builder baseline                                 rep 3: input 18886, output 2687, failed 0 of 1 suites
+   builder short-instructions                       rep 1: input 16529, output 2651, failed 0 of 1 suites
+   builder short-instructions                       rep 2: input 14779, output 2609, failed 0 of 1 suites
+   cut short-instructions: kept
+   builder short-instructions+tools-off             rep 1: input 11000, output 2635, failed 0 of 1 suites
+   builder short-instructions+tools-off             rep 2: input 11000, output 2593, failed 0 of 1 suites
+   cut tools-off: kept
+   builder short-instructions+tools-off+ignore-user-config rep 1: input 9312, output 3040, failed 0 of 1 suites
+   builder short-instructions+tools-off+ignore-user-config rep 2: input 11064, output 2427, failed 0 of 1 suites
+   cut ignore-user-config: kept
+
+BUILDER  baseline input (mean) 19470
+cut                        input (mean)  decision
+short-instructions                15654  kept
+tools-off                         11000  kept
+ignore-user-config                10188  kept
+winning ticket: short-instructions + tools-off + ignore-user-config
+  flags: -c 'model_instructions_file="{OVERHEAD}/lean-instructions.md"' --disable shell_tool --disable multi_agent --disable apps -c 'web_search="disabled"' --ignore-user-config
+
+   saved: harness\evidence\prompt-compression-experiment-ticket-builder
+   The answers in harness\evidence\prompt-compression-experiment-ticket-builder\answers are tests and code for this spec: the loop refuses prompt-compression-experiment until they are moved off this machine.

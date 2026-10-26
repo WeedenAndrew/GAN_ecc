@@ -1,0 +1,11 @@
+
+BUILDER ANSWERS REGRADED (prompt-compression-experiment-ticket-builder) against every suite loaded:
+  baseline                                             rep 1: failed 0 of 14
+  baseline                                             rep 2: failed 0 of 14
+  baseline                                             rep 3: failed 0 of 14
+  short-instructions+tools-off+ignore-user-config      rep 1: failed 0 of 14
+  short-instructions+tools-off+ignore-user-config      rep 2: failed 0 of 14
+  short-instructions+tools-off                         rep 1: failed 0 of 14
+  short-instructions+tools-off                         rep 2: failed 0 of 14
+  short-instructions                                   rep 1: failed 0 of 14
+  short-instructions                                   rep 2: failed 0 of 14

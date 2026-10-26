@@ -1,0 +1,11 @@
+TESTER  reference mutation score 0.955, tolerance 0.014
+cut                        input (mean)  cost $  scores  decision
+no-tools                           9570   0.178  [1.0, 1.0]  rejected: costs more ($0.178 against $0.177)
+no-slash-commands                 13561   0.132  [1.0, 0.986]  kept
+safe-mode                         10778   0.084  [0.986, 0.986]  kept
+short-system-prompt               14010   0.076  [0.986, 0.973]  kept
+no-tools                           5329   0.096  [0.986, 0.973]  rejected: costs more ($0.096 against $0.076)
+winning ticket: no-slash-commands + safe-mode + short-system-prompt
+  flags: --disable-slash-commands --safe-mode --system-prompt 'You are a careful Python developer working from a written specification. Follow the instructions in the user message exactly. Print only what they ask for: no prose, no markdown fences, no explanation.'
+final mutation scores (against every suite seen): baseline [0.959, 0.946, 0.959]; no-tools [1.0, 1.0]; no-slash-commands [1.0, 0.986]; no-slash-commands+safe-mode [0.986, 0.986]; no-slash-commands+safe-mode+short-system-prompt [0.986, 0.973]; no-slash-commands+safe-mode+short-system-prompt+no-tools [0.986, 0.973]
+
