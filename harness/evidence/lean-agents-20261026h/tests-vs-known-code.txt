@@ -1,0 +1,45 @@
+.............................................F................F......... [ 97%]
+..                                                                       [100%]
+================================== FAILURES ===================================
+__________________________ test_decode_unknown_path ___________________________
+
+    def test_decode_unknown_path():
+        cb = {"a": "00", "b": "01"}
+>       assert huffman_decode(pk(cb, bytes([0x40]), 4)) == "ab"
+E       AssertionError: assert 'ba' == 'ab'
+E         
+E         - ab
+E         + ba
+
+..\..\gan-hold\lean-agents-20261026h\check\t\test_feature.py:275: AssertionError
+______________________ test_shorten_fence_closing_rules _______________________
+
+    def test_shorten_fence_closing_rules():
+        # shorter closing run does not close
+        s = "````\nin order to\n```\nin order to\n````\nin order to"
+        assert shorten_prompt(s, L)["candidate"] == s[:-11] + "to"
+        # different char does not close
+        s = "```\nx\n~~~\nin order to"
+        assert shorten_prompt(s, L)["candidate"] == s
+        # trailing spaces/tabs ok on close
+        s = "```\nx\n``` \t\nin order to"
+        assert shorten_prompt(s, L)["candidate"] == "```\nx\n``` \t\nto"
+        # three leading spaces allowed for open
+        s = "   ```\nin order to\n```\nin order to"
+        assert shorten_prompt(s, L)["candidate"] == "   ```\nin order to\n```\nto"
+        # two backticks is not a fence
+        s = "``\nin order to\n``\nin order to"
+>       assert shorten_prompt(s, L)["candidate"] == s
+E       AssertionError: assert '``\nin order to\n``\nto' == '``\nin order...\nin order to'
+E         
+E           ``
+E           in order to
+E           ``
+E         - in order to
+E         + to
+
+..\..\gan-hold\lean-agents-20261026h\check\t\test_feature.py:430: AssertionError
+=========================== short test summary info ===========================
+FAILED ..\..\gan-hold\lean-agents-20261026h\check\t\test_feature.py::test_decode_unknown_path
+FAILED ..\..\gan-hold\lean-agents-20261026h\check\t\test_feature.py::test_shorten_fence_closing_rules
+2 failed, 72 passed in 0.26s

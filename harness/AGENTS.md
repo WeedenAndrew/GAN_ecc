@@ -117,7 +117,12 @@ bash gan.sh <codebase> --scan          # point GAN_ecc at a codebase: its venvs 
 bash gan.sh <codebase> specs/<name>    # ONE run: the plan's fixes, then the specs, onto ONE branch
 bash rounds.sh --print-agents          # the two agent commands a run would use (lean tickets, overhead/)
 GAN_LEAN=0 bash rounds.sh specs/<name> # the same run with the plain baseline commands
+GAN_AGENT_TIMEOUT=600 bash rounds.sh specs/<name>  # each agent call's time limit, in seconds (default 900)
 ```
+
+Every agent call has a time limit (`agent_run.py`, used by `rounds.py` and
+`gan.py`). Past it, the call and every process it started are killed and the
+call counts as failed (AGENT), so a CLI that hangs cannot hold a run.
 
 Since Lean-Agents (2026-10-25) both agents run with their winning **tickets**
 (`overhead/tickets.toml`): CLI flags that cut each CLI's own setup, found and

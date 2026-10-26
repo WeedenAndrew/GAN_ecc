@@ -1,0 +1,5 @@
+round  role     call        our prompt chars  our prompt tokens  agent input (all)  of it cached  agent output
+    1  tester   tests                  13806               3024                  -             -             -
+    1  builder  build                  13796               3022              11271          4864          2783
+tester: house 169, spec 2819, other 36, total 3024
+builder: house 169, spec 2819, other 34, total 3022

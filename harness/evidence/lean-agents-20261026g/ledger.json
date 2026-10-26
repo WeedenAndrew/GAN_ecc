@@ -1,0 +1,136 @@
+{
+  "verdict": "STOPPED",
+  "reason": "Andrew stopped the run after round 1",
+  "rounds": [
+    {
+      "round": 1,
+      "ifc_blocked": false,
+      "passed": 93,
+      "total": 94,
+      "failing": {
+        "behaviour": [
+          "test_encode_tiebreak"
+        ]
+      },
+      "builder_actions": []
+    }
+  ],
+  "frozen": [
+    "test_compare_bad_candidate_count",
+    "test_compare_bad_original_count_stops",
+    "test_compare_call_order_and_once",
+    "test_compare_counter_exception_propagates",
+    "test_compare_non_callable_counter",
+    "test_compare_non_string_no_counter_call",
+    "test_compare_one_higher_retains_original",
+    "test_compare_one_lower_boundary",
+    "test_compare_selects_candidate",
+    "test_compare_tie_retains_original",
+    "test_compare_zero_counts_valid",
+    "test_decode_bad_json",
+    "test_decode_bit_length_byte_boundaries",
+    "test_decode_bool_and_negative_bit_length",
+    "test_decode_codebook_invalid_entries",
+    "test_decode_conflicting_codes",
+    "test_decode_duplicate_keys",
+    "test_decode_incomplete_final_code",
+    "test_decode_invalid_base64",
+    "test_decode_missing_and_extra_fields",
+    "test_decode_non_string",
+    "test_decode_noncanonical_json_accepted",
+    "test_decode_nonstandard_prefix_free_codebook",
+    "test_decode_nonzero_padding",
+    "test_decode_positive_bits_empty_codebook",
+    "test_decode_single_char_code_one_bit_one_invalid_path",
+    "test_decode_unknown_path",
+    "test_decode_wrong_types",
+    "test_decode_zero_bit_length_rules",
+    "test_deterministic",
+    "test_encode_ab",
+    "test_encode_empty",
+    "test_encode_format_and_fields",
+    "test_encode_non_string",
+    "test_encode_single_char",
+    "test_encode_single_char_one",
+    "test_roundtrip",
+    "test_shorten_basic",
+    "test_shorten_case_sensitive",
+    "test_shorten_counter_validation_and_errors",
+    "test_shorten_does_not_mutate_protected_tuple",
+    "test_shorten_empty_prompt",
+    "test_shorten_expansion_returns_original",
+    "test_shorten_fence_closing_rules",
+    "test_shorten_fenced_code_protected",
+    "test_shorten_four_space_indent_not_fence",
+    "test_shorten_four_space_inline_closed",
+    "test_shorten_inline_code_protected",
+    "test_shorten_inline_mismatched_run_lengths",
+    "test_shorten_matches_against_original_no_cascade",
+    "test_shorten_no_replacements_calls_counter_twice",
+    "test_shorten_numbers_and_order_kept",
+    "test_shorten_other_phrases",
+    "test_shorten_prompt_validation",
+    "test_shorten_protected_overlap_partial",
+    "test_shorten_protected_overlapping_matches",
+    "test_shorten_protected_strings",
+    "test_shorten_protected_validation",
+    "test_shorten_three_space_is_fence",
+    "test_shorten_tie_returns_original",
+    "test_shorten_unclosed_fence",
+    "test_shorten_unmatched_inline_protects_rest",
+    "test_shorten_whitespace_exact",
+    "test_shorten_word_boundaries"
+  ],
+  "ledger": [
+    {
+      "round": 1,
+      "role": "tester",
+      "call": "tests",
+      "chars": {
+        "house": 787,
+        "spec": 12826,
+        "other": 193,
+        "total": 13806
+      },
+      "tokens": {
+        "house": 169,
+        "spec": 2819,
+        "other": 36,
+        "total": 3024,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 562,
+        "cache_read_input_tokens": 9093,
+        "output_tokens": 8693,
+        "total_cost_usd": 0.0900913
+      }
+    },
+    {
+      "round": 1,
+      "role": "builder",
+      "call": "build",
+      "chars": {
+        "house": 787,
+        "spec": 12826,
+        "other": 183,
+        "total": 13796
+      },
+      "tokens": {
+        "house": 169,
+        "spec": 2819,
+        "other": 34,
+        "total": 3022,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 11271,
+        "cached_input_tokens": 4864,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 2635,
+        "reasoning_output_tokens": 379
+      }
+    }
+  ]
+}

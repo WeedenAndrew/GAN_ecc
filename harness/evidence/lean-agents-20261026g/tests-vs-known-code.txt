@@ -1,0 +1,17 @@
+...............................F........................................ [ 76%]
+......................                                                   [100%]
+================================== FAILURES ===================================
+____________________________ test_encode_tiebreak _____________________________
+
+    def test_encode_tiebreak():
+        p = huffman_encode("aabbc")
+        d = json.loads(p)
+        assert d["codebook"] == {"b": "0", "c": "10", "a": "11"}
+        # bits: a a b b c = 11 11 0 0 10 -> 1111001 0 -> 0xF2 ... 10 bits
+>       assert d["bit_length"] == 10
+E       assert 8 == 10
+
+..\..\gan-hold\lean-agents-20261026g\check\t\test_feature.py:164: AssertionError
+=========================== short test summary info ===========================
+FAILED ..\..\gan-hold\lean-agents-20261026g\check\t\test_feature.py::test_encode_tiebreak
+1 failed, 93 passed in 0.27s

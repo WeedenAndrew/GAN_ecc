@@ -358,3 +358,68 @@ def test_rule29_gate_on_the_loops_own_state(tmp_path):
                        capture_output=True, text=True)
     assert p.returncode == 0, p.stdout + p.stderr
     assert "custom-database" in p.stdout
+
+
+def alive(pid: int) -> bool:
+    if WIN:
+        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True).stdout
+        return str(pid) in out
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    try:                                           # a killed child the system has not reaped yet is not alive
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().split(") ", 1)[1][0] != "Z"
+    except OSError:
+        return False
+
+
+HANG = '''import subprocess, sys
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"])
+open(sys.argv[1], "w").write(str(child.pid))
+sys.stdin.read()
+child.wait()
+'''
+
+
+def test_a_hung_agent_is_killed_at_the_time_limit_and_the_run_stops_as_agent(tmp_path):
+    """A tester CLI that never answers (2026-10-26: one sat idle for 20 minutes)
+    must not hold the run: past GAN_AGENT_TIMEOUT its whole process tree is
+    killed, the call counts as failed, and the run ends as AGENT."""
+    spec_dir, env = setup(tmp_path, "pass")
+    hang, pidfile = tmp_path / "hang_agent.py", tmp_path / "child.pid"
+    hang.write_text(HANG, encoding="utf-8")
+    env.update(GAN_TESTER_CMD=f'"{sys.executable}" "{hang}" "{pidfile}"', GAN_AGENT_TIMEOUT="3")
+    t0 = time.monotonic()
+    p = subprocess.run([sys.executable, str(HERE / "rounds.py"), str(spec_dir)], input="", env=env,
+                       capture_output=True, text=True, timeout=240)
+    took = time.monotonic() - t0
+    out = p.stdout + p.stderr
+    assert p.returncode == 3, out                  # rounds.py's exit code for AGENT
+    assert "tester TIMED OUT after 3s" in out and "tester exit 124" in out, out
+    assert took < 120, f"the run took {took:.0f}s; the limit was 3s"
+    child = int(pidfile.read_text())
+    for _ in range(50):
+        if not alive(child):
+            break
+        time.sleep(0.2)
+    assert not alive(child), "the hung CLI's own child survived: only the wrapper was killed"
+    summary = json.loads((spec_dir / "run" / "rounds.json").read_text())
+    assert summary["verdict"] == "AGENT", summary
+
+
+def test_the_time_limit_passes_a_normal_call_through_and_cuts_a_slow_one(tmp_path):
+    import agent_run
+    shell = os.environ.get("GAN_BASH", "bash")
+    py = f'"{sys.executable}"'
+    rc, out, err, timed = agent_run.run_limited([shell, "-c", f'{py} -c "import sys; print(sys.stdin.read().upper())"'],
+                                                "hello", str(tmp_path), dict(os.environ), seconds=60)
+    assert (rc, out.strip(), timed) == (0, "HELLO", False), (rc, out, err)
+    t0 = time.monotonic()
+    rc, out, err, timed = agent_run.run_limited([shell, "-c", f'{py} -c "import time; time.sleep(120)"'],
+                                                "", str(tmp_path), dict(os.environ), seconds=2)
+    assert (rc, timed) == (agent_run.TIMED_OUT, True) and "timed out after 2s" in err, (rc, err)
+    assert time.monotonic() - t0 < 60
+    os.environ.pop("GAN_AGENT_TIMEOUT", None)
+    assert agent_run.limit() == agent_run.DEFAULT == 900

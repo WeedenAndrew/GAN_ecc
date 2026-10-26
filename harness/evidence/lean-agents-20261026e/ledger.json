@@ -1,0 +1,52 @@
+{
+  "verdict": "AGENT",
+  "reason": "tester exit 127, builder exit 0",
+  "rounds": [],
+  "frozen": [],
+  "ledger": [
+    {
+      "round": 1,
+      "role": "tester",
+      "call": "tests",
+      "chars": {
+        "house": 787,
+        "spec": 12826,
+        "other": 193,
+        "total": 13806
+      },
+      "tokens": {
+        "house": 169,
+        "spec": 2819,
+        "other": 36,
+        "total": 3024,
+        "counter": "o200k_base"
+      },
+      "reported": "not reported"
+    },
+    {
+      "round": 1,
+      "role": "builder",
+      "call": "build",
+      "chars": {
+        "house": 787,
+        "spec": 12826,
+        "other": 183,
+        "total": 13796
+      },
+      "tokens": {
+        "house": 169,
+        "spec": 2819,
+        "other": 34,
+        "total": 3022,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 11271,
+        "cached_input_tokens": 4864,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 2783,
+        "reasoning_output_tokens": 448
+      }
+    }
+  ]
+}

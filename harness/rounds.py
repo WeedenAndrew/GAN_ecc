@@ -60,6 +60,7 @@ HERE = Path(__file__).resolve().parent
 os.environ["LANGSMITH_TRACING"] = "false"
 os.environ["LANGCHAIN_TRACING_V2"] = "false"
 sys.path.insert(0, str(HERE))
+import agent_run  # noqa: E402
 import ledger  # noqa: E402
 import ratchet  # noqa: E402
 import sealed  # noqa: E402
@@ -148,10 +149,13 @@ def call_agent(role: str, prompt: str, rnd: int, call: str, house: str, spec: st
     shell = os.environ.get("GAN_BASH", "bash")
     box = tempfile.mkdtemp(prefix=f"gan-{role}-")
     try:
-        p = subprocess.run([shell, "-c", cmd], input=prompt, cwd=box, env=sealed.agent_env(),
-                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+        rc, stdout, stderr, timed_out = agent_run.run_limited([shell, "-c", cmd], prompt, box, sealed.agent_env())
     finally:
         shutil.rmtree(box, ignore_errors=True)
+    p = subprocess.CompletedProcess([shell, "-c", cmd], rc, stdout, stderr)
+    if timed_out:
+        say(f"{role} TIMED OUT after {agent_run.limit()}s (GAN_AGENT_TIMEOUT): its processes were killed; "
+            f"this call counts as failed")
     out, usage = ledger.unwrap(p.stdout)
     row = ledger.row(rnd, role, call, prompt, house, spec, prev_code, usage)
     tk = row["tokens"]["total"] if isinstance(row["tokens"], dict) else "?"

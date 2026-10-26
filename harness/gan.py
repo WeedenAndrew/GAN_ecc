@@ -332,6 +332,7 @@ The file is `{file}` in the codebase `{codebase}`. When its own tests run, Pytho
 
 def fix_round(cb: dict, main_root: Path, tree: Path, file: str, fixes: list[dict], house: str, env: dict,
               attempts: int = 2) -> tuple[bool, str]:
+    import agent_run
     import sealed
     path = tree / file
     original = path.read_text(encoding="utf-8")
@@ -342,14 +343,15 @@ def fix_round(cb: dict, main_root: Path, tree: Path, file: str, fixes: list[dict
                                    content=original)
         box = tempfile.mkdtemp(prefix="gan-fix-")
         try:
-            p = subprocess.run([os.environ.get("GAN_BASH", "bash"), "-c", os.environ["GAN_BUILDER_CMD"]], input=prompt,
-                               cwd=box, env=sealed.agent_env(), capture_output=True, text=True, encoding="utf-8",
-                               errors="replace")
+            argv = [os.environ.get("GAN_BASH", "bash"), "-c", os.environ["GAN_BUILDER_CMD"]]
+            rc, so, se, timed_out = agent_run.run_limited(argv, prompt, box, sealed.agent_env())
+            p = subprocess.CompletedProcess(argv, rc, so, se)
         finally:
             shutil.rmtree(box, ignore_errors=True)
         # The builder may answer in `codex exec --json` form (Token-Ledger): unwrap it to its text.
         text, usage = ledger.unwrap(p.stdout)
         log.append(f"attempt {n}: builder exit {p.returncode}"
+                   + (f" (timed out after {agent_run.limit()}s, GAN_AGENT_TIMEOUT)" if timed_out else "")
                    + (f"; reported {', '.join(f'{k} {v}' for k, v in usage.items())}" if usage else ""))
         if p.returncode != 0:
             log.append((p.stderr or p.stdout).strip()[-600:])
