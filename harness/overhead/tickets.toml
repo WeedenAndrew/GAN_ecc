@@ -15,7 +15,7 @@
 [tester]
 cli = "claude"
 version = "2.1.309"
-cuts = ["safe-mode", "no-slash-commands", "short-system-prompt", "boundary-tests", "effort-low"]
+cuts = ["safe-mode", "no-slash-commands", "short-system-prompt", "boundary-tests"]
 found = "2026-10-26"
 specs = ["prompt-compression-experiment", "iaa-margin"]
 evidence = ["harness/evidence/prompt-compression-experiment-ticket-tester", "harness/evidence/prompt-compression-experiment-ticket-tester3", "harness/evidence/iaa-margin-ticket-20261025b", "harness/evidence/iaa-margin-ticket-20261025d", "harness/evidence/prompt-compression-experiment-ticket-tester4", "harness/evidence/prompt-compression-experiment-ticket-tester5"]
@@ -23,6 +23,7 @@ per_spec = { "prompt-compression-experiment" = ["safe-mode", "no-slash-commands"
 passed = { "iaa-margin" = [["no-tools"], ["no-tools", "short-system-prompt"], ["safe-mode", "no-slash-commands", "short-system-prompt", "boundary-tests"], ["safe-mode", "no-slash-commands", "short-system-prompt", "boundary-tests", "effort-low"]], "prompt-compression-experiment" = [["no-slash-commands"], ["no-slash-commands", "safe-mode"], ["no-slash-commands", "safe-mode", "short-system-prompt"], ["no-slash-commands", "safe-mode", "short-system-prompt", "effort-low"], ["safe-mode", "no-slash-commands", "short-system-prompt", "boundary-tests", "effort-low"], ["safe-mode", "no-slash-commands", "short-system-prompt", "boundary-tests"]] }
 why_per_spec = { "prompt-compression-experiment" = "prompt-compression-experiment: cost $0.151 against $0.177, mutation scores [1.0, 0.959] against 0.955", "iaa-margin" = "iaa-margin: cost $0.019 against $0.084, mutation scores [1.0, 1.0] against 1.000" }
 restored = { "effort-low" = "dropped: Andrew, 2026-10-26: run 1 wrote 2 wrong tests; drop low effort, keep the other savings | restored: Andrew, 2026-10-26: medium effort (runs c, d) did not remove the repeated wrong test and cost about 30% more; go back to effort-low" }
+dropped = { "effort-low" = "Andrew, 2026-10-26: 3 hand-computed-value slips in the 4 low-effort runs (1, g, h), none in the 2 medium runs (c, d)" }
 
 [builder]
 cli = "codex"

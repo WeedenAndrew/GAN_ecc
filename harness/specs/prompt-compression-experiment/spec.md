@@ -116,6 +116,9 @@ Implement `shorten_prompt(prompt, count_tokens, protected=())`:
   fence and not closed before it stays unmatched. A backtick line with
   four or more leading spaces does not open a fence; its run is inline
   code.
+- Inline code may span lines, blank lines included: an opening run is
+  closed by the next run of the same length outside fences, on the same
+  line or any later one. A run of a different length does not close it.
 - Find phrase matches against the original prompt. Apply only matches
   whose entire character range avoids protected text. Use case-sensitive
   Unicode word boundaries, equivalent to Python `re`'s `\b`.
@@ -176,6 +179,10 @@ Do not continue to later counter calls after an earlier error.
 - ``"    ``` a\nin order to\nb ```\nin order to"`` becomes
   ``"    ``` a\nin order to\nb ```\nto"``: the third line is not a fence,
   so its run closes the inline code and the last phrase is shortened.
+- ``"``\nin order to\n``\nin order to"`` becomes
+  ``"``\nin order to\n``\nto"``: two-backtick lines are not fences; the
+  first run is closed by the equal run two lines later, so only the last
+  phrase is outside inline code.
 - With `protected=("in order to",)`, every occurrence of that exact text
   remains unchanged, including occurrences otherwise eligible for rewriting.
 - A phrase whose match partly overlaps protected text is not replaced.
