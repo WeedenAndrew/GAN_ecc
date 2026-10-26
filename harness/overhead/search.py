@@ -212,7 +212,9 @@ class Search:
         rejected so far is tried again on top of it. Cuts interact: `--tools ''`
         alone costs more, yet on top of other cuts it may not. Stops when a whole
         pass keeps nothing new (the DoD's "it stops when no cut passes")."""
-        todo = [c for c in cuts(self.a.variants, role, self.a.order_from) if c["name"] not in skip]
+        dropped = set((tickets.load(self.a.tickets).get(role) or {}).get("dropped") or {})
+        todo = [c for c in cuts(self.a.variants, role, self.a.order_from)
+                if c["name"] not in skip and c["name"] not in dropped]       # Andrew dropped it: never tried
         tried_on: dict[str, tuple] = {}
         while todo:
             changed = False
@@ -240,6 +242,9 @@ class Search:
         unknown = [n for n in raw if n not in by and n not in other]
         if unknown:
             raise SystemExit(f"--start names cuts that variants.toml does not have: {unknown}")
+        dropped = set((tickets.load(self.a.tickets).get(role) or {}).get("dropped") or {})
+        if raw != [] and set(raw) & dropped & set(by):
+            raise SystemExit(f"--start names {role} cuts Andrew dropped (tickets.toml): {sorted(set(raw) & dropped)}")
         return [by[n] for n in dict.fromkeys(raw) if n in by]       # a name listed twice counts once
 
     def tester(self) -> dict:

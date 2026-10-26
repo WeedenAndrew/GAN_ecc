@@ -100,7 +100,33 @@ def test_the_ticket_is_the_biggest_set_every_spec_passed_as_a_whole(tmp_path):
     # the real file: its ticket is a set every spec passed as a whole
     real = tickets.load()
     for role in ("tester", "builder"):
-        assert real[role]["cuts"] == tickets.shared(real[role]["passed"]), role
+        assert real[role]["cuts"] == tickets.shared(real[role]["passed"], real[role].get("dropped") or {}), role
+
+
+def test_a_cut_andrew_drops_leaves_every_ticket_that_holds_it(tmp_path):
+    path = tmp_path / "tickets.toml"
+    path.write_text("# header\n", encoding="utf-8")
+    full = ["safe-mode", "no-slash-commands", "short-system-prompt", "boundary-tests", "effort-low"]
+    four = full[:4]
+    tickets.write("tester", full, "2.1.309", "spec-one", "harness/evidence/one", "first", path=path,
+                  kept_sets=[["no-slash-commands"], full])
+    e = tickets.write("tester", full, "2.1.309", "spec-two", "harness/evidence/two", "second", path=path,
+                      kept_sets=[four, full])
+    assert sorted(e["cuts"]) == sorted(full), e
+    e = tickets.drop("tester", "effort-low", "Andrew, drill", path=path)
+    assert e["cuts"] == [], "spec-one never judged the four cuts without effort-low as a whole"
+    assert e["dropped"] == {"effort-low": "Andrew, drill"}
+    assert "search spec-one with --start " + ",".join(four) in e["pending"], e
+    # a search of spec-one that keeps the four makes them the ticket; the drop stays
+    e = tickets.write("tester", four, "2.1.309", "spec-one", "harness/evidence/three", "third", path=path,
+                      kept_sets=[four])
+    assert sorted(e["cuts"]) == sorted(four) and "pending" not in e and "effort-low" in e["dropped"], e
+    assert tomllib.loads(path.read_text(encoding="utf-8"))["tester"]["dropped"] == {"effort-low": "Andrew, drill"}
+    try:
+        tickets.drop("tester", "no-such-cut", "x", path=path)
+        raise AssertionError("an unknown cut must be refused")
+    except SystemExit as ex:
+        assert "no-such-cut" in str(ex)
 
 
 def _rounds_sh(tmp_path, **env):

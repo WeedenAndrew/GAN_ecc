@@ -1,0 +1,140 @@
+{
+  "verdict": "PASS",
+  "reason": "every test green in round 1",
+  "rounds": [
+    {
+      "round": 1,
+      "ifc_blocked": false,
+      "passed": 132,
+      "total": 132,
+      "failing": {},
+      "builder_actions": []
+    }
+  ],
+  "frozen": [
+    "test_compare_call_order_and_once",
+    "test_compare_candidate_counter_exception",
+    "test_compare_counter_exception_propagates_and_stops",
+    "test_compare_empty_strings_allowed",
+    "test_compare_exact_keys",
+    "test_compare_invalid_candidate_count",
+    "test_compare_invalid_original_count_stops",
+    "test_compare_non_callable_counter",
+    "test_compare_non_string_no_counter_call",
+    "test_compare_one_higher_retains_original",
+    "test_compare_one_lower_boundary",
+    "test_compare_selects_candidate",
+    "test_compare_tie_retains_original",
+    "test_compare_zero_counts_valid",
+    "test_decode_accepts_noncanonical_json",
+    "test_decode_accepts_noncanonical_valid_codebook",
+    "test_decode_bad_codebook_entries",
+    "test_decode_bit_length_zero_requirements",
+    "test_decode_invalid_base64",
+    "test_decode_length_mismatch",
+    "test_decode_malformed_structure",
+    "test_decode_non_string",
+    "test_decode_nonzero_padding",
+    "test_decode_positive_bit_length_needs_codebook",
+    "test_decode_prefix_collision_and_duplicates",
+    "test_decode_unfinished_final_code",
+    "test_decode_unknown_bit_path",
+    "test_decode_wrong_types",
+    "test_huffman_codes_prefix_free",
+    "test_huffman_deterministic_and_format",
+    "test_huffman_empty_packet",
+    "test_huffman_encode_no_mutation_and_measurable_by_r1",
+    "test_huffman_encode_non_string",
+    "test_huffman_exact_byte_multiple_no_extra_byte",
+    "test_huffman_packing_msb_first_and_padding",
+    "test_huffman_roundtrips",
+    "test_huffman_single_char_packet",
+    "test_huffman_tie_break_codes",
+    "test_huffman_two_chars_packet",
+    "test_shorten_all_phrases",
+    "test_shorten_bad_protected",
+    "test_shorten_basic",
+    "test_shorten_boundaries",
+    "test_shorten_calls_counter_once_each_original_first",
+    "test_shorten_case_sensitive",
+    "test_shorten_counter_exception_propagates",
+    "test_shorten_counter_validation",
+    "test_shorten_due_to_the_fact_and_purpose_protected_in_code",
+    "test_shorten_empty_prompt",
+    "test_shorten_empty_tuple_ok",
+    "test_shorten_expansion_returns_original",
+    "test_shorten_fence_closing_rules",
+    "test_shorten_fence_indent_up_to_three_spaces",
+    "test_shorten_fenced_code",
+    "test_shorten_inline_code_after_unmatched_different_run",
+    "test_shorten_inline_code_protected",
+    "test_shorten_inline_unmatched_runs_to_end",
+    "test_shorten_inputs_not_mutated_and_stateless",
+    "test_shorten_matches_against_original_not_after_replacement",
+    "test_shorten_no_replacements_candidate_equals_original",
+    "test_shorten_non_callable_counter",
+    "test_shorten_non_string_prompt",
+    "test_shorten_preserves_whitespace_numbers_lines",
+    "test_shorten_protected_overlap_chain",
+    "test_shorten_protected_overlap_with_phrase",
+    "test_shorten_protected_overlapping_matches_themselves",
+    "test_shorten_protected_partial_only",
+    "test_shorten_protected_strings",
+    "test_shorten_tie_returns_original_keeps_candidate",
+    "test_shorten_unclosed_fence_to_end",
+    "test_shorten_unicode_word_boundary",
+    "test_shorten_whitespace_must_match_exactly"
+  ],
+  "ledger": [
+    {
+      "round": 1,
+      "role": "tester",
+      "call": "tests",
+      "chars": {
+        "house": 787,
+        "spec": 12047,
+        "other": 193,
+        "total": 13027
+      },
+      "tokens": {
+        "house": 169,
+        "spec": 2613,
+        "other": 36,
+        "total": 2818,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 562,
+        "cache_read_input_tokens": 8810,
+        "output_tokens": 9607,
+        "total_cost_usd": 0.099203
+      }
+    },
+    {
+      "round": 1,
+      "role": "builder",
+      "call": "build",
+      "chars": {
+        "house": 787,
+        "spec": 12047,
+        "other": 183,
+        "total": 13017
+      },
+      "tokens": {
+        "house": 169,
+        "spec": 2613,
+        "other": 34,
+        "total": 2816,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 11060,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 3022,
+        "reasoning_output_tokens": 797
+      }
+    }
+  ]
+}

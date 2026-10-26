@@ -298,3 +298,16 @@ def test_loaded_costs_come_from_the_tester_rows_even_when_the_builder_ran_in_the
     assert p.returncode == 0, p.stdout + p.stderr
     t = json.loads((out / "results.json").read_text())["tester"]
     assert t["baseline_cost_usd"] == 0.10, t["baseline_cost_usd"]           # the fake tester's baseline cost
+
+
+def test_a_cut_andrew_dropped_is_never_tried_and_cannot_start(tmp_path):
+    tfile = tmp_path / "tickets.toml"
+    tfile.write_text('[tester]\ncuts = []\ndropped = { "lean" = "Andrew, drill" }\n', encoding="utf-8")
+    p, out = run_search(tmp_path, "--only", "tester", "--tickets", str(tfile), name="wordcount-ticket-dropped")
+    assert p.returncode == 0, p.stdout + p.stderr
+    t = json.loads((out / "results.json").read_text())["tester"]
+    assert t["steps"] and all("lean" not in s["config"].split("+") for s in t["steps"]), t["steps"]
+    assert "lean" not in t["ticket"], t
+    p, _ = run_search(tmp_path, "--only", "tester", "--start", "lean", "--tickets", str(tfile),
+                      name="wordcount-ticket-dropped2")
+    assert p.returncode != 0 and "dropped" in (p.stdout + p.stderr), p.stdout + p.stderr

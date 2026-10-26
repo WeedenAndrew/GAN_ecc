@@ -3,6 +3,7 @@
 
     python tickets.py command <tester|builder> "<baseline command>"   -> the lean command
     python tickets.py check   <tester|builder> "<cli --version output>" -> a warning, or nothing
+    python tickets.py drop    <tester|builder> <cut> "<Andrew's reason>"  -> Andrew drops a cut
 
 rounds.sh calls both. A ticket (tickets.toml) names cuts from variants.toml; a
 cut either adds flags right after the CLI's subcommand (`claude -p`, `codex
@@ -107,21 +108,66 @@ def _toml_value(v) -> str:
     return '"' + str(v).replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def shared(passed: dict[str, list[list[str]]]) -> list[str]:
+def shared(passed: dict[str, list[list[str]]], dropped=()) -> list[str]:
     """The ticket: the biggest set of cuts that EVERY spec's search judged as a
     whole and kept. Cuts interact (on iaa-margin the four-cut set missed two
     bugs that the same four plus boundary-tests caught), so a set made of cuts
-    each spec kept separately proves nothing. [] when no set passed every spec:
-    the plain baseline."""
+    each spec kept separately proves nothing. A set holding a cut Andrew
+    dropped never counts. [] when no set passed every spec: the plain baseline."""
     specs = list(passed)
     if not specs:
         return []
     def same(a, b):
         return sorted(a) == sorted(b)
     for cand in sorted(passed[specs[-1]], key=len, reverse=True):
+        if set(cand) & set(dropped):
+            continue
         if all(any(same(cand, p) for p in passed[s]) for s in specs[:-1]):
             return list(cand)
     return []
+
+
+def pending_for(passed: dict[str, list[list[str]]], dropped=(), prefer: str = "") -> str:
+    """When a spec passed a set (without dropped cuts) bigger than the ticket
+    that another spec has not judged: the search that would settle it. On a
+    tie, the `prefer` spec's set (the one just searched) is named."""
+    cuts = shared(passed, dropped)
+    best = None
+    for spec in sorted(passed, key=lambda s: s != prefer):
+        sets = passed[spec]
+        for st in sets:
+            if set(st) & set(dropped) or len(st) <= len(cuts):
+                continue
+            others = [o for o in passed if o != spec and not any(sorted(st) == sorted(p) for p in passed[o])]
+            if others and (best is None or len(st) > len(best[1])):
+                best = (spec, st, others)
+    if not best:
+        return ""
+    spec, st, others = best
+    return (f"{spec} kept {'+'.join(st)}, which {', '.join(others)} has not judged as a whole: "
+            f"search {others[0]} with --start {','.join(st)}")
+
+
+def drop(role: str, name: str, why: str, path: Path = TICKETS) -> dict:
+    """Andrew drops a cut: it is never searched again and no ticket holding it
+    is chosen. Recorded with his reason; the ticket is recomputed from the sets
+    the specs already passed."""
+    if not any(r == role and v["name"] == name for (r, _), v in variants().items()):
+        raise SystemExit(f"{role} has no cut named {name!r} in variants.toml")
+    data = load(path)
+    e = dict(data.get(role) or {})
+    d = dict(e.get("dropped") or {})
+    d[name] = why
+    e["dropped"] = d
+    passed = {k: [list(x) for x in v] for k, v in (e.get("passed") or {}).items()}
+    e["cuts"] = shared(passed, d)
+    e.pop("pending", None)
+    pend = pending_for(passed, d)
+    if pend:
+        e["pending"] = pend
+    data[role] = e
+    _save(data, path)
+    return e
 
 
 def write(role: str, found_cuts: list[str], version: str, spec: str, evidence: str, why: str,
@@ -142,17 +188,25 @@ def write(role: str, found_cuts: list[str], version: str, spec: str, evidence: s
     for st in (kept_sets or []) + ([list(found_cuts)] if found_cuts else []):
         if not any(sorted(st) == sorted(x) for x in mine):
             mine.append(list(st))
-    cuts = shared(passed)
-    pending = [s for s in per if s != spec and not any(sorted(found_cuts) == sorted(x) for x in passed.get(s, []))]
+    dropped = dict(old.get("dropped") or {})
+    cuts = shared(passed, dropped)
     entry = {"cli": old.get("cli", "claude" if role == "tester" else "codex"),
              "version": version or old.get("version", ""), "cuts": cuts,
              "found": dt.date.today().isoformat(), "specs": list(per),
              "evidence": old.get("evidence", []) + [evidence], "per_spec": per, "passed": passed,
              "why_per_spec": whys}
-    if pending and sorted(found_cuts) != sorted(cuts):
-        entry["pending"] = (f"{spec} kept {'+'.join(found_cuts)}, which {', '.join(pending)} has not judged as a "
-                            f"whole: search {pending[0]} with --start {','.join(found_cuts)}")
+    if dropped:
+        entry["dropped"] = dropped
+    pend = pending_for(passed, dropped, prefer=spec)
+    if pend:
+        entry["pending"] = pend
     data[role] = entry
+    _save(data, path)
+    return data[role]
+
+
+def _save(data: dict, path: Path) -> None:
+    """Rewrite tickets.toml, keeping its header comments."""
     head = []
     if path.is_file():
         for line in path.read_text(encoding="utf-8").splitlines():
@@ -164,10 +218,15 @@ def write(role: str, found_cuts: list[str], version: str, spec: str, evidence: s
         if r in data:
             out += f"\n[{r}]\n" + "".join(f"{k} = {_toml_value(v)}\n" for k, v in data[r].items())
     path.write_text(out, encoding="utf-8", newline="\n")
-    return data[role]
 
 
 def main(argv: list[str]) -> int:
+    if len(argv) == 4 and argv[0] == "drop" and argv[1] in MARKERS:
+        e = drop(argv[1], argv[2], argv[3])
+        print(f"{argv[1]}: {argv[2]} dropped. ticket = {' + '.join(e['cuts']) or '(no cut: the plain baseline)'}")
+        if e.get("pending"):
+            print(f"pending: {e['pending']}")
+        return 0
     if len(argv) != 3 or argv[0] not in ("command", "check") or argv[1] not in MARKERS:
         print(__doc__, file=sys.stderr)
         return 2

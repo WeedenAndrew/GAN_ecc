@@ -68,6 +68,15 @@ plus `boundary-tests` caught), so cuts that each spec kept separately prove
 nothing together. When no set has passed every spec, the ticket is the plain
 baseline, and `pending` names the search that would settle it.
 
+**Dropping a cut.** Andrew can drop a cut the searches kept, with his reason:
+
+```
+& harness\.venv-rounds\Scripts\python.exe harness\overhead\tickets.py drop tester effort-low "the reason"
+```
+
+A dropped cut is recorded under `dropped` in `tickets.toml`. No search tries it
+again, `--start` refuses it, and no set holding it can become the ticket.
+
 ## What a cut must pass
 
 These rules decide every cut (`search.py`):

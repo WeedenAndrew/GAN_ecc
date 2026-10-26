@@ -1,0 +1,127 @@
+{
+  "verdict": "STOPPED",
+  "reason": "Andrew stopped the run after round 1",
+  "rounds": [
+    {
+      "round": 1,
+      "ifc_blocked": false,
+      "passed": 96,
+      "total": 98,
+      "failing": {
+        "behaviour": [
+          "test_decode_length_and_padding",
+          "test_shorten_fence_indent_limit"
+        ]
+      },
+      "builder_actions": []
+    }
+  ],
+  "frozen": [
+    "test_compare_bad_count_candidate",
+    "test_compare_bad_count_original_stops",
+    "test_compare_call_order_once",
+    "test_compare_counter_exception_propagates",
+    "test_compare_non_string",
+    "test_compare_noncallable",
+    "test_compare_one_less",
+    "test_compare_selects_candidate",
+    "test_compare_tie_and_expansion",
+    "test_compare_zero_counts_and_empty",
+    "test_decode_bad_codebook_entries",
+    "test_decode_duplicate_key_in_codebook",
+    "test_decode_incomplete_final_code",
+    "test_decode_invalid_base64",
+    "test_decode_malformed",
+    "test_decode_non_string",
+    "test_decode_noncanonical_ok",
+    "test_decode_prefix_collision_and_duplicates",
+    "test_decode_unknown_path",
+    "test_huffman_ab",
+    "test_huffman_astral_and_misc",
+    "test_huffman_deterministic_and_format",
+    "test_huffman_empty",
+    "test_huffman_one_char",
+    "test_huffman_single_char",
+    "test_huffman_tiebreak_tree",
+    "test_huffman_unicode_roundtrip",
+    "test_shorten_all_phrases",
+    "test_shorten_bad_counts",
+    "test_shorten_bad_prompt",
+    "test_shorten_bad_protected",
+    "test_shorten_basic",
+    "test_shorten_boundary_punctuation",
+    "test_shorten_candidate_huffman_flow",
+    "test_shorten_case_and_boundaries",
+    "test_shorten_counter_exception",
+    "test_shorten_does_not_mutate_or_keep_state",
+    "test_shorten_empty_prompt",
+    "test_shorten_empty_protected_ok",
+    "test_shorten_fence_needs_three",
+    "test_shorten_fence_unclosed_and_rules",
+    "test_shorten_fenced",
+    "test_shorten_inline_code",
+    "test_shorten_inline_unmatched_to_end",
+    "test_shorten_no_replacements_calls_counter",
+    "test_shorten_noncallable",
+    "test_shorten_numbers_whitespace_preserved",
+    "test_shorten_protected_overlapping_matches",
+    "test_shorten_protected_partial_overlap",
+    "test_shorten_protected_strings",
+    "test_shorten_tie_and_expansion_keep_original",
+    "test_shorten_unicode_word_boundary",
+    "test_shorten_unrelated_protected",
+    "test_shorten_whitespace_must_be_exact"
+  ],
+  "ledger": [
+    {
+      "round": 1,
+      "role": "tester",
+      "call": "tests",
+      "chars": {
+        "house": 787,
+        "spec": 12047,
+        "other": 193,
+        "total": 13027
+      },
+      "tokens": {
+        "house": 169,
+        "spec": 2613,
+        "other": 36,
+        "total": 2818,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 9368,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 7222,
+        "total_cost_usd": 0.10969600000000002
+      }
+    },
+    {
+      "round": 1,
+      "role": "builder",
+      "call": "build",
+      "chars": {
+        "house": 787,
+        "spec": 12047,
+        "other": 183,
+        "total": 13017
+      },
+      "tokens": {
+        "house": 169,
+        "spec": 2613,
+        "other": 34,
+        "total": 2816,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 11060,
+        "cached_input_tokens": 4864,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 2767,
+        "reasoning_output_tokens": 445
+      }
+    }
+  ]
+}
