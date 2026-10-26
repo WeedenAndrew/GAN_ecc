@@ -1,0 +1,22 @@
+   tester  claude-sonnet-5-5 (medium)    builder gpt-6.1-sol (medium)    agents: lean (overhead/tickets.toml)
+   tester exit 0; output held in memory, not on disk; prompt 13027 chars, 2818 tokens; reported input_tokens 2, cache_creation_input_tokens 562, cache_read_input_tokens 8810, output_tokens 13779, total_cost_usd 0.140923
+   builder exit 0; output held in memory, not on disk; prompt 13017 chars, 2816 tokens; reported input_tokens 11061, cached_input_tokens 4864, cache_write_input_tokens 0, output_tokens 2680, reasoning_output_tokens 516
+
+[1m== round 1: IFC gate and grading (tooling only) ==[0m
+   IFC: PASS — profile nitric; resources: none; no hand-made infrastructure
+   =========================== short test summary info ===========================
+   FAILED tests/test_feature.py::test_shorten_four_leading_spaces_not_a_fence - ...
+   1 failed, 182 passed in 0.47s
+   round 1 saved to custom_Database (namespace gan-run-eeb198a9d05e); tests sealed
+
+[1m== SIGN-OFF after round 1 ==[0m
+   passed 182 of 183
+   behaviour: test_shorten_four_leading_spaces_not_a_fence
+   round 1's tests, for review: C:\Users\andre\Desktop\projects\GAN_ecc\harness\specs\prompt-compression-experiment\run\review\test_feature.py
+   Continue to the next round? [y/N] 
+
+[1m== STOPPED  Andrew stopped the run after round 1 ==[0m
+   tests    C:\Users\andre\Desktop\projects\GAN_ecc\harness\specs\prompt-compression-experiment\run\tests\test_feature.py
+   impl     C:\Users\andre\Desktop\projects\GAN_ecc\harness\specs\prompt-compression-experiment\run\impl\feature.py
+   summary  C:\Users\andre\Desktop\projects\GAN_ecc\harness\specs\prompt-compression-experiment\run\rounds.json
+   ledger   C:\Users\andre\Desktop\projects\GAN_ecc\harness\specs\prompt-compression-experiment\run\ledger.txt

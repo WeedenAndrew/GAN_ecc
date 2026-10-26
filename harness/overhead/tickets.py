@@ -4,6 +4,7 @@
     python tickets.py command <tester|builder> "<baseline command>"   -> the lean command
     python tickets.py check   <tester|builder> "<cli --version output>" -> a warning, or nothing
     python tickets.py drop    <tester|builder> <cut> "<Andrew's reason>"  -> Andrew drops a cut
+    python tickets.py restore <tester|builder> <cut> "<Andrew's reason>"  -> Andrew takes a drop back
 
 rounds.sh calls both. A ticket (tickets.toml) names cuts from variants.toml; a
 cut either adds flags right after the CLI's subcommand (`claude -p`, `codex
@@ -220,10 +221,38 @@ def _save(data: dict, path: Path) -> None:
     path.write_text(out, encoding="utf-8", newline="\n")
 
 
+def restore(role: str, name: str, why: str, path: Path = TICKETS) -> dict:
+    """Andrew takes back a drop: the cut may be searched and chosen again. The
+    drop and the restore both stay on record (`restored`); the ticket is
+    recomputed from the sets the specs already passed."""
+    data = load(path)
+    e = dict(data.get(role) or {})
+    d = dict(e.get("dropped") or {})
+    if name not in d:
+        raise SystemExit(f"{role}: {name!r} is not dropped (dropped: {sorted(d) or 'none'})")
+    r = dict(e.get("restored") or {})
+    r[name] = f"dropped: {d.pop(name)} | restored: {why}"
+    if d:
+        e["dropped"] = d
+    else:
+        e.pop("dropped", None)
+    e["restored"] = r
+    passed = {k: [list(x) for x in v] for k, v in (e.get("passed") or {}).items()}
+    e["cuts"] = shared(passed, d)
+    e.pop("pending", None)
+    pend = pending_for(passed, d)
+    if pend:
+        e["pending"] = pend
+    data[role] = e
+    _save(data, path)
+    return e
+
+
 def main(argv: list[str]) -> int:
-    if len(argv) == 4 and argv[0] == "drop" and argv[1] in MARKERS:
-        e = drop(argv[1], argv[2], argv[3])
-        print(f"{argv[1]}: {argv[2]} dropped. ticket = {' + '.join(e['cuts']) or '(no cut: the plain baseline)'}")
+    if len(argv) == 4 and argv[0] in ("drop", "restore") and argv[1] in MARKERS:
+        e = (drop if argv[0] == "drop" else restore)(argv[1], argv[2], argv[3])
+        done = "dropped" if argv[0] == "drop" else "restored"
+        print(f"{argv[1]}: {argv[2]} {done}. ticket = {' + '.join(e['cuts']) or '(no cut: the plain baseline)'}")
         if e.get("pending"):
             print(f"pending: {e['pending']}")
         return 0

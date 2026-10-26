@@ -1,0 +1,15 @@
+   tester  claude-sonnet-5-5 (medium)    builder gpt-6.1-sol (medium)    agents: lean (overhead/tickets.toml)
+   tester exit 0; output held in memory, not on disk; prompt 13027 chars, 2818 tokens; reported input_tokens 2, cache_creation_input_tokens 562, cache_read_input_tokens 8810, output_tokens 12455, total_cost_usd 0.12768300000000002
+   builder exit 0; output held in memory, not on disk; prompt 13017 chars, 2816 tokens; reported input_tokens 11065, cached_input_tokens 4864, cache_write_input_tokens 0, output_tokens 2514, reasoning_output_tokens 401
+
+[1m== round 1: IFC gate and grading (tooling only) ==[0m
+   IFC: PASS — profile nitric; resources: none; no hand-made infrastructure
+   ........................................................................ [ 80%]
+   ...................................                                      [100%]
+   179 passed in 0.25s
+
+[1m== PASS  every test green in round 1 ==[0m
+   tests    C:\Users\andre\Desktop\projects\GAN_ecc\harness\specs\prompt-compression-experiment\run\tests\test_feature.py
+   impl     C:\Users\andre\Desktop\projects\GAN_ecc\harness\specs\prompt-compression-experiment\run\impl\feature.py
+   summary  C:\Users\andre\Desktop\projects\GAN_ecc\harness\specs\prompt-compression-experiment\run\rounds.json
+   ledger   C:\Users\andre\Desktop\projects\GAN_ecc\harness\specs\prompt-compression-experiment\run\ledger.txt

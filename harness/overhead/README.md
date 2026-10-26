@@ -75,7 +75,7 @@ baseline, and `pending` names the search that would settle it.
 ```
 
 A dropped cut is recorded under `dropped` in `tickets.toml`. No search tries it
-again, `--start` refuses it, and no set holding it can become the ticket.
+again, `--start` refuses it, and no set holding it can become the ticket. To take a drop back: `tickets.py restore tester effort-low "the reason"`. Both the drop and the restore stay on record (`restored`).
 
 ## What a cut must pass
 

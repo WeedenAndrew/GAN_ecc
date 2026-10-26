@@ -1,0 +1,26 @@
+........................................................................ [ 39%]
+....................................................................F... [ 78%]
+.......................................                                  [100%]
+================================== FAILURES ===================================
+________________ test_shorten_four_leading_spaces_not_a_fence _________________
+
+    def test_shorten_four_leading_spaces_not_a_fence():
+        p = "    ```\nin order to go\n"
+        # not a fence; but inline code run of 3 backticks unmatched protects rest
+        assert shorten_prompt(p, words)["candidate"] == p
+        p2 = "    ```\nin order to go\n```\nin order to x"
+        # inline backtick runs of equal length match across, protecting middle
+>       assert shorten_prompt(p2, words)["candidate"] == p2.replace(
+            "in order to x", "to x")
+E       AssertionError: assert '    ```\nin ...in order to x' == '    ```\nin ...go\n```\nto x'
+E         
+E               ```
+E           in order to go
+E           ```
+E         - to x
+E         + in order to x
+
+..\..\gan-hold\lean-agents-20261026c\check\t\test_feature.py:660: AssertionError
+=========================== short test summary info ===========================
+FAILED ..\..\gan-hold\lean-agents-20261026c\check\t\test_feature.py::test_shorten_four_leading_spaces_not_a_fence
+1 failed, 182 passed in 0.50s

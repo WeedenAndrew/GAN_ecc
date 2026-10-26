@@ -1,0 +1,9 @@
+TESTER  reference mutation score 0.955, tolerance 0.014, wrong tests at most 1
+cut                        input (mean)  cost $  scores  decision
+(start) safe-mode+no-slash-commands+short-system-prompt+boundary-tests         9372   0.151  [1.0, 0.959]  kept
+no-tools                           5385   0.191  [1.0, 0.986]  rejected: costs more ($0.191 against $0.151)
+few-tests                         14094   0.055  [0.892, 0.959]  rejected: mutation score 0.926 < 0.941
+winning ticket: safe-mode + no-slash-commands + short-system-prompt + boundary-tests
+  command: claude -p --safe-mode --disable-slash-commands --system-prompt 'You are a careful Python developer working from a written specification. Follow the instructions in the user message exactly. Print only what they ask for: no prose, no markdown fences, no explanation.' --append-system-prompt 'For every limit or condition in the specification, test the exact boundary value and the values just inside and just outside it, on both the valid and the invalid side.' --model claude-sonnet-5-5 --effort medium --output-format json --strict-mcp-config --disallowedTools Read Write Edit Bash Glob Grep NotebookEdit WebFetch WebSearch Agent Task
+final mutation scores (against every suite seen): baseline [0.959, 0.946, 0.959]; safe-mode+no-slash-commands+short-system-prompt+boundary-tests [1.0, 0.959]; safe-mode+no-slash-commands+short-system-prompt+boundary-tests+no-tools [1.0, 0.986]; safe-mode+no-slash-commands+short-system-prompt+boundary-tests+few-tests [0.892, 0.959]
+

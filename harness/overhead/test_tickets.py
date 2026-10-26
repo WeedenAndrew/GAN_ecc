@@ -122,6 +122,15 @@ def test_a_cut_andrew_drops_leaves_every_ticket_that_holds_it(tmp_path):
                       kept_sets=[four])
     assert sorted(e["cuts"]) == sorted(four) and "pending" not in e and "effort-low" in e["dropped"], e
     assert tomllib.loads(path.read_text(encoding="utf-8"))["tester"]["dropped"] == {"effort-low": "Andrew, drill"}
+    # Andrew takes the drop back: both specs passed the full set, so it is the ticket again
+    e = tickets.restore("tester", "effort-low", "Andrew, drill: undo", path=path)
+    assert sorted(e["cuts"]) == sorted(full) and "dropped" not in e, e
+    assert e["restored"] == {"effort-low": "dropped: Andrew, drill | restored: Andrew, drill: undo"}, e
+    try:
+        tickets.restore("tester", "effort-low", "again", path=path)
+        raise AssertionError("restoring a cut that is not dropped must be refused")
+    except SystemExit as ex:
+        assert "not dropped" in str(ex)
     try:
         tickets.drop("tester", "no-such-cut", "x", path=path)
         raise AssertionError("an unknown cut must be refused")
