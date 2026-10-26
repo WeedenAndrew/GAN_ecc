@@ -3,19 +3,24 @@
 # Found by the Lottery-Ticket search (search.sh); updated by `search.sh --write-ticket`,
 # never by hand without a search behind it. GAN_LEAN=0 runs the plain baseline.
 #
-# per_spec: each spec's own winning cuts. cuts: the ones EVERY spec kept.
+# per_spec: each spec's own winning cuts. passed: every set of cuts a search on that spec
+# judged as a whole and kept. cuts: the biggest set EVERY spec passed as a whole
+# (cuts interact, so cuts each spec kept separately prove nothing together).
+# pending: the search that would let a newer winner become the ticket.
 # version: the CLI version the ticket was found on. When the installed CLI differs,
 # rounds.sh says so before any call (the ticket may need a new search).
 
 [tester]
 cli = "claude"
 version = "2.1.309"
-cuts = ["short-system-prompt"]
+cuts = []
 found = "2026-10-25"
 specs = ["prompt-compression-experiment", "iaa-margin"]
-evidence = ["harness/evidence/prompt-compression-experiment-ticket-tester", "harness/evidence/prompt-compression-experiment-ticket-tester3", "harness/evidence/iaa-margin-ticket-20261025b"]
-per_spec = { "prompt-compression-experiment" = ["no-slash-commands", "safe-mode", "short-system-prompt", "effort-low"], "iaa-margin" = ["no-tools", "short-system-prompt"] }
-why_per_spec = { "prompt-compression-experiment" = "warm cost $0.044 against $0.177 (-75%), bugs caught 73 and 72 of 80 against 71, 70, 71, no wrong tests", "iaa-margin" = "cost $0.026 against $0.084 (-69%), bugs caught 28 and 28 of 28, as the baseline; safe-mode, no-slash-commands and effort-low each missed one valid-side boundary" }
+evidence = ["harness/evidence/prompt-compression-experiment-ticket-tester", "harness/evidence/prompt-compression-experiment-ticket-tester3", "harness/evidence/iaa-margin-ticket-20261025b", "harness/evidence/iaa-margin-ticket-20261025d"]
+per_spec = { "prompt-compression-experiment" = ["no-slash-commands", "safe-mode", "short-system-prompt", "effort-low"], "iaa-margin" = ["safe-mode", "no-slash-commands", "short-system-prompt", "boundary-tests", "effort-low"] }
+passed = { "iaa-margin" = [["no-tools"], ["no-tools", "short-system-prompt"], ["safe-mode", "no-slash-commands", "short-system-prompt", "boundary-tests"], ["safe-mode", "no-slash-commands", "short-system-prompt", "boundary-tests", "effort-low"]], "prompt-compression-experiment" = [["no-slash-commands"], ["no-slash-commands", "safe-mode"], ["no-slash-commands", "safe-mode", "short-system-prompt"], ["no-slash-commands", "safe-mode", "short-system-prompt", "effort-low"]] }
+why_per_spec = { "prompt-compression-experiment" = "warm cost $0.044 against $0.177 (-75%), bugs caught 73 and 72 of 80 against 71, 70, 71, no wrong tests", "iaa-margin" = "iaa-margin: cost $0.019 against $0.084, mutation scores [1.0, 1.0] against 1.000" }
+pending = "iaa-margin kept safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low, which prompt-compression-experiment has not judged as a whole: search prompt-compression-experiment with --start safe-mode,no-slash-commands,short-system-prompt,boundary-tests,effort-low"
 
 [builder]
 cli = "codex"
@@ -25,4 +30,5 @@ found = "2026-10-25"
 specs = ["prompt-compression-experiment", "iaa-margin"]
 evidence = ["harness/evidence/prompt-compression-experiment-ticket-builder", "harness/evidence/prompt-compression-experiment-ticket-regrade", "harness/evidence/iaa-margin-ticket-20261025"]
 per_spec = { "prompt-compression-experiment" = ["short-instructions", "tools-off", "ignore-user-config"], "iaa-margin" = ["short-instructions", "tools-off", "ignore-user-config"] }
+passed = { "iaa-margin" = [["short-instructions", "tools-off", "ignore-user-config"]], "prompt-compression-experiment" = [["short-instructions"], ["short-instructions", "tools-off"], ["short-instructions", "tools-off", "ignore-user-config"]] }
 why_per_spec = { "prompt-compression-experiment" = "input 19,470 -> 10,188 tokens (-48%); every answer passes all 14 suites", "iaa-margin" = "input 18,143 -> 8,278 (-54%); the start judged and kept; every answer passes all 6 suites (written by hand: that search stopped on the tester side)" }

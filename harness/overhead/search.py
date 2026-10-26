@@ -494,11 +494,14 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 why = (f"{spec_dir.name}: input {round(r['baseline_input'] or 0)} -> {round(r['ticket_input'] or 0)}, "
                        f"every answer passes every suite")
+            kept_sets = [x["config"].split("+") for x in r.get("steps", []) if x["decision"] == "kept"]
             entry = tickets.write(role, r["ticket"], tickets.version_of(os.environ.get(f"GAN_{role.upper()}_VERSION", "")),
-                                  spec_dir.name, evidence.as_posix(), why, path=a.tickets)
+                                  spec_dir.name, evidence.as_posix(), why, path=a.tickets, kept_sets=kept_sets)
             written[role] = entry
-            say(f"ticket written ({a.tickets.name}): {role} = {' + '.join(entry['cuts']) or '(no cut)'}"
-                + ("  (only the cuts every spec passed)" if len(entry["specs"]) > 1 else ""))
+            say(f"ticket written ({a.tickets.name}): {role} = {' + '.join(entry['cuts']) or '(no cut: the plain baseline)'}"
+                + ("  (the biggest set every spec passed as a whole)" if len(entry["specs"]) > 1 else ""))
+            if entry.get("pending"):
+                say(f"pending: {entry['pending']}")
         result["tickets_written"] = written
     (out / "results.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     (out / "table.txt").write_text(table(result) + "\n", encoding="utf-8")

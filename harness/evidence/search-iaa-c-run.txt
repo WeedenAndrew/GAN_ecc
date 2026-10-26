@@ -1,0 +1,64 @@
+   tester  claude-sonnet-5-5 (medium)    builder gpt-6.1-sol (medium)    agents: plain baseline (GAN_LEAN=0)
+   loaded  iaa-margin-ticket-20261025:baseline#1
+   loaded  iaa-margin-ticket-20261025:baseline#2
+   loaded  iaa-margin-ticket-20261025:baseline#3
+   loaded  iaa-margin-ticket-20261025:no-slash-commands+safe-mode+short-system-prompt+effort-low#1
+   loaded  iaa-margin-ticket-20261025:no-slash-commands+safe-mode+short-system-prompt+effort-low#2
+   loaded  iaa-margin-ticket-20261025b:no-tools+no-slash-commands#1
+   loaded  iaa-margin-ticket-20261025b:no-tools+no-slash-commands#2
+   loaded  iaa-margin-ticket-20261025b:no-tools+safe-mode#1
+   loaded  iaa-margin-ticket-20261025b:no-tools+safe-mode#2
+   loaded  iaa-margin-ticket-20261025b:no-tools+short-system-prompt+effort-low#1
+   loaded  iaa-margin-ticket-20261025b:no-tools+short-system-prompt+effort-low#2
+   loaded  iaa-margin-ticket-20261025b:no-tools+short-system-prompt+few-tests#1
+   loaded  iaa-margin-ticket-20261025b:no-tools+short-system-prompt+few-tests#2
+   loaded  iaa-margin-ticket-20261025b:no-tools+short-system-prompt+no-slash-commands#1
+   loaded  iaa-margin-ticket-20261025b:no-tools+short-system-prompt+no-slash-commands#2
+   loaded  iaa-margin-ticket-20261025b:no-tools+short-system-prompt+safe-mode#1
+   loaded  iaa-margin-ticket-20261025b:no-tools+short-system-prompt+safe-mode#2
+   loaded  iaa-margin-ticket-20261025b:no-tools+short-system-prompt#1
+   loaded  iaa-margin-ticket-20261025b:no-tools+short-system-prompt#2
+   loaded  iaa-margin-ticket-20261025b:no-tools#1
+   loaded  iaa-margin-ticket-20261025b:no-tools#2
+   planting bugs: 28 mutants of the known-good code
+   scored  iaa-margin-ticket-20261025:baseline#1                        bugs caught 28/28, wrong tests 0
+   scored  iaa-margin-ticket-20261025:baseline#2                        bugs caught 28/28, wrong tests 0
+   scored  iaa-margin-ticket-20261025:baseline#3                        bugs caught 28/28, wrong tests 0
+   scored  iaa-margin-ticket-20261025:no-slash-commands+safe-mode+short-system-prompt+effort-low#1 bugs caught 26/28, wrong tests 0
+   scored  iaa-margin-ticket-20261025:no-slash-commands+safe-mode+short-system-prompt+effort-low#2 bugs caught 26/28, wrong tests 0
+   scored  iaa-margin-ticket-20261025b:no-tools+no-slash-commands#1     bugs caught 27/28, wrong tests 1
+   scored  iaa-margin-ticket-20261025b:no-tools+no-slash-commands#2     bugs caught 27/28, wrong tests 0
+   scored  iaa-margin-ticket-20261025b:no-tools+safe-mode#1             bugs caught 27/28, wrong tests 0
+   scored  iaa-margin-ticket-20261025b:no-tools+safe-mode#2             bugs caught 27/28, wrong tests 0
+   scored  iaa-margin-ticket-20261025b:no-tools+short-system-prompt+effort-low#1 bugs caught 27/28, wrong tests 0
+   scored  iaa-margin-ticket-20261025b:no-tools+short-system-prompt+effort-low#2 bugs caught 27/28, wrong tests 0
+   scored  iaa-margin-ticket-20261025b:no-tools+short-system-prompt+few-tests#1 bugs caught 23/28, wrong tests 0
+   scored  iaa-margin-ticket-20261025b:no-tools+short-system-prompt+few-tests#2 bugs caught 26/28, wrong tests 0
+   scored  iaa-margin-ticket-20261025b:no-tools+short-system-prompt+no-slash-commands#1 bugs caught 28/28, wrong tests 0
+   scored  iaa-margin-ticket-20261025b:no-tools+short-system-prompt+no-slash-commands#2 bugs caught 27/28, wrong tests 0
+   scored  iaa-margin-ticket-20261025b:no-tools+short-system-prompt+safe-mode#1 bugs caught 28/28, wrong tests 0
+   scored  iaa-margin-ticket-20261025b:no-tools+short-system-prompt+safe-mode#2 bugs caught 27/28, wrong tests 0
+   scored  iaa-margin-ticket-20261025b:no-tools+short-system-prompt#1   bugs caught 28/28, wrong tests 0
+   scored  iaa-margin-ticket-20261025b:no-tools+short-system-prompt#2   bugs caught 28/28, wrong tests 0
+   scored  iaa-margin-ticket-20261025b:no-tools#1                       bugs caught 28/28, wrong tests 0
+   scored  iaa-margin-ticket-20261025b:no-tools#2                       bugs caught 28/28, wrong tests 0
+   baseline: 3 answers loaded from an earlier search, no new calls
+   wrong tests in the baseline's record: [0, 0, 0, 1, 0] (2 from the probe); bar 1
+   baseline mutation scores [1.0, 1.0, 1.0]: reference 1.000, tolerance 0.000 (its own spread); wrong tests at most 1; cost $0.084
+   tester  short-system-prompt+boundary-tests           warmup1: input 19216, cache write 19214 read 0, output 4097, $0.118  warm-up: not judged
+   tester  short-system-prompt+boundary-tests                 1: input 19216, cache write 13110 read 6104, output 3595, $0.089, bugs caught 28/28, wrong tests 0
+   tester  short-system-prompt+boundary-tests                 2: input 19220, cache write 13114 read 6104, output 4033, $0.093, bugs caught 28/28, wrong tests 0
+   start short-system-prompt+boundary-tests: rejected: costs more ($0.091 against $0.084)
+
+TESTER  reference mutation score 1.000, tolerance 0.000, wrong tests at most 1
+cut                        input (mean)  cost $  scores  decision
+(start) short-system-prompt+boundary-tests        19218   0.091  [1.0, 1.0]  rejected: costs more ($0.091 against $0.084)
+STOPPED: the --start setup no longer passes against the baseline: rejected: costs more ($0.091 against $0.084)
+
+winning ticket: (the baseline: no cut passed)
+  command: 
+final mutation scores (against every suite seen): baseline [1.0, 1.0, 1.0]
+
+
+   saved: harness\evidence\iaa-margin-ticket-20261025c
+   The answers in harness\evidence\iaa-margin-ticket-20261025c\answers are tests and code for this spec: the loop refuses iaa-margin until they are moved off this machine.

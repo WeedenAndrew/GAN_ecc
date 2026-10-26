@@ -70,28 +70,37 @@ def test_a_ticket_found_on_another_cli_version_is_flagged_with_the_search_comman
     assert "could not read" in tickets.check("builder", "", data)
 
 
-def test_a_finished_search_writes_the_ticket_and_a_second_spec_keeps_only_the_shared_cuts(tmp_path):
+def test_the_ticket_is_the_biggest_set_every_spec_passed_as_a_whole(tmp_path):
     path = tmp_path / "tickets.toml"
     path.write_text("# a header that must survive\n", encoding="utf-8")
-    e = tickets.write("tester", ["a", "b", "c"], "2.1.309", "spec-one", "harness/evidence/one", "first", path=path)
-    assert e["cuts"] == ["a", "b", "c"] and e["specs"] == ["spec-one"]
-    e = tickets.write("tester", ["b", "c", "d"], "2.1.310", "spec-two", "harness/evidence/two", "second", path=path)
-    assert e["cuts"] == ["b", "c"], "a cut the second spec rejected is dropped; one only it found is not added"
+    e = tickets.write("tester", ["a", "b", "c"], "2.1.309", "spec-one", "harness/evidence/one", "first", path=path,
+                      kept_sets=[["a"], ["a", "b"], ["a", "b", "c"]])
+    assert e["cuts"] == ["a", "b", "c"] and e["specs"] == ["spec-one"] and "pending" not in e, e
+    # spec-two kept b, b+c, b+c+d. It never judged a+b+c, and the cuts each spec kept
+    # separately ({b, c}) were never judged together on spec-one: only plain baseline is proven.
+    e = tickets.write("tester", ["b", "c", "d"], "2.1.310", "spec-two", "harness/evidence/two", "second", path=path,
+                      kept_sets=[["b"], ["b", "c"], ["b", "c", "d"]])
+    assert e["cuts"] == [], "no set passed both specs as a whole, so the ticket is the plain baseline"
+    assert "search spec-one with --start b,c,d" in e["pending"], e
     assert e["specs"] == ["spec-one", "spec-two"] and e["evidence"] == ["harness/evidence/one", "harness/evidence/two"]
     assert e["version"] == "2.1.310"
-    # searching spec-two again replaces ONLY spec-two's entry: spec-one's evidence still counts
-    e = tickets.write("tester", ["a", "c", "d"], "2.1.310", "spec-two", "harness/evidence/three", "again", path=path)
-    assert e["per_spec"] == {"spec-one": ["a", "b", "c"], "spec-two": ["a", "c", "d"]}, e["per_spec"]
-    assert e["cuts"] == ["a", "c"] and e["specs"] == ["spec-one", "spec-two"], e
-    assert e["why_per_spec"] == {"spec-one": "first", "spec-two": "again"}, e["why_per_spec"]
+    # spec-one is searched again from spec-two's winner and keeps it: that set now passed both
+    e = tickets.write("tester", ["b", "c", "d"], "2.1.310", "spec-one", "harness/evidence/three", "again", path=path,
+                      kept_sets=[["b", "c", "d"]])
+    assert sorted(e["cuts"]) == ["b", "c", "d"] and "pending" not in e, e
+    assert e["per_spec"] == {"spec-one": ["b", "c", "d"], "spec-two": ["b", "c", "d"]}, e["per_spec"]
+    assert e["passed"]["spec-one"] == [["a"], ["a", "b"], ["a", "b", "c"], ["b", "c", "d"]], "a spec's record is added to"
+    assert e["why_per_spec"] == {"spec-one": "again", "spec-two": "second"}, e["why_per_spec"]
     text = path.read_text(encoding="utf-8")
     assert text.startswith("# a header that must survive")
     loaded = tomllib.loads(text)["tester"]
-    assert loaded["cuts"] == ["a", "c"] and loaded["per_spec"]["spec-one"] == ["a", "b", "c"], loaded
-    # the real file: its ticket is exactly what its specs share
+    assert sorted(loaded["cuts"]) == ["b", "c", "d"] and loaded["passed"]["spec-two"][1] == ["b", "c"], loaded
+    # a smaller set both passed wins when the biggest is not shared
+    assert tickets.shared({"p": [["s"], ["s", "x"]], "i": [["s", "x", "b"], ["s"]]}) == ["s"]
+    # the real file: its ticket is a set every spec passed as a whole
     real = tickets.load()
     for role in ("tester", "builder"):
-        assert real[role]["cuts"] == tickets.shared(real[role]["per_spec"]), role
+        assert real[role]["cuts"] == tickets.shared(real[role]["passed"]), role
 
 
 def _rounds_sh(tmp_path, **env):

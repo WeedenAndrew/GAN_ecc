@@ -107,29 +107,52 @@ def _toml_value(v) -> str:
     return '"' + str(v).replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def shared(per_spec: dict[str, list[str]]) -> list[str]:
-    """The cuts EVERY spec's search kept, in the order the first spec kept them."""
-    specs = list(per_spec)
+def shared(passed: dict[str, list[list[str]]]) -> list[str]:
+    """The ticket: the biggest set of cuts that EVERY spec's search judged as a
+    whole and kept. Cuts interact (on iaa-margin the four-cut set missed two
+    bugs that the same four plus boundary-tests caught), so a set made of cuts
+    each spec kept separately proves nothing. [] when no set passed every spec:
+    the plain baseline."""
+    specs = list(passed)
     if not specs:
         return []
-    return [c for c in per_spec[specs[0]] if all(c in per_spec[s] for s in specs[1:])]
+    def same(a, b):
+        return sorted(a) == sorted(b)
+    for cand in sorted(passed[specs[-1]], key=len, reverse=True):
+        if all(any(same(cand, p) for p in passed[s]) for s in specs[:-1]):
+            return list(cand)
+    return []
 
 
 def write(role: str, found_cuts: list[str], version: str, spec: str, evidence: str, why: str,
-          path: Path = TICKETS) -> dict:
-    """A finished search on `spec` updates one role's ticket. Each spec's own
-    winning cuts are kept (per_spec); the ticket is the cuts every spec kept.
-    Searching a spec again replaces only that spec's entry."""
+          path: Path = TICKETS, kept_sets: list[list[str]] | None = None) -> dict:
+    """A finished search on `spec` updates one role's ticket. Recorded per spec:
+    its winning cuts (per_spec) and every set it judged and kept (passed). The
+    ticket is the biggest set every spec passed as a whole; `pending` says what
+    to run when a spec has not judged the newest winner. Searching a spec again
+    adds to its record."""
     data = load(path)
     old = data.get(role) or {}
     per = dict(old.get("per_spec") or {})
     whys = dict(old.get("why_per_spec") or {})
+    passed = {k: [list(x) for x in v] for k, v in (old.get("passed") or {}).items()}
     per[spec] = list(found_cuts)
     whys[spec] = why
-    data[role] = {"cli": old.get("cli", "claude" if role == "tester" else "codex"),
-                  "version": version or old.get("version", ""), "cuts": shared(per),
-                  "found": dt.date.today().isoformat(), "specs": list(per),
-                  "evidence": old.get("evidence", []) + [evidence], "per_spec": per, "why_per_spec": whys}
+    mine = passed.setdefault(spec, [])
+    for st in (kept_sets or []) + ([list(found_cuts)] if found_cuts else []):
+        if not any(sorted(st) == sorted(x) for x in mine):
+            mine.append(list(st))
+    cuts = shared(passed)
+    pending = [s for s in per if s != spec and not any(sorted(found_cuts) == sorted(x) for x in passed.get(s, []))]
+    entry = {"cli": old.get("cli", "claude" if role == "tester" else "codex"),
+             "version": version or old.get("version", ""), "cuts": cuts,
+             "found": dt.date.today().isoformat(), "specs": list(per),
+             "evidence": old.get("evidence", []) + [evidence], "per_spec": per, "passed": passed,
+             "why_per_spec": whys}
+    if pending and sorted(found_cuts) != sorted(cuts):
+        entry["pending"] = (f"{spec} kept {'+'.join(found_cuts)}, which {', '.join(pending)} has not judged as a "
+                            f"whole: search {pending[0]} with --start {','.join(found_cuts)}")
+    data[role] = entry
     head = []
     if path.is_file():
         for line in path.read_text(encoding="utf-8").splitlines():

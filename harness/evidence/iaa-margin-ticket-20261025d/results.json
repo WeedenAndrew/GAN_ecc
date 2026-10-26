@@ -1,0 +1,946 @@
+{
+  "spec": "C:\\Users\\andre\\Desktop\\projects\\GAN_ecc\\harness\\specs\\iaa-margin",
+  "mutants": [
+    {
+      "id": "m000",
+      "what": "line 29: return x -> return None"
+    },
+    {
+      "id": "m001",
+      "what": "line 5: return x -> return None"
+    },
+    {
+      "id": "m002",
+      "what": "line 7: not x -> x"
+    },
+    {
+      "id": "m003",
+      "what": "line 9: not x -> x"
+    },
+    {
+      "id": "m004",
+      "what": "line 12: Or -> And"
+    },
+    {
+      "id": "m005",
+      "what": "line 14: Or -> And"
+    },
+    {
+      "id": "m006",
+      "what": "line 21: Add -> Sub"
+    },
+    {
+      "id": "m007",
+      "what": "line 22: Eq -> NotEq"
+    },
+    {
+      "id": "m008",
+      "what": "line 26: Div -> Mult"
+    },
+    {
+      "id": "m009",
+      "what": "line 27: Sub -> Add"
+    },
+    {
+      "id": "m010",
+      "what": "line 5: And -> Or"
+    },
+    {
+      "id": "m011",
+      "what": "line 12: not x -> x"
+    },
+    {
+      "id": "m012",
+      "what": "line 12: not x -> x"
+    },
+    {
+      "id": "m013",
+      "what": "line 14: not x -> x"
+    },
+    {
+      "id": "m014",
+      "what": "line 14: not x -> x"
+    },
+    {
+      "id": "m015",
+      "what": "line 18: Or -> And"
+    },
+    {
+      "id": "m016",
+      "what": "line 22: 0 -> 1"
+    },
+    {
+      "id": "m017",
+      "what": "line 35: Div -> Mult"
+    },
+    {
+      "id": "m018",
+      "what": "line 36: Div -> Mult"
+    },
+    {
+      "id": "m019",
+      "what": "line 5: not x -> x"
+    },
+    {
+      "id": "m020",
+      "what": "line 12: GtE -> Gt"
+    },
+    {
+      "id": "m021",
+      "what": "line 14: GtE -> Gt"
+    },
+    {
+      "id": "m022",
+      "what": "line 18: not x -> x"
+    },
+    {
+      "id": "m023",
+      "what": "line 18: not x -> x"
+    },
+    {
+      "id": "m024",
+      "what": "line 12: 0 -> 1"
+    },
+    {
+      "id": "m025",
+      "what": "line 14: 0 -> 1"
+    },
+    {
+      "id": "m026",
+      "what": "line 18: Gt -> GtE"
+    },
+    {
+      "id": "m027",
+      "what": "line 18: 0 -> 1"
+    }
+  ],
+  "baseline_commands": {
+    "tester": "claude -p --model claude-sonnet-5-5 --effort medium --output-format json --strict-mcp-config --disallowedTools Read Write Edit Bash Glob Grep NotebookEdit WebFetch WebSearch Agent Task",
+    "builder": "C:/Users/andre/AppData/Roaming/npm/codex exec -m gpt-6.1-sol -c model_reasoning_effort=medium --sandbox read-only --skip-git-repo-check --ephemeral --json -"
+  },
+  "tester": {
+    "reference": 1.0,
+    "tolerance": 0.0,
+    "max_wrong_tests": 1,
+    "baseline_cost_usd": 0.08390969999999999,
+    "ticket_cost_usd": 0.018652099999999998,
+    "ticket_scores": [
+      1.0,
+      1.0
+    ],
+    "steps": [
+      {
+        "cut": "(start) safe-mode+no-slash-commands+short-system-prompt+boundary-tests",
+        "config": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests",
+        "scores": [
+          1.0,
+          1.0
+        ],
+        "cost_usd": 0.0212921,
+        "input_all": 6043.0,
+        "decision": "kept"
+      },
+      {
+        "cut": "no-tools",
+        "config": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+no-tools",
+        "scores": [
+          1.0,
+          1.0
+        ],
+        "cost_usd": 0.0438466,
+        "input_all": 2055.0,
+        "decision": "rejected: costs more ($0.044 against $0.021)"
+      },
+      {
+        "cut": "effort-low",
+        "config": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low",
+        "scores": [
+          1.0,
+          1.0
+        ],
+        "cost_usd": 0.018652099999999998,
+        "input_all": 6043.0,
+        "decision": "kept"
+      },
+      {
+        "cut": "few-tests",
+        "config": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+few-tests",
+        "scores": [
+          0.8214285714285714,
+          0.8214285714285714
+        ],
+        "cost_usd": 0.009271699999999999,
+        "input_all": 6039.0,
+        "decision": "rejected: mutation score 0.821 < 1.000"
+      },
+      {
+        "cut": "no-tools",
+        "config": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+no-tools",
+        "scores": [
+          1.0,
+          1.0
+        ],
+        "cost_usd": 0.025951600000000002,
+        "input_all": 2055.0,
+        "decision": "rejected: costs more ($0.026 against $0.019)"
+      }
+    ],
+    "ticket": [
+      "safe-mode",
+      "no-slash-commands",
+      "short-system-prompt",
+      "boundary-tests",
+      "effort-low"
+    ],
+    "ticket_command": "claude -p --safe-mode --disable-slash-commands --system-prompt 'You are a careful Python developer working from a written specification. Follow the instructions in the user message exactly. Print only what they ask for: no prose, no markdown fences, no explanation.' --append-system-prompt 'For every limit or condition in the specification, test the exact boundary value and the values just inside and just outside it, on both the valid and the invalid side.' --model claude-sonnet-5-5 --effort low --output-format json --strict-mcp-config --disallowedTools Read Write Edit Bash Glob Grep NotebookEdit WebFetch WebSearch Agent Task",
+    "final_scores": {
+      "baseline": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "safe-mode+no-slash-commands+short-system-prompt+boundary-tests": [
+        1.0,
+        1.0
+      ],
+      "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+no-tools": [
+        1.0,
+        1.0
+      ],
+      "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low": [
+        1.0,
+        1.0
+      ],
+      "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+few-tests": [
+        0.8214285714285714,
+        0.8214285714285714
+      ],
+      "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+no-tools": [
+        1.0,
+        1.0
+      ]
+    },
+    "unkilled": []
+  },
+  "loaded": [
+    {
+      "role": "tester",
+      "config": "baseline",
+      "rep": 1,
+      "key": "iaa-margin-ticket-20261025:baseline#1",
+      "loaded_from": "iaa-margin-ticket-20261025",
+      "cost_usd": 0.0854597,
+      "input_all": 21377,
+      "output": 1960,
+      "scored": true,
+      "usable": true,
+      "tests": 34,
+      "wrong_tests": 0,
+      "killed": 28
+    },
+    {
+      "role": "tester",
+      "config": "baseline",
+      "rep": 2,
+      "key": "iaa-margin-ticket-20261025:baseline#2",
+      "loaded_from": "iaa-margin-ticket-20261025",
+      "cost_usd": 0.0832417,
+      "input_all": 21380,
+      "output": 1737,
+      "scored": true,
+      "usable": true,
+      "tests": 32,
+      "wrong_tests": 0,
+      "killed": 28
+    },
+    {
+      "role": "tester",
+      "config": "baseline",
+      "rep": 3,
+      "key": "iaa-margin-ticket-20261025:baseline#3",
+      "loaded_from": "iaa-margin-ticket-20261025",
+      "cost_usd": 0.0830277,
+      "input_all": 21374,
+      "output": 1718,
+      "scored": true,
+      "usable": true,
+      "tests": 30,
+      "wrong_tests": 0,
+      "killed": 28
+    },
+    {
+      "role": "tester",
+      "config": "no-slash-commands+safe-mode+short-system-prompt+effort-low",
+      "rep": 1,
+      "key": "iaa-margin-ticket-20261025:no-slash-commands+safe-mode+short-system-prompt+effort-low#1",
+      "loaded_from": "iaa-margin-ticket-20261025",
+      "cost_usd": 0.0121887,
+      "input_all": 5987,
+      "output": 941,
+      "scored": true,
+      "usable": true,
+      "tests": 25,
+      "wrong_tests": 0,
+      "killed": 26
+    },
+    {
+      "role": "tester",
+      "config": "no-slash-commands+safe-mode+short-system-prompt+effort-low",
+      "rep": 2,
+      "key": "iaa-margin-ticket-20261025:no-slash-commands+safe-mode+short-system-prompt+effort-low#2",
+      "loaded_from": "iaa-margin-ticket-20261025",
+      "cost_usd": 0.011490700000000001,
+      "input_all": 5985,
+      "output": 872,
+      "scored": true,
+      "usable": true,
+      "tests": 25,
+      "wrong_tests": 0,
+      "killed": 26
+    },
+    {
+      "role": "tester",
+      "config": "no-tools+no-slash-commands",
+      "rep": 1,
+      "key": "iaa-margin-ticket-20261025b:no-tools+no-slash-commands#1",
+      "loaded_from": "iaa-margin-ticket-20261025b",
+      "cost_usd": 0.0408829,
+      "input_all": 6242,
+      "output": 1845,
+      "scored": true,
+      "usable": true,
+      "tests": 33,
+      "wrong_tests": 1,
+      "killed": 27
+    },
+    {
+      "role": "tester",
+      "config": "no-tools+no-slash-commands",
+      "rep": 2,
+      "key": "iaa-margin-ticket-20261025b:no-tools+no-slash-commands#2",
+      "loaded_from": "iaa-margin-ticket-20261025b",
+      "cost_usd": 0.0400669,
+      "input_all": 6233,
+      "output": 1767,
+      "scored": true,
+      "usable": true,
+      "tests": 32,
+      "wrong_tests": 0,
+      "killed": 27
+    },
+    {
+      "role": "tester",
+      "config": "no-tools+safe-mode",
+      "rep": 1,
+      "key": "iaa-margin-ticket-20261025b:no-tools+safe-mode#1",
+      "loaded_from": "iaa-margin-ticket-20261025b",
+      "cost_usd": 0.021015100000000002,
+      "input_all": 3457,
+      "output": 1909,
+      "scored": true,
+      "usable": true,
+      "tests": 34,
+      "wrong_tests": 0,
+      "killed": 27
+    },
+    {
+      "role": "tester",
+      "config": "no-tools+safe-mode",
+      "rep": 2,
+      "key": "iaa-margin-ticket-20261025b:no-tools+safe-mode#2",
+      "loaded_from": "iaa-margin-ticket-20261025b",
+      "cost_usd": 0.017983100000000002,
+      "input_all": 3459,
+      "output": 1605,
+      "scored": true,
+      "usable": true,
+      "tests": 29,
+      "wrong_tests": 0,
+      "killed": 27
+    },
+    {
+      "role": "tester",
+      "config": "no-tools+short-system-prompt+effort-low",
+      "rep": 1,
+      "key": "iaa-margin-ticket-20261025b:no-tools+short-system-prompt+effort-low#1",
+      "loaded_from": "iaa-margin-ticket-20261025b",
+      "cost_usd": 0.019897200000000004,
+      "input_all": 4075,
+      "output": 981,
+      "scored": true,
+      "usable": true,
+      "tests": 26,
+      "wrong_tests": 0,
+      "killed": 27
+    },
+    {
+      "role": "tester",
+      "config": "no-tools+short-system-prompt+effort-low",
+      "rep": 2,
+      "key": "iaa-margin-ticket-20261025b:no-tools+short-system-prompt+effort-low#2",
+      "loaded_from": "iaa-margin-ticket-20261025b",
+      "cost_usd": 0.0203652,
+      "input_all": 4077,
+      "output": 1027,
+      "scored": true,
+      "usable": true,
+      "tests": 27,
+      "wrong_tests": 0,
+      "killed": 27
+    },
+    {
+      "role": "tester",
+      "config": "no-tools+short-system-prompt+few-tests",
+      "rep": 1,
+      "key": "iaa-margin-ticket-20261025b:no-tools+short-system-prompt+few-tests#1",
+      "loaded_from": "iaa-margin-ticket-20261025b",
+      "cost_usd": 0.024754199999999997,
+      "input_all": 4123,
+      "output": 1467,
+      "scored": true,
+      "usable": true,
+      "tests": 16,
+      "wrong_tests": 0,
+      "killed": 23
+    },
+    {
+      "role": "tester",
+      "config": "no-tools+short-system-prompt+few-tests",
+      "rep": 2,
+      "key": "iaa-margin-ticket-20261025b:no-tools+short-system-prompt+few-tests#2",
+      "loaded_from": "iaa-margin-ticket-20261025b",
+      "cost_usd": 0.0176082,
+      "input_all": 4119,
+      "output": 754,
+      "scored": true,
+      "usable": true,
+      "tests": 17,
+      "wrong_tests": 0,
+      "killed": 26
+    },
+    {
+      "role": "tester",
+      "config": "no-tools+short-system-prompt+no-slash-commands",
+      "rep": 1,
+      "key": "iaa-margin-ticket-20261025b:no-tools+short-system-prompt+no-slash-commands#1",
+      "loaded_from": "iaa-margin-ticket-20261025b",
+      "cost_usd": 0.0254972,
+      "input_all": 4075,
+      "output": 1541,
+      "scored": true,
+      "usable": true,
+      "tests": 29,
+      "wrong_tests": 0,
+      "killed": 28
+    },
+    {
+      "role": "tester",
+      "config": "no-tools+short-system-prompt+no-slash-commands",
+      "rep": 2,
+      "key": "iaa-margin-ticket-20261025b:no-tools+short-system-prompt+no-slash-commands#2",
+      "loaded_from": "iaa-margin-ticket-20261025b",
+      "cost_usd": 0.0255972,
+      "input_all": 4075,
+      "output": 1551,
+      "scored": true,
+      "usable": true,
+      "tests": 28,
+      "wrong_tests": 0,
+      "killed": 27
+    },
+    {
+      "role": "tester",
+      "config": "no-tools+short-system-prompt+safe-mode",
+      "rep": 1,
+      "key": "iaa-margin-ticket-20261025b:no-tools+short-system-prompt+safe-mode#1",
+      "loaded_from": "iaa-margin-ticket-20261025b",
+      "cost_usd": 0.017795200000000004,
+      "input_all": 2002,
+      "output": 1600,
+      "scored": true,
+      "usable": true,
+      "tests": 30,
+      "wrong_tests": 0,
+      "killed": 28
+    },
+    {
+      "role": "tester",
+      "config": "no-tools+short-system-prompt+safe-mode",
+      "rep": 2,
+      "key": "iaa-margin-ticket-20261025b:no-tools+short-system-prompt+safe-mode#2",
+      "loaded_from": "iaa-margin-ticket-20261025b",
+      "cost_usd": 0.014007200000000001,
+      "input_all": 2000,
+      "output": 1222,
+      "scored": true,
+      "usable": true,
+      "tests": 28,
+      "wrong_tests": 0,
+      "killed": 27
+    },
+    {
+      "role": "tester",
+      "config": "no-tools+short-system-prompt",
+      "rep": 1,
+      "key": "iaa-margin-ticket-20261025b:no-tools+short-system-prompt#1",
+      "loaded_from": "iaa-margin-ticket-20261025b",
+      "cost_usd": 0.025647200000000002,
+      "input_all": 4075,
+      "output": 1556,
+      "scored": true,
+      "usable": true,
+      "tests": 29,
+      "wrong_tests": 0,
+      "killed": 28
+    },
+    {
+      "role": "tester",
+      "config": "no-tools+short-system-prompt",
+      "rep": 2,
+      "key": "iaa-margin-ticket-20261025b:no-tools+short-system-prompt#2",
+      "loaded_from": "iaa-margin-ticket-20261025b",
+      "cost_usd": 0.0258392,
+      "input_all": 4073,
+      "output": 1576,
+      "scored": true,
+      "usable": true,
+      "tests": 29,
+      "wrong_tests": 0,
+      "killed": 28
+    },
+    {
+      "role": "tester",
+      "config": "no-tools",
+      "rep": 1,
+      "key": "iaa-margin-ticket-20261025b:no-tools#1",
+      "loaded_from": "iaa-margin-ticket-20261025b",
+      "cost_usd": 0.0449469,
+      "input_all": 6233,
+      "output": 2255,
+      "scored": true,
+      "usable": true,
+      "tests": 42,
+      "wrong_tests": 0,
+      "killed": 28
+    },
+    {
+      "role": "tester",
+      "config": "no-tools",
+      "rep": 2,
+      "key": "iaa-margin-ticket-20261025b:no-tools#2",
+      "loaded_from": "iaa-margin-ticket-20261025b",
+      "cost_usd": 0.038782899999999995,
+      "input_all": 6242,
+      "output": 1635,
+      "scored": true,
+      "usable": true,
+      "tests": 30,
+      "wrong_tests": 0,
+      "killed": 28
+    }
+  ],
+  "rows": [
+    {
+      "exit": 0,
+      "input_all": 6043,
+      "cached": 6041,
+      "output": 2206,
+      "cost_usd": 0.046228000000000005,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 6041,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 2206,
+        "total_cost_usd": 0.046228000000000005
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests",
+      "rep": 0,
+      "warmup": true,
+      "key": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests#warmup1",
+      "answer": "",
+      "note": "warm-up: not judged"
+    },
+    {
+      "exit": 0,
+      "input_all": 6043,
+      "cached": 6041,
+      "output": 1717,
+      "cost_usd": 0.0199621,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 560,
+        "cache_read_input_tokens": 5481,
+        "output_tokens": 1717,
+        "total_cost_usd": 0.0199621
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests",
+      "rep": 1,
+      "warmup": false,
+      "key": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests#1",
+      "answer": "answers\\tester-safe-mode+no-slash-commands+short-system-prompt+boundary-tests-1\\test_feature.py",
+      "usable": true,
+      "tests": 44,
+      "wrong_tests": 0,
+      "killed": 28
+    },
+    {
+      "exit": 0,
+      "input_all": 6043,
+      "cached": 6041,
+      "output": 1983,
+      "cost_usd": 0.0226221,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 560,
+        "cache_read_input_tokens": 5481,
+        "output_tokens": 1983,
+        "total_cost_usd": 0.0226221
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests",
+      "rep": 2,
+      "warmup": false,
+      "key": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests#2",
+      "answer": "answers\\tester-safe-mode+no-slash-commands+short-system-prompt+boundary-tests-2\\test_feature.py",
+      "usable": true,
+      "tests": 41,
+      "wrong_tests": 0,
+      "killed": 28
+    },
+    {
+      "exit": 0,
+      "input_all": 2054,
+      "cached": 2052,
+      "output": 4138,
+      "cost_usd": 0.049592,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 2052,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 4138,
+        "total_cost_usd": 0.049592
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+no-tools",
+      "rep": 0,
+      "warmup": true,
+      "key": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+no-tools#warmup1",
+      "answer": "",
+      "note": "warm-up: not judged"
+    },
+    {
+      "exit": 0,
+      "input_all": 2056,
+      "cached": 2054,
+      "output": 3775,
+      "cost_usd": 0.0395506,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 408,
+        "cache_read_input_tokens": 1646,
+        "output_tokens": 3775,
+        "total_cost_usd": 0.0395506
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+no-tools",
+      "rep": 1,
+      "warmup": false,
+      "key": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+no-tools#1",
+      "answer": "answers\\tester-safe-mode+no-slash-commands+short-system-prompt+boundary-tests+no-tools-1\\test_feature.py",
+      "usable": true,
+      "tests": 62,
+      "wrong_tests": 0,
+      "killed": 28
+    },
+    {
+      "exit": 0,
+      "input_all": 2054,
+      "cached": 2052,
+      "output": 4635,
+      "cost_usd": 0.0481426,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 406,
+        "cache_read_input_tokens": 1646,
+        "output_tokens": 4635,
+        "total_cost_usd": 0.0481426
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+no-tools",
+      "rep": 2,
+      "warmup": false,
+      "key": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+no-tools#2",
+      "answer": "answers\\tester-safe-mode+no-slash-commands+short-system-prompt+boundary-tests+no-tools-2\\test_feature.py",
+      "usable": true,
+      "tests": 70,
+      "wrong_tests": 0,
+      "killed": 28
+    },
+    {
+      "exit": 0,
+      "input_all": 6043,
+      "cached": 6041,
+      "output": 1758,
+      "cost_usd": 0.020372099999999997,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 560,
+        "cache_read_input_tokens": 5481,
+        "output_tokens": 1758,
+        "total_cost_usd": 0.020372099999999997
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low",
+      "rep": 0,
+      "warmup": true,
+      "key": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low#warmup1",
+      "answer": "",
+      "note": "warm-up: not judged"
+    },
+    {
+      "exit": 0,
+      "input_all": 6045,
+      "cached": 6043,
+      "output": 1575,
+      "cost_usd": 0.0185501,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 562,
+        "cache_read_input_tokens": 5481,
+        "output_tokens": 1575,
+        "total_cost_usd": 0.0185501
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low",
+      "rep": 1,
+      "warmup": false,
+      "key": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low#1",
+      "answer": "answers\\tester-safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low-1\\test_feature.py",
+      "usable": true,
+      "tests": 37,
+      "wrong_tests": 0,
+      "killed": 28
+    },
+    {
+      "exit": 0,
+      "input_all": 6041,
+      "cached": 6039,
+      "output": 1597,
+      "cost_usd": 0.0187541,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 558,
+        "cache_read_input_tokens": 5481,
+        "output_tokens": 1597,
+        "total_cost_usd": 0.0187541
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low",
+      "rep": 2,
+      "warmup": false,
+      "key": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low#2",
+      "answer": "answers\\tester-safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low-2\\test_feature.py",
+      "usable": true,
+      "tests": 38,
+      "wrong_tests": 0,
+      "killed": 28
+    },
+    {
+      "exit": 0,
+      "input_all": 6037,
+      "cached": 6035,
+      "output": 653,
+      "cost_usd": 0.0158384,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 2231,
+        "cache_read_input_tokens": 3804,
+        "output_tokens": 653,
+        "total_cost_usd": 0.0158384
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+few-tests",
+      "rep": 0,
+      "warmup": true,
+      "key": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+few-tests#warmup1",
+      "answer": "",
+      "note": "warm-up: not judged"
+    },
+    {
+      "exit": 0,
+      "input_all": 6039,
+      "cached": 6037,
+      "output": 654,
+      "cost_usd": 0.009331699999999998,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 560,
+        "cache_read_input_tokens": 5477,
+        "output_tokens": 654,
+        "total_cost_usd": 0.009331699999999998
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+few-tests",
+      "rep": 1,
+      "warmup": false,
+      "key": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+few-tests#1",
+      "answer": "answers\\tester-safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+few-tests-1\\test_feature.py",
+      "usable": true,
+      "tests": 17,
+      "wrong_tests": 0,
+      "killed": 23
+    },
+    {
+      "exit": 0,
+      "input_all": 6039,
+      "cached": 6037,
+      "output": 642,
+      "cost_usd": 0.0092117,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 560,
+        "cache_read_input_tokens": 5477,
+        "output_tokens": 642,
+        "total_cost_usd": 0.0092117
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+few-tests",
+      "rep": 2,
+      "warmup": false,
+      "key": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+few-tests#2",
+      "answer": "answers\\tester-safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+few-tests-2\\test_feature.py",
+      "usable": true,
+      "tests": 17,
+      "wrong_tests": 0,
+      "killed": 23
+    },
+    {
+      "exit": 0,
+      "input_all": 2050,
+      "cached": 2048,
+      "output": 2693,
+      "cost_usd": 0.028706600000000006,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 402,
+        "cache_read_input_tokens": 1646,
+        "output_tokens": 2693,
+        "total_cost_usd": 0.028706600000000006
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+no-tools",
+      "rep": 0,
+      "warmup": true,
+      "key": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+no-tools#warmup1",
+      "answer": "",
+      "note": "warm-up: not judged"
+    },
+    {
+      "exit": 0,
+      "input_all": 2054,
+      "cached": 2052,
+      "output": 2456,
+      "cost_usd": 0.0263526,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 406,
+        "cache_read_input_tokens": 1646,
+        "output_tokens": 2456,
+        "total_cost_usd": 0.0263526
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+no-tools",
+      "rep": 1,
+      "warmup": false,
+      "key": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+no-tools#1",
+      "answer": "answers\\tester-safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+no-tools-1\\test_feature.py",
+      "usable": true,
+      "tests": 44,
+      "wrong_tests": 0,
+      "killed": 28
+    },
+    {
+      "exit": 0,
+      "input_all": 2056,
+      "cached": 2054,
+      "output": 2375,
+      "cost_usd": 0.025550600000000003,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 408,
+        "cache_read_input_tokens": 1646,
+        "output_tokens": 2375,
+        "total_cost_usd": 0.025550600000000003
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+no-tools",
+      "rep": 2,
+      "warmup": false,
+      "key": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+no-tools#2",
+      "answer": "answers\\tester-safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+no-tools-2\\test_feature.py",
+      "usable": true,
+      "tests": 55,
+      "wrong_tests": 1,
+      "killed": 28
+    }
+  ],
+  "tickets_written": {
+    "tester": {
+      "cli": "claude",
+      "version": "2.1.309",
+      "cuts": [
+        "no-slash-commands",
+        "safe-mode",
+        "short-system-prompt",
+        "effort-low"
+      ],
+      "found": "2026-10-25",
+      "specs": [
+        "prompt-compression-experiment",
+        "iaa-margin"
+      ],
+      "evidence": [
+        "harness/evidence/prompt-compression-experiment-ticket-tester",
+        "harness/evidence/prompt-compression-experiment-ticket-tester3",
+        "harness/evidence/iaa-margin-ticket-20261025b",
+        "harness/evidence/iaa-margin-ticket-20261025d"
+      ],
+      "per_spec": {
+        "prompt-compression-experiment": [
+          "no-slash-commands",
+          "safe-mode",
+          "short-system-prompt",
+          "effort-low"
+        ],
+        "iaa-margin": [
+          "safe-mode",
+          "no-slash-commands",
+          "short-system-prompt",
+          "boundary-tests",
+          "effort-low"
+        ]
+      },
+      "why_per_spec": {
+        "prompt-compression-experiment": "warm cost $0.044 against $0.177 (-75%), bugs caught 73 and 72 of 80 against 71, 70, 71, no wrong tests",
+        "iaa-margin": "iaa-margin: cost $0.019 against $0.084, mutation scores [1.0, 1.0] against 1.000"
+      }
+    }
+  }
+}

@@ -61,8 +61,12 @@ The options:
   code against every suite, with no calls.
 
 **3. Adopt it.** `--write-ticket` updates `tickets.toml` only when the search
-finishes. When the ticket already has evidence from another spec, it keeps
-only the cuts **both** specs passed.
+finishes. It records every set of cuts the search judged as a whole and kept
+(`passed`). The ticket is the biggest set **every** spec passed as a whole: cuts
+interact (on iaa-margin, four cuts together missed two bugs that the same four
+plus `boundary-tests` caught), so cuts that each spec kept separately prove
+nothing together. When no set has passed every spec, the ticket is the plain
+baseline, and `pending` names the search that would settle it.
 
 ## What a cut must pass
 

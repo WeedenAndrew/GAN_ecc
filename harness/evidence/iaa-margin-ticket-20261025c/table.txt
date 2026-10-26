@@ -1,0 +1,9 @@
+TESTER  reference mutation score 1.000, tolerance 0.000, wrong tests at most 1
+cut                        input (mean)  cost $  scores  decision
+(start) short-system-prompt+boundary-tests        19218   0.091  [1.0, 1.0]  rejected: costs more ($0.091 against $0.084)
+STOPPED: the --start setup no longer passes against the baseline: rejected: costs more ($0.091 against $0.084)
+
+winning ticket: (the baseline: no cut passed)
+  command: 
+final mutation scores (against every suite seen): baseline [1.0, 1.0, 1.0]
+
