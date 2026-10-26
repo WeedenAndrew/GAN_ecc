@@ -1,0 +1,66 @@
+   tester  claude-sonnet-5-5 (medium)    builder gpt-6.1-sol (medium)    agents: plain baseline (GAN_LEAN=0)
+   loaded  iaa-margin-ticket-20261025:baseline#1
+   loaded  iaa-margin-ticket-20261025:baseline#2
+   loaded  iaa-margin-ticket-20261025:baseline#3
+   loaded  iaa-margin-ticket-20261025:no-slash-commands+safe-mode+short-system-prompt+effort-low#1
+   loaded  iaa-margin-ticket-20261025:no-slash-commands+safe-mode+short-system-prompt+effort-low#2
+   planting bugs: 28 mutants of the known-good code
+   scored  iaa-margin-ticket-20261025:baseline#1                        bugs caught 28/28, wrong tests 0
+   scored  iaa-margin-ticket-20261025:baseline#2                        bugs caught 28/28, wrong tests 0
+   scored  iaa-margin-ticket-20261025:baseline#3                        bugs caught 28/28, wrong tests 0
+   scored  iaa-margin-ticket-20261025:no-slash-commands+safe-mode+short-system-prompt+effort-low#1 bugs caught 26/28, wrong tests 0
+   scored  iaa-margin-ticket-20261025:no-slash-commands+safe-mode+short-system-prompt+effort-low#2 bugs caught 26/28, wrong tests 0
+   baseline: 3 answers loaded from an earlier search, no new calls
+   wrong tests in the baseline's record: [0, 0, 0, 1, 0] (2 from the probe); bar 1
+   baseline mutation scores [1.0, 1.0, 1.0]: reference 1.000, tolerance 0.000 (its own spread); wrong tests at most 1
+   tester  no-tools                                     warmup1: input 6242, cache write 5591 read 649, output 2680, $0.049  warm-up: not judged
+   tester  no-tools                                           1: input 6233, cache write 5582 read 649, output 2255, $0.045, bugs caught 28/28, wrong tests 0
+   tester  no-tools                                           2: input 6242, cache write 5591 read 649, output 1635, $0.039, bugs caught 28/28, wrong tests 0
+   cut no-tools: kept
+   tester  no-tools+no-slash-commands                   warmup1: input 6242, cache write 5591 read 649, output 1810, $0.041  warm-up: not judged
+   tester  no-tools+no-slash-commands                         1: input 6242, cache write 5591 read 649, output 1845, $0.041, bugs caught 27/28, wrong tests 1
+   tester  no-tools+no-slash-commands                         2: input 6233, cache write 5582 read 649, output 1767, $0.040, bugs caught 27/28, wrong tests 0
+   cut no-slash-commands: rejected: mutation score 0.964 < 1.000
+   tester  no-tools+safe-mode                           warmup1: input 3461, cache write 2810 read 649, output 1848, $0.030  warm-up: not judged
+   tester  no-tools+safe-mode                                 1: input 3457, cache write 404 read 3051, output 1909, $0.021, bugs caught 27/28, wrong tests 0
+   tester  no-tools+safe-mode                                 2: input 3459, cache write 406 read 3051, output 1605, $0.018, bugs caught 27/28, wrong tests 0
+   cut safe-mode: rejected: mutation score 0.964 < 1.000
+   tester  no-tools+short-system-prompt                 warmup1: input 4077, cache write 4075 read 0, output 1944, $0.036  warm-up: not judged
+   tester  no-tools+short-system-prompt                       1: input 4075, cache write 2481 read 1592, output 1556, $0.026, bugs caught 28/28, wrong tests 0
+   tester  no-tools+short-system-prompt                       2: input 4073, cache write 2479 read 1592, output 1576, $0.026, bugs caught 28/28, wrong tests 0
+   cut short-system-prompt: kept
+   tester  no-tools+short-system-prompt+effort-low      warmup1: input 4073, cache write 2479 read 1592, output 1088, $0.021  warm-up: not judged
+   tester  no-tools+short-system-prompt+effort-low            1: input 4075, cache write 2481 read 1592, output 981, $0.020, bugs caught 27/28, wrong tests 0
+   tester  no-tools+short-system-prompt+effort-low            2: input 4077, cache write 2483 read 1592, output 1027, $0.020, bugs caught 27/28, wrong tests 0
+   cut effort-low: rejected: mutation score 0.964 < 1.000
+   tester  no-tools+short-system-prompt+few-tests       warmup1: input 4127, cache write 4125 read 0, output 770, $0.024  warm-up: not judged
+   tester  no-tools+short-system-prompt+few-tests             1: input 4123, cache write 2479 read 1642, output 1467, $0.025, bugs caught 23/28, wrong tests 0
+   tester  no-tools+short-system-prompt+few-tests             2: input 4119, cache write 2475 read 1642, output 754, $0.018, bugs caught 26/28, wrong tests 0
+   cut few-tests: rejected: mutation score 0.875 < 1.000
+   tester  no-tools+short-system-prompt+no-slash-commands warmup1: input 4075, cache write 2481 read 1592, output 1647, $0.027  warm-up: not judged
+   tester  no-tools+short-system-prompt+no-slash-commands       1: input 4075, cache write 2481 read 1592, output 1541, $0.025, bugs caught 28/28, wrong tests 0
+   tester  no-tools+short-system-prompt+no-slash-commands       2: input 4075, cache write 2481 read 1592, output 1551, $0.026, bugs caught 27/28, wrong tests 0
+   cut no-slash-commands: rejected: mutation score 0.982 < 1.000
+   tester  no-tools+short-system-prompt+safe-mode       warmup1: input 2000, cache write 406 read 1592, output 1619, $0.018  warm-up: not judged
+   tester  no-tools+short-system-prompt+safe-mode             1: input 2002, cache write 408 read 1592, output 1600, $0.018, bugs caught 28/28, wrong tests 0
+   tester  no-tools+short-system-prompt+safe-mode             2: input 2000, cache write 406 read 1592, output 1222, $0.014, bugs caught 27/28, wrong tests 0
+   cut safe-mode: rejected: mutation score 0.982 < 1.000
+   ticket written (tickets.toml): tester = short-system-prompt  (only the cuts every spec passed)
+
+TESTER  reference mutation score 1.000, tolerance 0.000, wrong tests at most 1
+cut                        input (mean)  cost $  scores  decision
+no-tools                           6238   0.042  [1.0, 1.0]  kept
+no-slash-commands                  6238   0.040  [0.964, 0.964]  rejected: mutation score 0.964 < 1.000
+safe-mode                          3458   0.019  [0.964, 0.964]  rejected: mutation score 0.964 < 1.000
+short-system-prompt                4074   0.026  [1.0, 1.0]  kept
+effort-low                         4076   0.020  [0.964, 0.964]  rejected: mutation score 0.964 < 1.000
+few-tests                          4121   0.021  [0.821, 0.929]  rejected: mutation score 0.875 < 1.000
+no-slash-commands                  4075   0.026  [1.0, 0.964]  rejected: mutation score 0.982 < 1.000
+safe-mode                          2001   0.016  [1.0, 0.964]  rejected: mutation score 0.982 < 1.000
+winning ticket: no-tools + short-system-prompt
+  command: claude -p --tools '' --system-prompt 'You are a careful Python developer working from a written specification. Follow the instructions in the user message exactly. Print only what they ask for: no prose, no markdown fences, no explanation.' --model claude-sonnet-5-5 --effort medium --output-format json --strict-mcp-config --disallowedTools Read Write Edit Bash Glob Grep NotebookEdit WebFetch WebSearch Agent Task
+final mutation scores (against every suite seen): baseline [1.0, 1.0, 1.0]; no-tools [1.0, 1.0]; no-tools+no-slash-commands [0.964, 0.964]; no-tools+safe-mode [0.964, 0.964]; no-tools+short-system-prompt [1.0, 1.0]; no-tools+short-system-prompt+effort-low [0.964, 0.964]; no-tools+short-system-prompt+few-tests [0.821, 0.929]; no-tools+short-system-prompt+no-slash-commands [1.0, 0.964]; no-tools+short-system-prompt+safe-mode [1.0, 0.964]
+
+
+   saved: harness\evidence\iaa-margin-ticket-20261025b
+   The answers in harness\evidence\iaa-margin-ticket-20261025b\answers are tests and code for this spec: the loop refuses iaa-margin until they are moved off this machine.

@@ -131,7 +131,8 @@ class Search:
         rj = folder / "results.json"
         if rj.is_file():
             for r in json.loads(rj.read_text(encoding="utf-8")).get("rows", []):
-                costs[(r.get("config"), r.get("rep"))] = r
+                if r.get("role") == "tester" and not r.get("warmup"):   # a builder row shares the names
+                    costs[(r.get("config"), r.get("rep"))] = r
         for config, rep, f in answer_dirs(folder, "tester"):
             code = f.read_text(encoding="utf-8")
             key = f"{folder.name}:{config}#{rep}"

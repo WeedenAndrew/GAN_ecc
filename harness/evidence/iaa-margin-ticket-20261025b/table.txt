@@ -1,0 +1,14 @@
+TESTER  reference mutation score 1.000, tolerance 0.000, wrong tests at most 1
+cut                        input (mean)  cost $  scores  decision
+no-tools                           6238   0.042  [1.0, 1.0]  kept
+no-slash-commands                  6238   0.040  [0.964, 0.964]  rejected: mutation score 0.964 < 1.000
+safe-mode                          3458   0.019  [0.964, 0.964]  rejected: mutation score 0.964 < 1.000
+short-system-prompt                4074   0.026  [1.0, 1.0]  kept
+effort-low                         4076   0.020  [0.964, 0.964]  rejected: mutation score 0.964 < 1.000
+few-tests                          4121   0.021  [0.821, 0.929]  rejected: mutation score 0.875 < 1.000
+no-slash-commands                  4075   0.026  [1.0, 0.964]  rejected: mutation score 0.982 < 1.000
+safe-mode                          2001   0.016  [1.0, 0.964]  rejected: mutation score 0.982 < 1.000
+winning ticket: no-tools + short-system-prompt
+  command: claude -p --tools '' --system-prompt 'You are a careful Python developer working from a written specification. Follow the instructions in the user message exactly. Print only what they ask for: no prose, no markdown fences, no explanation.' --model claude-sonnet-5-5 --effort medium --output-format json --strict-mcp-config --disallowedTools Read Write Edit Bash Glob Grep NotebookEdit WebFetch WebSearch Agent Task
+final mutation scores (against every suite seen): baseline [1.0, 1.0, 1.0]; no-tools [1.0, 1.0]; no-tools+no-slash-commands [0.964, 0.964]; no-tools+safe-mode [0.964, 0.964]; no-tools+short-system-prompt [1.0, 1.0]; no-tools+short-system-prompt+effort-low [0.964, 0.964]; no-tools+short-system-prompt+few-tests [0.821, 0.929]; no-tools+short-system-prompt+no-slash-commands [1.0, 0.964]; no-tools+short-system-prompt+safe-mode [1.0, 0.964]
+

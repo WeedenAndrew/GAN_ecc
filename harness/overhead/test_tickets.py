@@ -23,22 +23,40 @@ BUILDER = ("/c/npm/codex exec -m gpt-6.1-sol -c model_reasoning_effort=medium --
            "--skip-git-repo-check --ephemeral --json -")
 
 
+def marks(role: str, names: list[str]) -> list[str]:
+    """For each cut, the word that shows it is in a command: its first flag,
+    or for a replace cut the replacement."""
+    vs = tickets.variants()
+    out = []
+    for n in names:
+        v = vs[(role, n)]
+        if v.get("replace"):
+            out.append(v["replace"][1])
+        else:   # its first word that is not a bare `-c`, which the baseline has too
+            words = shlex.split(v["extra"].replace("{OVERHEAD}", HERE.as_posix()))
+            out.append(next(w for w in words if w != "-c"))
+    return out
+
+
 def test_the_real_tickets_name_real_cuts_and_build_the_commands_the_search_measured():
-    t = shlex.split(tickets.command("tester", TESTER))
-    assert t[:2] == ["claude", "-p"] and t[-1] == "Task", t
-    for flag in ("--disable-slash-commands", "--safe-mode", "--system-prompt"):
-        assert flag in t, (flag, t)
-    assert t[t.index("--effort") + 1] == "low" and t.count("--effort") == 1, t
-    assert "--tools" not in t, "the search rejected --tools '' three times"
-    b = shlex.split(tickets.command("builder", BUILDER))
-    assert b[:2] == ["/c/npm/codex", "exec"] and b[-1] == "-", b
-    for flag in ("--ignore-user-config",):
-        assert flag in b, b
-    assert [b[i + 1] for i, w in enumerate(b) if w == "--disable"] == ["shell_tool", "multi_agent", "apps"], b
-    mif = next(w for w in b if w.startswith("model_instructions_file="))
-    assert Path(mif.split("=", 1)[1].strip('"')).is_file(), mif
-    data = tomllib.loads((HERE / "tickets.toml").read_text(encoding="utf-8"))
+    data = tickets.load()
+    base = {"tester": TESTER, "builder": BUILDER}
     for role in ("tester", "builder"):
+        cmd = tickets.command(role, base[role])
+        words = shlex.split(cmd)
+        assert words[:2] == (["claude", "-p"] if role == "tester" else ["/c/npm/codex", "exec"]), words
+        assert words[-1] == ("Task" if role == "tester" else "-"), words
+        for n, m in zip(data[role]["cuts"], marks(role, data[role]["cuts"])):
+            assert m in cmd, f"{role} ticket cut {n} ({m}) is not in the command"
+        others = [v["name"] for (r, _), v in tickets.variants().items()
+                  if r == role and v["name"] not in data[role]["cuts"] and "together" not in v.get("source", "")
+                  and v["name"] != "all-three-lean"]
+        for n, m in zip(others, marks(role, others)):
+            if all(m != t for t in marks(role, data[role]["cuts"])):
+                assert m not in words, f"{role}: {n} ({m}) is not in the ticket but is in the command"
+        for w in words:
+            if w.startswith("model_instructions_file="):
+                assert Path(w.split("=", 1)[1].strip('"')).is_file(), w
         for ev in data[role]["evidence"]:
             assert (HARNESS.parent / ev).is_dir(), f"{role} ticket evidence missing: {ev}"
 
@@ -61,10 +79,19 @@ def test_a_finished_search_writes_the_ticket_and_a_second_spec_keeps_only_the_sh
     assert e["cuts"] == ["b", "c"], "a cut the second spec rejected is dropped; one only it found is not added"
     assert e["specs"] == ["spec-one", "spec-two"] and e["evidence"] == ["harness/evidence/one", "harness/evidence/two"]
     assert e["version"] == "2.1.310"
-    e = tickets.write("tester", ["c"], "2.1.310", "spec-two", "harness/evidence/three", "again", path=path)
-    assert e["cuts"] == ["c"], "the same spec searched again replaces its result"
+    # searching spec-two again replaces ONLY spec-two's entry: spec-one's evidence still counts
+    e = tickets.write("tester", ["a", "c", "d"], "2.1.310", "spec-two", "harness/evidence/three", "again", path=path)
+    assert e["per_spec"] == {"spec-one": ["a", "b", "c"], "spec-two": ["a", "c", "d"]}, e["per_spec"]
+    assert e["cuts"] == ["a", "c"] and e["specs"] == ["spec-one", "spec-two"], e
+    assert e["why_per_spec"] == {"spec-one": "first", "spec-two": "again"}, e["why_per_spec"]
     text = path.read_text(encoding="utf-8")
-    assert text.startswith("# a header that must survive") and tomllib.loads(text)["tester"]["cuts"] == ["c"]
+    assert text.startswith("# a header that must survive")
+    loaded = tomllib.loads(text)["tester"]
+    assert loaded["cuts"] == ["a", "c"] and loaded["per_spec"]["spec-one"] == ["a", "b", "c"], loaded
+    # the real file: its ticket is exactly what its specs share
+    real = tickets.load()
+    for role in ("tester", "builder"):
+        assert real[role]["cuts"] == tickets.shared(real[role]["per_spec"]), role
 
 
 def _rounds_sh(tmp_path, **env):
@@ -90,11 +117,14 @@ def _rounds_sh(tmp_path, **env):
 def test_rounds_sh_runs_the_tickets_by_default_the_baseline_with_gan_lean_0_and_leaves_given_commands_alone(tmp_path):
     p, c = _rounds_sh(tmp_path)
     assert p.returncode == 0, p.stdout + p.stderr
-    assert "agents: lean" in p.stdout and "--safe-mode" in c["tester"] and "--effort low" in c["tester"], c
-    assert "--ignore-user-config" in c["builder"] and "WARNING" not in p.stderr, (c, p.stderr)
+    data = tickets.load()
+    tm, bm = marks("tester", data["tester"]["cuts"]), marks("builder", data["builder"]["cuts"])
+    assert "agents: lean" in p.stdout and all(m in c["tester"] for m in tm), (tm, c)
+    assert all(m in c["builder"] for m in bm) and "WARNING" not in p.stderr, (bm, c, p.stderr)
     p, c = _rounds_sh(tmp_path, GAN_LEAN="0")
-    assert "plain baseline" in p.stdout and "--safe-mode" not in c["tester"] and "--effort medium" in c["tester"], c
-    assert "--ignore-user-config" not in c["builder"], c
+    assert "plain baseline" in p.stdout and "--effort medium" in c["tester"], c
+    assert not any(m in c["tester"] for m in tm if m != "--effort medium"), c
+    assert not any(m in c["builder"] for m in bm), c
     p, c = _rounds_sh(tmp_path, GAN_TESTER_CMD="my tester -p", GAN_BUILDER_CMD="my builder exec -")
     assert c == {"tester": "my tester -p", "builder": "my builder exec -"}, c
 
@@ -103,5 +133,6 @@ def test_rounds_sh_warns_before_any_call_when_a_cli_changed(tmp_path):
     p, c = _rounds_sh(tmp_path, CLAUDE_V="2.2.0")
     assert p.returncode == 0, p.stdout + p.stderr
     assert "WARNING (Lean-Agents) tester" in p.stderr and "2.2.0" in p.stderr, p.stderr
-    assert "--safe-mode" in c["tester"], "a stale ticket is still used (the DoD's default)"
+    assert all(m in c["tester"] for m in marks("tester", tickets.load()["tester"]["cuts"])), \
+        "a stale ticket is still used (the DoD's default)"
     assert "builder" not in p.stderr.split("WARNING (Lean-Agents) tester", 1)[1].split("\n")[0]

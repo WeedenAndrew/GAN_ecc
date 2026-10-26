@@ -76,3 +76,12 @@ role = "tester"
 name = "few-tests"
 extra = "--append-system-prompt 'Write the fewest tests that still check every requirement, error and edge case in the specification. Do not write two tests that check the same thing.'"
 source = "claude-help.txt:26  --append-system-prompt <prompt>  Append a system prompt to the default system prompt"
+
+# --- Lean-Agents (2026-10-25): a cut that adds back what the lean tester lost on iaa-margin ---
+# The lean tests there skipped valid-side boundaries (costs of exactly 0, a price of 1).
+
+[[variant]]
+role = "tester"
+name = "boundary-tests"
+extra = "--append-system-prompt 'For every limit or condition in the specification, test the exact boundary value and the values just inside and just outside it, on both the valid and the invalid side.'"
+source = "claude-help.txt:26  --append-system-prompt <prompt>  Append a system prompt to the default system prompt"

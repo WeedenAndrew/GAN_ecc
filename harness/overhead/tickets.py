@@ -100,29 +100,36 @@ def check(role: str, version_text: str, tickets: dict | None = None) -> str:
 
 
 def _toml_value(v) -> str:
+    if isinstance(v, dict):             # an inline table, on one line (TOML 1.0)
+        return "{ " + ", ".join(f"{_toml_value(k)} = {_toml_value(x)}" for k, x in v.items()) + " }"
     if isinstance(v, list):
         return "[" + ", ".join(_toml_value(x) for x in v) + "]"
     return '"' + str(v).replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+def shared(per_spec: dict[str, list[str]]) -> list[str]:
+    """The cuts EVERY spec's search kept, in the order the first spec kept them."""
+    specs = list(per_spec)
+    if not specs:
+        return []
+    return [c for c in per_spec[specs[0]] if all(c in per_spec[s] for s in specs[1:])]
+
+
 def write(role: str, found_cuts: list[str], version: str, spec: str, evidence: str, why: str,
           path: Path = TICKETS) -> dict:
-    """A finished search updates one role's ticket. When the ticket already has
-    evidence from ANOTHER spec, only the cuts both specs passed are kept (the
-    existing order); the specs and evidence are added. Returns the new entry."""
+    """A finished search on `spec` updates one role's ticket. Each spec's own
+    winning cuts are kept (per_spec); the ticket is the cuts every spec kept.
+    Searching a spec again replaces only that spec's entry."""
     data = load(path)
-    old = data.get(role)
-    if old and spec not in old.get("specs", []):
-        cuts = [c for c in old.get("cuts", []) if c in found_cuts]
-        specs = old.get("specs", []) + [spec]
-        evidence_l = old.get("evidence", []) + [evidence]
-        why = (old.get("why", "") + " | " + why).strip(" |")
-    else:
-        cuts, specs = list(found_cuts), [spec]
-        evidence_l = (old.get("evidence", []) if old else []) + [evidence]
-    data[role] = {"cli": (old or {}).get("cli", "claude" if role == "tester" else "codex"),
-                  "version": version or (old or {}).get("version", ""), "cuts": cuts,
-                  "found": dt.date.today().isoformat(), "specs": specs, "evidence": evidence_l, "why": why}
+    old = data.get(role) or {}
+    per = dict(old.get("per_spec") or {})
+    whys = dict(old.get("why_per_spec") or {})
+    per[spec] = list(found_cuts)
+    whys[spec] = why
+    data[role] = {"cli": old.get("cli", "claude" if role == "tester" else "codex"),
+                  "version": version or old.get("version", ""), "cuts": shared(per),
+                  "found": dt.date.today().isoformat(), "specs": list(per),
+                  "evidence": old.get("evidence", []) + [evidence], "per_spec": per, "why_per_spec": whys}
     head = []
     if path.is_file():
         for line in path.read_text(encoding="utf-8").splitlines():

@@ -1,0 +1,942 @@
+{
+  "spec": "C:\\Users\\andre\\Desktop\\projects\\GAN_ecc\\harness\\specs\\iaa-margin",
+  "mutants": [
+    {
+      "id": "m000",
+      "what": "line 29: return x -> return None"
+    },
+    {
+      "id": "m001",
+      "what": "line 5: return x -> return None"
+    },
+    {
+      "id": "m002",
+      "what": "line 7: not x -> x"
+    },
+    {
+      "id": "m003",
+      "what": "line 9: not x -> x"
+    },
+    {
+      "id": "m004",
+      "what": "line 12: Or -> And"
+    },
+    {
+      "id": "m005",
+      "what": "line 14: Or -> And"
+    },
+    {
+      "id": "m006",
+      "what": "line 21: Add -> Sub"
+    },
+    {
+      "id": "m007",
+      "what": "line 22: Eq -> NotEq"
+    },
+    {
+      "id": "m008",
+      "what": "line 26: Div -> Mult"
+    },
+    {
+      "id": "m009",
+      "what": "line 27: Sub -> Add"
+    },
+    {
+      "id": "m010",
+      "what": "line 5: And -> Or"
+    },
+    {
+      "id": "m011",
+      "what": "line 12: not x -> x"
+    },
+    {
+      "id": "m012",
+      "what": "line 12: not x -> x"
+    },
+    {
+      "id": "m013",
+      "what": "line 14: not x -> x"
+    },
+    {
+      "id": "m014",
+      "what": "line 14: not x -> x"
+    },
+    {
+      "id": "m015",
+      "what": "line 18: Or -> And"
+    },
+    {
+      "id": "m016",
+      "what": "line 22: 0 -> 1"
+    },
+    {
+      "id": "m017",
+      "what": "line 35: Div -> Mult"
+    },
+    {
+      "id": "m018",
+      "what": "line 36: Div -> Mult"
+    },
+    {
+      "id": "m019",
+      "what": "line 5: not x -> x"
+    },
+    {
+      "id": "m020",
+      "what": "line 12: GtE -> Gt"
+    },
+    {
+      "id": "m021",
+      "what": "line 14: GtE -> Gt"
+    },
+    {
+      "id": "m022",
+      "what": "line 18: not x -> x"
+    },
+    {
+      "id": "m023",
+      "what": "line 18: not x -> x"
+    },
+    {
+      "id": "m024",
+      "what": "line 12: 0 -> 1"
+    },
+    {
+      "id": "m025",
+      "what": "line 14: 0 -> 1"
+    },
+    {
+      "id": "m026",
+      "what": "line 18: Gt -> GtE"
+    },
+    {
+      "id": "m027",
+      "what": "line 18: 0 -> 1"
+    }
+  ],
+  "baseline_commands": {
+    "tester": "claude -p --model claude-sonnet-5-5 --effort medium --output-format json --strict-mcp-config --disallowedTools Read Write Edit Bash Glob Grep NotebookEdit WebFetch WebSearch Agent Task",
+    "builder": "C:/Users/andre/AppData/Roaming/npm/codex exec -m gpt-6.1-sol -c model_reasoning_effort=medium --sandbox read-only --skip-git-repo-check --ephemeral --json -"
+  },
+  "tester": {
+    "reference": 1.0,
+    "tolerance": 0.0,
+    "max_wrong_tests": 1,
+    "baseline_cost_usd": null,
+    "ticket_cost_usd": 0.0257432,
+    "ticket_scores": [
+      1.0,
+      1.0
+    ],
+    "steps": [
+      {
+        "cut": "no-tools",
+        "config": "no-tools",
+        "scores": [
+          1.0,
+          1.0
+        ],
+        "cost_usd": 0.0418649,
+        "input_all": 6237.5,
+        "decision": "kept"
+      },
+      {
+        "cut": "no-slash-commands",
+        "config": "no-tools+no-slash-commands",
+        "scores": [
+          0.9642857142857143,
+          0.9642857142857143
+        ],
+        "cost_usd": 0.0404749,
+        "input_all": 6237.5,
+        "decision": "rejected: mutation score 0.964 < 1.000"
+      },
+      {
+        "cut": "safe-mode",
+        "config": "no-tools+safe-mode",
+        "scores": [
+          0.9642857142857143,
+          0.9642857142857143
+        ],
+        "cost_usd": 0.019499100000000002,
+        "input_all": 3458.0,
+        "decision": "rejected: mutation score 0.964 < 1.000"
+      },
+      {
+        "cut": "short-system-prompt",
+        "config": "no-tools+short-system-prompt",
+        "scores": [
+          1.0,
+          1.0
+        ],
+        "cost_usd": 0.0257432,
+        "input_all": 4074.0,
+        "decision": "kept"
+      },
+      {
+        "cut": "effort-low",
+        "config": "no-tools+short-system-prompt+effort-low",
+        "scores": [
+          0.9642857142857143,
+          0.9642857142857143
+        ],
+        "cost_usd": 0.020131200000000002,
+        "input_all": 4076.0,
+        "decision": "rejected: mutation score 0.964 < 1.000"
+      },
+      {
+        "cut": "few-tests",
+        "config": "no-tools+short-system-prompt+few-tests",
+        "scores": [
+          0.8214285714285714,
+          0.9285714285714286
+        ],
+        "cost_usd": 0.021181199999999997,
+        "input_all": 4121.0,
+        "decision": "rejected: mutation score 0.875 < 1.000"
+      },
+      {
+        "cut": "no-slash-commands",
+        "config": "no-tools+short-system-prompt+no-slash-commands",
+        "scores": [
+          1.0,
+          0.9642857142857143
+        ],
+        "cost_usd": 0.0255472,
+        "input_all": 4075.0,
+        "decision": "rejected: mutation score 0.982 < 1.000"
+      },
+      {
+        "cut": "safe-mode",
+        "config": "no-tools+short-system-prompt+safe-mode",
+        "scores": [
+          1.0,
+          0.9642857142857143
+        ],
+        "cost_usd": 0.015901200000000004,
+        "input_all": 2001.0,
+        "decision": "rejected: mutation score 0.982 < 1.000"
+      }
+    ],
+    "ticket": [
+      "no-tools",
+      "short-system-prompt"
+    ],
+    "ticket_command": "claude -p --tools '' --system-prompt 'You are a careful Python developer working from a written specification. Follow the instructions in the user message exactly. Print only what they ask for: no prose, no markdown fences, no explanation.' --model claude-sonnet-5-5 --effort medium --output-format json --strict-mcp-config --disallowedTools Read Write Edit Bash Glob Grep NotebookEdit WebFetch WebSearch Agent Task",
+    "final_scores": {
+      "baseline": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "no-tools": [
+        1.0,
+        1.0
+      ],
+      "no-tools+no-slash-commands": [
+        0.9642857142857143,
+        0.9642857142857143
+      ],
+      "no-tools+safe-mode": [
+        0.9642857142857143,
+        0.9642857142857143
+      ],
+      "no-tools+short-system-prompt": [
+        1.0,
+        1.0
+      ],
+      "no-tools+short-system-prompt+effort-low": [
+        0.9642857142857143,
+        0.9642857142857143
+      ],
+      "no-tools+short-system-prompt+few-tests": [
+        0.8214285714285714,
+        0.9285714285714286
+      ],
+      "no-tools+short-system-prompt+no-slash-commands": [
+        1.0,
+        0.9642857142857143
+      ],
+      "no-tools+short-system-prompt+safe-mode": [
+        1.0,
+        0.9642857142857143
+      ]
+    },
+    "unkilled": []
+  },
+  "loaded": [
+    {
+      "role": "tester",
+      "config": "baseline",
+      "rep": 1,
+      "key": "iaa-margin-ticket-20261025:baseline#1",
+      "loaded_from": "iaa-margin-ticket-20261025",
+      "cost_usd": null,
+      "input_all": 18726,
+      "output": 389,
+      "scored": true,
+      "usable": true,
+      "tests": 34,
+      "wrong_tests": 0,
+      "killed": 28
+    },
+    {
+      "role": "tester",
+      "config": "baseline",
+      "rep": 2,
+      "key": "iaa-margin-ticket-20261025:baseline#2",
+      "loaded_from": "iaa-margin-ticket-20261025",
+      "cost_usd": null,
+      "input_all": 16980,
+      "output": 459,
+      "scored": true,
+      "usable": true,
+      "tests": 32,
+      "wrong_tests": 0,
+      "killed": 28
+    },
+    {
+      "role": "tester",
+      "config": "baseline",
+      "rep": 3,
+      "key": "iaa-margin-ticket-20261025:baseline#3",
+      "loaded_from": "iaa-margin-ticket-20261025",
+      "cost_usd": null,
+      "input_all": 18722,
+      "output": 477,
+      "scored": true,
+      "usable": true,
+      "tests": 30,
+      "wrong_tests": 0,
+      "killed": 28
+    },
+    {
+      "role": "tester",
+      "config": "no-slash-commands+safe-mode+short-system-prompt+effort-low",
+      "rep": 1,
+      "key": "iaa-margin-ticket-20261025:no-slash-commands+safe-mode+short-system-prompt+effort-low#1",
+      "loaded_from": "iaa-margin-ticket-20261025",
+      "cost_usd": 0.0121887,
+      "input_all": 5987,
+      "output": 941,
+      "scored": true,
+      "usable": true,
+      "tests": 25,
+      "wrong_tests": 0,
+      "killed": 26
+    },
+    {
+      "role": "tester",
+      "config": "no-slash-commands+safe-mode+short-system-prompt+effort-low",
+      "rep": 2,
+      "key": "iaa-margin-ticket-20261025:no-slash-commands+safe-mode+short-system-prompt+effort-low#2",
+      "loaded_from": "iaa-margin-ticket-20261025",
+      "cost_usd": 0.011490700000000001,
+      "input_all": 5985,
+      "output": 872,
+      "scored": true,
+      "usable": true,
+      "tests": 25,
+      "wrong_tests": 0,
+      "killed": 26
+    }
+  ],
+  "rows": [
+    {
+      "exit": 0,
+      "input_all": 6242,
+      "cached": 6240,
+      "output": 2680,
+      "cost_usd": 0.049232899999999996,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 5591,
+        "cache_read_input_tokens": 649,
+        "output_tokens": 2680,
+        "total_cost_usd": 0.049232899999999996
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "no-tools",
+      "rep": 0,
+      "warmup": true,
+      "key": "no-tools#warmup1",
+      "answer": "",
+      "note": "warm-up: not judged"
+    },
+    {
+      "exit": 0,
+      "input_all": 6233,
+      "cached": 6231,
+      "output": 2255,
+      "cost_usd": 0.0449469,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 5582,
+        "cache_read_input_tokens": 649,
+        "output_tokens": 2255,
+        "total_cost_usd": 0.0449469
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "no-tools",
+      "rep": 1,
+      "warmup": false,
+      "key": "no-tools#1",
+      "answer": "answers\\tester-no-tools-1\\test_feature.py",
+      "usable": true,
+      "tests": 42,
+      "wrong_tests": 0,
+      "killed": 28
+    },
+    {
+      "exit": 0,
+      "input_all": 6242,
+      "cached": 6240,
+      "output": 1635,
+      "cost_usd": 0.038782899999999995,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 5591,
+        "cache_read_input_tokens": 649,
+        "output_tokens": 1635,
+        "total_cost_usd": 0.038782899999999995
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "no-tools",
+      "rep": 2,
+      "warmup": false,
+      "key": "no-tools#2",
+      "answer": "answers\\tester-no-tools-2\\test_feature.py",
+      "usable": true,
+      "tests": 30,
+      "wrong_tests": 0,
+      "killed": 28
+    },
+    {
+      "exit": 0,
+      "input_all": 6242,
+      "cached": 6240,
+      "output": 1810,
+      "cost_usd": 0.0405329,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 5591,
+        "cache_read_input_tokens": 649,
+        "output_tokens": 1810,
+        "total_cost_usd": 0.0405329
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "no-tools+no-slash-commands",
+      "rep": 0,
+      "warmup": true,
+      "key": "no-tools+no-slash-commands#warmup1",
+      "answer": "",
+      "note": "warm-up: not judged"
+    },
+    {
+      "exit": 0,
+      "input_all": 6242,
+      "cached": 6240,
+      "output": 1845,
+      "cost_usd": 0.0408829,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 5591,
+        "cache_read_input_tokens": 649,
+        "output_tokens": 1845,
+        "total_cost_usd": 0.0408829
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "no-tools+no-slash-commands",
+      "rep": 1,
+      "warmup": false,
+      "key": "no-tools+no-slash-commands#1",
+      "answer": "answers\\tester-no-tools+no-slash-commands-1\\test_feature.py",
+      "usable": true,
+      "tests": 33,
+      "wrong_tests": 1,
+      "killed": 27
+    },
+    {
+      "exit": 0,
+      "input_all": 6233,
+      "cached": 6231,
+      "output": 1767,
+      "cost_usd": 0.0400669,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 5582,
+        "cache_read_input_tokens": 649,
+        "output_tokens": 1767,
+        "total_cost_usd": 0.0400669
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "no-tools+no-slash-commands",
+      "rep": 2,
+      "warmup": false,
+      "key": "no-tools+no-slash-commands#2",
+      "answer": "answers\\tester-no-tools+no-slash-commands-2\\test_feature.py",
+      "usable": true,
+      "tests": 32,
+      "wrong_tests": 0,
+      "killed": 27
+    },
+    {
+      "exit": 0,
+      "input_all": 3461,
+      "cached": 3459,
+      "output": 1848,
+      "cost_usd": 0.0297889,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 2810,
+        "cache_read_input_tokens": 649,
+        "output_tokens": 1848,
+        "total_cost_usd": 0.0297889
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "no-tools+safe-mode",
+      "rep": 0,
+      "warmup": true,
+      "key": "no-tools+safe-mode#warmup1",
+      "answer": "",
+      "note": "warm-up: not judged"
+    },
+    {
+      "exit": 0,
+      "input_all": 3457,
+      "cached": 3455,
+      "output": 1909,
+      "cost_usd": 0.021015100000000002,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 404,
+        "cache_read_input_tokens": 3051,
+        "output_tokens": 1909,
+        "total_cost_usd": 0.021015100000000002
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "no-tools+safe-mode",
+      "rep": 1,
+      "warmup": false,
+      "key": "no-tools+safe-mode#1",
+      "answer": "answers\\tester-no-tools+safe-mode-1\\test_feature.py",
+      "usable": true,
+      "tests": 34,
+      "wrong_tests": 0,
+      "killed": 27
+    },
+    {
+      "exit": 0,
+      "input_all": 3459,
+      "cached": 3457,
+      "output": 1605,
+      "cost_usd": 0.017983100000000002,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 406,
+        "cache_read_input_tokens": 3051,
+        "output_tokens": 1605,
+        "total_cost_usd": 0.017983100000000002
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "no-tools+safe-mode",
+      "rep": 2,
+      "warmup": false,
+      "key": "no-tools+safe-mode#2",
+      "answer": "answers\\tester-no-tools+safe-mode-2\\test_feature.py",
+      "usable": true,
+      "tests": 29,
+      "wrong_tests": 0,
+      "killed": 27
+    },
+    {
+      "exit": 0,
+      "input_all": 4077,
+      "cached": 4075,
+      "output": 1944,
+      "cost_usd": 0.035744,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 4075,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 1944,
+        "total_cost_usd": 0.035744
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "no-tools+short-system-prompt",
+      "rep": 0,
+      "warmup": true,
+      "key": "no-tools+short-system-prompt#warmup1",
+      "answer": "",
+      "note": "warm-up: not judged"
+    },
+    {
+      "exit": 0,
+      "input_all": 4075,
+      "cached": 4073,
+      "output": 1556,
+      "cost_usd": 0.025647200000000002,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 2481,
+        "cache_read_input_tokens": 1592,
+        "output_tokens": 1556,
+        "total_cost_usd": 0.025647200000000002
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "no-tools+short-system-prompt",
+      "rep": 1,
+      "warmup": false,
+      "key": "no-tools+short-system-prompt#1",
+      "answer": "answers\\tester-no-tools+short-system-prompt-1\\test_feature.py",
+      "usable": true,
+      "tests": 29,
+      "wrong_tests": 0,
+      "killed": 28
+    },
+    {
+      "exit": 0,
+      "input_all": 4073,
+      "cached": 4071,
+      "output": 1576,
+      "cost_usd": 0.0258392,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 2479,
+        "cache_read_input_tokens": 1592,
+        "output_tokens": 1576,
+        "total_cost_usd": 0.0258392
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "no-tools+short-system-prompt",
+      "rep": 2,
+      "warmup": false,
+      "key": "no-tools+short-system-prompt#2",
+      "answer": "answers\\tester-no-tools+short-system-prompt-2\\test_feature.py",
+      "usable": true,
+      "tests": 29,
+      "wrong_tests": 0,
+      "killed": 28
+    },
+    {
+      "exit": 0,
+      "input_all": 4073,
+      "cached": 4071,
+      "output": 1088,
+      "cost_usd": 0.0209592,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 2479,
+        "cache_read_input_tokens": 1592,
+        "output_tokens": 1088,
+        "total_cost_usd": 0.0209592
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "no-tools+short-system-prompt+effort-low",
+      "rep": 0,
+      "warmup": true,
+      "key": "no-tools+short-system-prompt+effort-low#warmup1",
+      "answer": "",
+      "note": "warm-up: not judged"
+    },
+    {
+      "exit": 0,
+      "input_all": 4075,
+      "cached": 4073,
+      "output": 981,
+      "cost_usd": 0.019897200000000004,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 2481,
+        "cache_read_input_tokens": 1592,
+        "output_tokens": 981,
+        "total_cost_usd": 0.019897200000000004
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "no-tools+short-system-prompt+effort-low",
+      "rep": 1,
+      "warmup": false,
+      "key": "no-tools+short-system-prompt+effort-low#1",
+      "answer": "answers\\tester-no-tools+short-system-prompt+effort-low-1\\test_feature.py",
+      "usable": true,
+      "tests": 26,
+      "wrong_tests": 0,
+      "killed": 27
+    },
+    {
+      "exit": 0,
+      "input_all": 4077,
+      "cached": 4075,
+      "output": 1027,
+      "cost_usd": 0.0203652,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 2483,
+        "cache_read_input_tokens": 1592,
+        "output_tokens": 1027,
+        "total_cost_usd": 0.0203652
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "no-tools+short-system-prompt+effort-low",
+      "rep": 2,
+      "warmup": false,
+      "key": "no-tools+short-system-prompt+effort-low#2",
+      "answer": "answers\\tester-no-tools+short-system-prompt+effort-low-2\\test_feature.py",
+      "usable": true,
+      "tests": 27,
+      "wrong_tests": 0,
+      "killed": 27
+    },
+    {
+      "exit": 0,
+      "input_all": 4127,
+      "cached": 4125,
+      "output": 770,
+      "cost_usd": 0.024204,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 4125,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 770,
+        "total_cost_usd": 0.024204
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "no-tools+short-system-prompt+few-tests",
+      "rep": 0,
+      "warmup": true,
+      "key": "no-tools+short-system-prompt+few-tests#warmup1",
+      "answer": "",
+      "note": "warm-up: not judged"
+    },
+    {
+      "exit": 0,
+      "input_all": 4123,
+      "cached": 4121,
+      "output": 1467,
+      "cost_usd": 0.024754199999999997,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 2479,
+        "cache_read_input_tokens": 1642,
+        "output_tokens": 1467,
+        "total_cost_usd": 0.024754199999999997
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "no-tools+short-system-prompt+few-tests",
+      "rep": 1,
+      "warmup": false,
+      "key": "no-tools+short-system-prompt+few-tests#1",
+      "answer": "answers\\tester-no-tools+short-system-prompt+few-tests-1\\test_feature.py",
+      "usable": true,
+      "tests": 16,
+      "wrong_tests": 0,
+      "killed": 23
+    },
+    {
+      "exit": 0,
+      "input_all": 4119,
+      "cached": 4117,
+      "output": 754,
+      "cost_usd": 0.0176082,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 2475,
+        "cache_read_input_tokens": 1642,
+        "output_tokens": 754,
+        "total_cost_usd": 0.0176082
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "no-tools+short-system-prompt+few-tests",
+      "rep": 2,
+      "warmup": false,
+      "key": "no-tools+short-system-prompt+few-tests#2",
+      "answer": "answers\\tester-no-tools+short-system-prompt+few-tests-2\\test_feature.py",
+      "usable": true,
+      "tests": 17,
+      "wrong_tests": 0,
+      "killed": 26
+    },
+    {
+      "exit": 0,
+      "input_all": 4075,
+      "cached": 4073,
+      "output": 1647,
+      "cost_usd": 0.026557200000000003,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 2481,
+        "cache_read_input_tokens": 1592,
+        "output_tokens": 1647,
+        "total_cost_usd": 0.026557200000000003
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "no-tools+short-system-prompt+no-slash-commands",
+      "rep": 0,
+      "warmup": true,
+      "key": "no-tools+short-system-prompt+no-slash-commands#warmup1",
+      "answer": "",
+      "note": "warm-up: not judged"
+    },
+    {
+      "exit": 0,
+      "input_all": 4075,
+      "cached": 4073,
+      "output": 1541,
+      "cost_usd": 0.0254972,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 2481,
+        "cache_read_input_tokens": 1592,
+        "output_tokens": 1541,
+        "total_cost_usd": 0.0254972
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "no-tools+short-system-prompt+no-slash-commands",
+      "rep": 1,
+      "warmup": false,
+      "key": "no-tools+short-system-prompt+no-slash-commands#1",
+      "answer": "answers\\tester-no-tools+short-system-prompt+no-slash-commands-1\\test_feature.py",
+      "usable": true,
+      "tests": 29,
+      "wrong_tests": 0,
+      "killed": 28
+    },
+    {
+      "exit": 0,
+      "input_all": 4075,
+      "cached": 4073,
+      "output": 1551,
+      "cost_usd": 0.0255972,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 2481,
+        "cache_read_input_tokens": 1592,
+        "output_tokens": 1551,
+        "total_cost_usd": 0.0255972
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "no-tools+short-system-prompt+no-slash-commands",
+      "rep": 2,
+      "warmup": false,
+      "key": "no-tools+short-system-prompt+no-slash-commands#2",
+      "answer": "answers\\tester-no-tools+short-system-prompt+no-slash-commands-2\\test_feature.py",
+      "usable": true,
+      "tests": 28,
+      "wrong_tests": 0,
+      "killed": 27
+    },
+    {
+      "exit": 0,
+      "input_all": 2000,
+      "cached": 1998,
+      "output": 1619,
+      "cost_usd": 0.017977200000000002,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 406,
+        "cache_read_input_tokens": 1592,
+        "output_tokens": 1619,
+        "total_cost_usd": 0.017977200000000002
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "no-tools+short-system-prompt+safe-mode",
+      "rep": 0,
+      "warmup": true,
+      "key": "no-tools+short-system-prompt+safe-mode#warmup1",
+      "answer": "",
+      "note": "warm-up: not judged"
+    },
+    {
+      "exit": 0,
+      "input_all": 2002,
+      "cached": 2000,
+      "output": 1600,
+      "cost_usd": 0.017795200000000004,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 408,
+        "cache_read_input_tokens": 1592,
+        "output_tokens": 1600,
+        "total_cost_usd": 0.017795200000000004
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "no-tools+short-system-prompt+safe-mode",
+      "rep": 1,
+      "warmup": false,
+      "key": "no-tools+short-system-prompt+safe-mode#1",
+      "answer": "answers\\tester-no-tools+short-system-prompt+safe-mode-1\\test_feature.py",
+      "usable": true,
+      "tests": 30,
+      "wrong_tests": 0,
+      "killed": 28
+    },
+    {
+      "exit": 0,
+      "input_all": 2000,
+      "cached": 1998,
+      "output": 1222,
+      "cost_usd": 0.014007200000000001,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 406,
+        "cache_read_input_tokens": 1592,
+        "output_tokens": 1222,
+        "total_cost_usd": 0.014007200000000001
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "no-tools+short-system-prompt+safe-mode",
+      "rep": 2,
+      "warmup": false,
+      "key": "no-tools+short-system-prompt+safe-mode#2",
+      "answer": "answers\\tester-no-tools+short-system-prompt+safe-mode-2\\test_feature.py",
+      "usable": true,
+      "tests": 28,
+      "wrong_tests": 0,
+      "killed": 27
+    }
+  ],
+  "tickets_written": {
+    "tester": {
+      "cli": "claude",
+      "version": "2.1.309",
+      "cuts": [
+        "short-system-prompt"
+      ],
+      "found": "2026-10-25",
+      "specs": [
+        "prompt-compression-experiment",
+        "iaa-margin"
+      ],
+      "evidence": [
+        "harness/evidence/prompt-compression-experiment-ticket-tester",
+        "harness/evidence/prompt-compression-experiment-ticket-tester3",
+        "harness/evidence/iaa-margin-ticket-20261025b"
+      ],
+      "why": "warm cost $0.044 against $0.177 (-75%), bugs caught 73 and 72 of 80 against 71, 70, 71, no wrong tests | iaa-margin: see harness/evidence/iaa-margin-ticket-20261025b"
+    }
+  }
+}

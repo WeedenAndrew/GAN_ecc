@@ -255,7 +255,7 @@ def test_write_ticket_records_a_finished_search_and_not_a_stopped_one(tmp_path):
     t = tomllib.loads(tfile.read_text(encoding="utf-8"))["tester"]
     assert t["cuts"] == ["lean"] and t["specs"] == ["wordcount"], t
     assert t["evidence"][0].endswith("wordcount-ticket-write"), t
-    assert "cost $" in t["why"], t
+    assert "cost $" in t["why_per_spec"]["wordcount"] and t["per_spec"] == {"wordcount": ["lean"]}, t
     before = tfile.read_text(encoding="utf-8")
     p, out = run_search(tmp_path, "--only", "tester", "--suites-from", str(out), "--reuse-baseline",
                         "--start", "wrong", "--write-ticket", "--tickets", str(tfile), variants=PIVOT_VARIANTS,
@@ -286,3 +286,15 @@ def test_start_may_list_both_roles_or_name_the_tickets(tmp_path):
     assert r["tester"]["steps"][0]["cut"] == "(start) lean" and r["builder"]["steps"][0]["cut"] == "(start) lean"
     p, _ = run_search(tmp_path, "--start", "lean,nonsense", name="wordcount-ticket-bad-start")
     assert p.returncode != 0 and "nonsense" in (p.stdout + p.stderr)
+
+
+def test_loaded_costs_come_from_the_tester_rows_even_when_the_builder_ran_in_the_same_search(tmp_path):
+    """A search of both roles saves tester AND builder rows named "baseline"
+    #1-#3; the builder's have no cost. Loading must keep the tester's."""
+    p, first = run_search(tmp_path, name="wordcount-ticket-mixed")         # both roles
+    assert p.returncode == 0, p.stdout + p.stderr
+    p, out = run_search(tmp_path, "--only", "tester", "--suites-from", str(first), "--reuse-baseline",
+                        name="wordcount-ticket-mixed2")
+    assert p.returncode == 0, p.stdout + p.stderr
+    t = json.loads((out / "results.json").read_text())["tester"]
+    assert t["baseline_cost_usd"] == 0.10, t["baseline_cost_usd"]           # the fake tester's baseline cost
