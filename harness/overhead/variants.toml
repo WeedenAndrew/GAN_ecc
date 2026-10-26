@@ -62,3 +62,17 @@ role = "builder"
 name = "all-three-lean"
 extra = "--ignore-user-config --disable shell_tool --disable multi_agent --disable apps -c 'web_search=\"disabled\"' -c 'model_instructions_file=\"{OVERHEAD}/lean-instructions.md\"'"
 source = "ignore-user-config + tools-off + short-instructions together"
+
+# --- Lottery-Ticket follow-up (2026-10-25): cuts aimed at the tester's OUTPUT, now its biggest cost ---
+
+[[variant]]
+role = "tester"
+name = "effort-low"
+replace = ["--effort medium", "--effort low"]
+source = "claude-help.txt:84  --effort <level>  Effort level for the current session (low, medium, high, xhigh, max). Replaces the loop's --effort medium (models.sh:43, TESTER_EFFORT) rather than adding a second --effort, so which one the CLI uses is not in doubt."
+
+[[variant]]
+role = "tester"
+name = "few-tests"
+extra = "--append-system-prompt 'Write the fewest tests that still check every requirement, error and edge case in the specification. Do not write two tests that check the same thing.'"
+source = "claude-help.txt:26  --append-system-prompt <prompt>  Append a system prompt to the default system prompt"

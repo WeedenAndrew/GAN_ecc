@@ -63,13 +63,28 @@ def with_flags(base: str, role: str, extra: str) -> str:
     return base.replace(m, f"{m}{extra} ", 1)
 
 
+def apply(base: str, role: str, cuts: list[dict]) -> str:
+    """The baseline command with several cuts applied: each cut's `replace`
+    ([old, new], which must be in the command: `--effort medium` -> `--effort low`,
+    rather than a second --effort, so which one the CLI uses is not in doubt),
+    then all their `extra` flags after the subcommand."""
+    for c in cuts:
+        if c.get("replace"):
+            old, new = c["replace"]
+            if old not in base:
+                raise SystemExit(f"cut {c['name']}: the {role} command has no '{old}' to replace")
+            base = base.replace(old, new, 1)
+    return with_flags(base, role, " ".join(c["extra"] for c in cuts if c.get("extra")))
+
+
 def load_variants(path: Path) -> list[dict]:
     data = tomllib.loads(path.read_text(encoding="utf-8"))
     out = [{"name": "baseline", "role": r, "extra": "", "source": "the loop's own command (rounds.sh)"}
            for r in ("tester", "builder")]
     for v in data.get("variant", []):
-        if v.get("role") not in MARKERS or not v.get("name") or not v.get("extra"):
-            raise SystemExit(f"a variant needs role (tester|builder), name and extra: {v}")
+        if v.get("role") not in MARKERS or not v.get("name") or not (v.get("extra") or v.get("replace")):
+            raise SystemExit(f"a variant needs role (tester|builder), name, and extra or replace: {v}")
+        v.setdefault("extra", "")
         if not v.get("source"):
             raise SystemExit(f"variant {v['name']}: record the --help line it came from (source = ...)")
         out.append(v)
@@ -109,7 +124,7 @@ def grade(tests: str, impl: str) -> dict:
 
 def probe_one(v: dict, prompt: str, known_tests: str, known_impl: str) -> dict:
     base = os.environ["GAN_TESTER_CMD" if v["role"] == "tester" else "GAN_BUILDER_CMD"]
-    p = run_cli(with_flags(base, v["role"], v["extra"]), prompt)
+    p = run_cli(apply(base, v["role"], [v]), prompt)
     text, usage = ledger.unwrap(p.stdout)
     code = rounds.strip_fences(text) if text.strip() else ""
     rin, cached = ledger.agent_input(usage or {})

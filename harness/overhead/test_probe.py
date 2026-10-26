@@ -173,7 +173,9 @@ def test_the_real_variants_parse_as_shell_and_keep_their_quoted_values():
     vs = probe.load_variants(HERE / "variants.toml")
     assert {v["name"] for v in vs if v["role"] == "tester"} >= {"baseline", "no-tools", "safe-mode", "all-three-lean"}
     for v in vs:
-        words = shlex.split(probe.with_flags(base[v["role"]], v["role"], v["extra"]))
+        words = shlex.split(probe.apply(base[v["role"]], v["role"], [v]))
+        if v.get("replace"):
+            assert v["replace"][1] in " ".join(words) and v["replace"][0] not in " ".join(words), (v["name"], words)
         assert words[:2] == (["claude", "-p"] if v["role"] == "tester" else ["/c/npm/codex", "exec"]), words
         assert words[-1] == ("Task" if v["role"] == "tester" else "-"), (v["name"], words[-3:])
         if "--tools" in words:
