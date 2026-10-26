@@ -1,0 +1,11 @@
+TESTER  reference mutation score 0.955, tolerance 0.014, wrong tests at most 1
+cut                        input (mean)  cost $  scores  decision
+(start) no-slash-commands+safe-mode+short-system-prompt         9316   0.052  [0.973, 0.946]  kept
+no-tools                           5330   0.089  [0.973, 0.959]  rejected: costs more ($0.089 against $0.052)
+effort-low                         9317   0.044  [0.986, 0.973]  kept
+few-tests                          9367   0.040  [0.959, 0.77]  rejected: mutation score 0.865 < 0.941
+no-tools                           5329   0.051  [0.973, 0.959]  rejected: costs more ($0.051 against $0.044)
+winning ticket: no-slash-commands + safe-mode + short-system-prompt + effort-low
+  command: claude -p --disable-slash-commands --safe-mode --system-prompt 'You are a careful Python developer working from a written specification. Follow the instructions in the user message exactly. Print only what they ask for: no prose, no markdown fences, no explanation.' --model claude-sonnet-5-5 --effort low --output-format json --strict-mcp-config --disallowedTools Read Write Edit Bash Glob Grep NotebookEdit WebFetch WebSearch Agent Task
+final mutation scores (against every suite seen): baseline [0.959, 0.946, 0.959]; no-slash-commands+safe-mode+short-system-prompt [0.973, 0.946]; no-slash-commands+safe-mode+short-system-prompt+no-tools [0.973, 0.959]; no-slash-commands+safe-mode+short-system-prompt+effort-low [0.986, 0.973]; no-slash-commands+safe-mode+short-system-prompt+effort-low+few-tests [0.959, 0.77]; no-slash-commands+safe-mode+short-system-prompt+effort-low+no-tools [0.973, 0.959]
+

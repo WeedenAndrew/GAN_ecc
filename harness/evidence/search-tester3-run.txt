@@ -1,0 +1,70 @@
+   tester  claude-sonnet-5-5 (medium)    builder gpt-6.1-sol (medium)
+   loaded  prompt-compression-experiment-ticket-tester:baseline#1
+   loaded  prompt-compression-experiment-ticket-tester:baseline#2
+   loaded  prompt-compression-experiment-ticket-tester:baseline#3
+   loaded  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode+short-system-prompt+no-tools#1
+   loaded  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode+short-system-prompt+no-tools#2
+   loaded  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode+short-system-prompt#1
+   loaded  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode+short-system-prompt#2
+   loaded  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode#1
+   loaded  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode#2
+   loaded  prompt-compression-experiment-ticket-tester:no-slash-commands#1
+   loaded  prompt-compression-experiment-ticket-tester:no-slash-commands#2
+   loaded  prompt-compression-experiment-ticket-tester:no-tools#1
+   loaded  prompt-compression-experiment-ticket-tester:no-tools#2
+   loaded  prompt-compression-experiment-ticket-tester2:no-slash-commands+safe-mode+short-system-prompt#1
+   loaded  prompt-compression-experiment-ticket-tester2:no-slash-commands+safe-mode+short-system-prompt#2
+   planting bugs: 80 mutants of the known-good code
+   scored  prompt-compression-experiment-ticket-tester:baseline#1       bugs caught 71/80, wrong tests 0
+   scored  prompt-compression-experiment-ticket-tester:baseline#2       bugs caught 70/80, wrong tests 0
+   scored  prompt-compression-experiment-ticket-tester:baseline#3       bugs caught 71/80, wrong tests 0
+   scored  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode+short-system-prompt+no-tools#1 bugs caught 73/80, wrong tests 0
+   scored  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode+short-system-prompt+no-tools#2 bugs caught 72/80, wrong tests 2
+   scored  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode+short-system-prompt#1 bugs caught 73/80, wrong tests 0
+   scored  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode+short-system-prompt#2 bugs caught 72/80, wrong tests 0
+   scored  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode#1 bugs caught 73/80, wrong tests 2
+   scored  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode#2 bugs caught 73/80, wrong tests 1
+   scored  prompt-compression-experiment-ticket-tester:no-slash-commands#1 bugs caught 74/80, wrong tests 0
+   scored  prompt-compression-experiment-ticket-tester:no-slash-commands#2 bugs caught 73/80, wrong tests 0
+   scored  prompt-compression-experiment-ticket-tester:no-tools#1       bugs caught 74/80, wrong tests 0
+   scored  prompt-compression-experiment-ticket-tester:no-tools#2       bugs caught 74/80, wrong tests 1
+   scored  prompt-compression-experiment-ticket-tester2:no-slash-commands+safe-mode+short-system-prompt#1 bugs caught 73/80, wrong tests 1
+   scored  prompt-compression-experiment-ticket-tester2:no-slash-commands+safe-mode+short-system-prompt#2 bugs caught 73/80, wrong tests 0
+   baseline: 3 answers loaded from an earlier search, no new calls
+   wrong tests in the baseline's record: [0, 0, 0, 1, 0] (2 from the probe); bar 1
+   baseline mutation scores [0.959, 0.946, 0.959]: reference 0.955, tolerance 0.014 (its own spread); wrong tests at most 1; cost $0.177
+   tester  no-slash-commands+safe-mode+short-system-prompt warmup1: input 18726, cache write 650 read 18072, output 5277, $0.057  warm-up: not judged
+   tester  no-slash-commands+safe-mode+short-system-prompt       1: input 9318, cache write 560 read 8756, output 5475, $0.058, bugs caught 72/80, wrong tests 0
+   tester  no-slash-commands+safe-mode+short-system-prompt       2: input 9314, cache write 556 read 8756, output 4318, $0.046, bugs caught 70/80, wrong tests 0
+   start no-slash-commands+safe-mode+short-system-prompt: kept
+   tester  no-slash-commands+safe-mode+short-system-prompt+no-tools warmup1: input 5327, cache write 5325 read 0, output 7253, $0.094  warm-up: not judged
+   tester  no-slash-commands+safe-mode+short-system-prompt+no-tools       1: input 5329, cache write 406 read 4921, output 7965, $0.082, bugs caught 72/80, wrong tests 1
+   tester  no-slash-commands+safe-mode+short-system-prompt+no-tools       2: input 5331, cache write 408 read 4921, output 9418, $0.096, bugs caught 71/80, wrong tests 0
+   cut no-tools: rejected: costs more ($0.089 against $0.052)
+   tester  no-slash-commands+safe-mode+short-system-prompt+effort-low warmup1: input 9318, cache write 560 read 8756, output 4079, $0.044  warm-up: not judged
+   tester  no-slash-commands+safe-mode+short-system-prompt+effort-low       1: input 9318, cache write 560 read 8756, output 4368, $0.047, bugs caught 73/80, wrong tests 0
+   tester  no-slash-commands+safe-mode+short-system-prompt+effort-low       2: input 9316, cache write 558 read 8756, output 3796, $0.041, bugs caught 72/80, wrong tests 0
+   cut effort-low: kept
+   tester  no-slash-commands+safe-mode+short-system-prompt+effort-low+few-tests warmup1: input 9366, cache write 9364 read 0, output 3557, $0.073  warm-up: not judged
+   tester  no-slash-commands+safe-mode+short-system-prompt+effort-low+few-tests       1: input 9366, cache write 558 read 8806, output 3692, $0.040, bugs caught 71/80, wrong tests 2
+   tester  no-slash-commands+safe-mode+short-system-prompt+effort-low+few-tests       2: input 9368, cache write 560 read 8806, output 3707, $0.040, bugs caught 57/80, wrong tests 2
+   cut few-tests: rejected: mutation score 0.865 < 0.941
+   tester  no-slash-commands+safe-mode+short-system-prompt+effort-low+no-tools warmup1: input 5327, cache write 404 read 4921, output 4946, $0.052  warm-up: not judged
+   tester  no-slash-commands+safe-mode+short-system-prompt+effort-low+no-tools       1: input 5327, cache write 404 read 4921, output 4428, $0.046, bugs caught 72/80, wrong tests 0
+   tester  no-slash-commands+safe-mode+short-system-prompt+effort-low+no-tools       2: input 5331, cache write 408 read 4921, output 5430, $0.056, bugs caught 71/80, wrong tests 0
+   cut no-tools: rejected: costs more ($0.051 against $0.044)
+
+TESTER  reference mutation score 0.955, tolerance 0.014, wrong tests at most 1
+cut                        input (mean)  cost $  scores  decision
+(start) no-slash-commands+safe-mode+short-system-prompt         9316   0.052  [0.973, 0.946]  kept
+no-tools                           5330   0.089  [0.973, 0.959]  rejected: costs more ($0.089 against $0.052)
+effort-low                         9317   0.044  [0.986, 0.973]  kept
+few-tests                          9367   0.040  [0.959, 0.77]  rejected: mutation score 0.865 < 0.941
+no-tools                           5329   0.051  [0.973, 0.959]  rejected: costs more ($0.051 against $0.044)
+winning ticket: no-slash-commands + safe-mode + short-system-prompt + effort-low
+  command: claude -p --disable-slash-commands --safe-mode --system-prompt 'You are a careful Python developer working from a written specification. Follow the instructions in the user message exactly. Print only what they ask for: no prose, no markdown fences, no explanation.' --model claude-sonnet-5-5 --effort low --output-format json --strict-mcp-config --disallowedTools Read Write Edit Bash Glob Grep NotebookEdit WebFetch WebSearch Agent Task
+final mutation scores (against every suite seen): baseline [0.959, 0.946, 0.959]; no-slash-commands+safe-mode+short-system-prompt [0.973, 0.946]; no-slash-commands+safe-mode+short-system-prompt+no-tools [0.973, 0.959]; no-slash-commands+safe-mode+short-system-prompt+effort-low [0.986, 0.973]; no-slash-commands+safe-mode+short-system-prompt+effort-low+few-tests [0.959, 0.77]; no-slash-commands+safe-mode+short-system-prompt+effort-low+no-tools [0.973, 0.959]
+
+
+   saved: harness\evidence\prompt-compression-experiment-ticket-tester3
+   The answers in harness\evidence\prompt-compression-experiment-ticket-tester3\answers are tests and code for this spec: the loop refuses prompt-compression-experiment until they are moved off this machine.
