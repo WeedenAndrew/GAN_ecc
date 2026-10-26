@@ -1,0 +1,27 @@
+# Lean-Agents: the winning tickets the loop runs with (rounds.sh, and so gan.sh).
+# Each names cuts from variants.toml, where every flag cites its --help line.
+# Found by the Lottery-Ticket search (search.sh); updated by `search.sh --write-ticket`,
+# never by hand without a search behind it. GAN_LEAN=0 runs the plain baseline.
+#
+# version: the CLI version the ticket was found on. When the installed CLI differs,
+# rounds.sh says so before any call (the ticket may need a new search).
+
+[tester]
+cli = "claude"
+version = "2.1.309"
+cuts = ["no-slash-commands", "safe-mode", "short-system-prompt", "effort-low"]
+found = "2026-10-25"
+specs = ["prompt-compression-experiment"]
+evidence = ["harness/evidence/prompt-compression-experiment-ticket-tester",
+            "harness/evidence/prompt-compression-experiment-ticket-tester3"]
+why = "warm cost $0.044 against $0.177 (-75%), bugs caught 73 and 72 of 80 against 71, 70, 71, no wrong tests"
+
+[builder]
+cli = "codex"
+version = "0.164.0"
+cuts = ["short-instructions", "tools-off", "ignore-user-config"]
+found = "2026-10-25"
+specs = ["prompt-compression-experiment"]
+evidence = ["harness/evidence/prompt-compression-experiment-ticket-builder",
+            "harness/evidence/prompt-compression-experiment-ticket-regrade"]
+why = "input 19,470 -> 10,188 tokens (-48%); every answer passes all 14 suites"

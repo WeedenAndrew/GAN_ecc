@@ -43,38 +43,15 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 HARNESS = HERE.parent
-sys.path.insert(0, str(HARNESS))
+sys.path[:0] = [str(HERE), str(HARNESS)]
 import ledger  # noqa: E402
 import ratchet  # noqa: E402
 import rounds  # noqa: E402
 import sealed  # noqa: E402
 
-MARKERS = {"tester": " -p ", "builder": " exec "}      # where a variant's flags go, after the subcommand
-
-
-def with_flags(base: str, role: str, extra: str) -> str:
-    """The baseline command with `extra` added after its subcommand."""
-    if not extra:
-        return base
-    extra = extra.replace("{OVERHEAD}", HERE.as_posix())
-    m = MARKERS[role]
-    if m not in base:
-        raise SystemExit(f"cannot place a {role} variant: the baseline has no '{m.strip()}' ({base[:80]}...)")
-    return base.replace(m, f"{m}{extra} ", 1)
-
-
-def apply(base: str, role: str, cuts: list[dict]) -> str:
-    """The baseline command with several cuts applied: each cut's `replace`
-    ([old, new], which must be in the command: `--effort medium` -> `--effort low`,
-    rather than a second --effort, so which one the CLI uses is not in doubt),
-    then all their `extra` flags after the subcommand."""
-    for c in cuts:
-        if c.get("replace"):
-            old, new = c["replace"]
-            if old not in base:
-                raise SystemExit(f"cut {c['name']}: the {role} command has no '{old}' to replace")
-            base = base.replace(old, new, 1)
-    return with_flags(base, role, " ".join(c["extra"] for c in cuts if c.get("extra")))
+# One way to build a command, shared with the loop (tickets.py), so the loop runs exactly
+# what the probe and the search measured.
+from tickets import MARKERS, apply, with_flags  # noqa: E402,F401
 
 
 def load_variants(path: Path) -> list[dict]:

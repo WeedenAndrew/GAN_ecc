@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""tickets.py — Lean-Agents: build the loop's agent commands from the winning tickets.
+
+    python tickets.py command <tester|builder> "<baseline command>"   -> the lean command
+    python tickets.py check   <tester|builder> "<cli --version output>" -> a warning, or nothing
+
+rounds.sh calls both. A ticket (tickets.toml) names cuts from variants.toml; a
+cut either adds flags right after the CLI's subcommand (`claude -p`, `codex
+exec`) or replaces part of the command (`--effort medium` -> `--effort low`).
+probe.py and search.py build their commands with the same functions, so the
+loop runs exactly what the search measured.
+
+Standard library only: rounds.sh runs this before anything else is imported.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import re
+import sys
+import tomllib
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+TICKETS = HERE / "tickets.toml"
+VARIANTS = HERE / "variants.toml"
+MARKERS = {"tester": " -p ", "builder": " exec "}      # where a cut's flags go, after the subcommand
+
+
+def with_flags(base: str, role: str, extra: str) -> str:
+    """The command with `extra` added after its subcommand."""
+    if not extra:
+        return base
+    extra = extra.replace("{OVERHEAD}", HERE.as_posix())
+    m = MARKERS[role]
+    if m not in base:
+        raise SystemExit(f"cannot place a {role} cut: the command has no '{m.strip()}' ({base[:80]}...)")
+    return base.replace(m, f"{m}{extra} ", 1)
+
+
+def apply(base: str, role: str, cuts: list[dict]) -> str:
+    """The command with several cuts applied: each cut's `replace` ([old, new],
+    which must be in the command: `--effort medium` -> `--effort low`, rather
+    than a second --effort, so which one the CLI uses is not in doubt), then all
+    their `extra` flags after the subcommand."""
+    for c in cuts:
+        if c.get("replace"):
+            old, new = c["replace"]
+            if old not in base:
+                raise SystemExit(f"cut {c['name']}: the {role} command has no '{old}' to replace")
+            base = base.replace(old, new, 1)
+    return with_flags(base, role, " ".join(c["extra"] for c in cuts if c.get("extra")))
+
+
+def variants(path: Path = VARIANTS) -> dict[tuple[str, str], dict]:
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    return {(v["role"], v["name"]): v for v in data.get("variant", [])}
+
+
+def load(path: Path = TICKETS) -> dict:
+    return tomllib.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+
+
+def ticket_cuts(role: str, tickets: dict | None = None, vs: dict | None = None) -> list[dict]:
+    t = (tickets if tickets is not None else load()).get(role)
+    if not t:
+        return []
+    vs = vs if vs is not None else variants()
+    missing = [n for n in t.get("cuts", []) if (role, n) not in vs]
+    if missing:
+        raise SystemExit(f"tickets.toml names {role} cuts that variants.toml does not have: {missing}")
+    return [vs[(role, n)] for n in t.get("cuts", [])]
+
+
+def command(role: str, base: str) -> str:
+    return apply(base, role, ticket_cuts(role))
+
+
+def version_of(text: str) -> str:
+    m = re.search(r"\d+\.\d+\.\d+", text or "")
+    return m.group(0) if m else ""
+
+
+def check(role: str, version_text: str, tickets: dict | None = None) -> str:
+    """'' when the ticket matches the installed CLI; else what to say."""
+    t = (tickets if tickets is not None else load()).get(role)
+    if not t:
+        return ""
+    have = version_of(version_text)
+    if not have:
+        return (f"{role}: could not read the installed {t.get('cli', role)} version, so the ticket "
+                f"(found on {t.get('version')}) is used unchecked")
+    if have != t.get("version"):
+        spec = (t.get("specs") or ["<spec>"])[0]
+        return (f"{role}: the ticket was found on {t.get('cli')} {t.get('version')}, and {have} is installed. "
+                f"It is still used; a flag that no longer exists makes the CLI fail at once, and then "
+                f"GAN_LEAN=0 runs the plain baseline. To check it again (harness/overhead/README.md):\n"
+                f"  harness/overhead/search.sh harness/specs/{spec} --known-tests <file> --known-impl <file> "
+                f"--only {role} --start {','.join(t.get('cuts', []))} --warmup 1 --write-ticket")
+    return ""
+
+
+def _toml_value(v) -> str:
+    if isinstance(v, list):
+        return "[" + ", ".join(_toml_value(x) for x in v) + "]"
+    return '"' + str(v).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def write(role: str, found_cuts: list[str], version: str, spec: str, evidence: str, why: str,
+          path: Path = TICKETS) -> dict:
+    """A finished search updates one role's ticket. When the ticket already has
+    evidence from ANOTHER spec, only the cuts both specs passed are kept (the
+    existing order); the specs and evidence are added. Returns the new entry."""
+    data = load(path)
+    old = data.get(role)
+    if old and spec not in old.get("specs", []):
+        cuts = [c for c in old.get("cuts", []) if c in found_cuts]
+        specs = old.get("specs", []) + [spec]
+        evidence_l = old.get("evidence", []) + [evidence]
+        why = (old.get("why", "") + " | " + why).strip(" |")
+    else:
+        cuts, specs = list(found_cuts), [spec]
+        evidence_l = (old.get("evidence", []) if old else []) + [evidence]
+    data[role] = {"cli": (old or {}).get("cli", "claude" if role == "tester" else "codex"),
+                  "version": version or (old or {}).get("version", ""), "cuts": cuts,
+                  "found": dt.date.today().isoformat(), "specs": specs, "evidence": evidence_l, "why": why}
+    head = []
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.startswith("["):
+                break
+            head.append(line)
+    out = "\n".join(head).rstrip() + "\n"
+    for r in ("tester", "builder"):
+        if r in data:
+            out += f"\n[{r}]\n" + "".join(f"{k} = {_toml_value(v)}\n" for k, v in data[r].items())
+    path.write_text(out, encoding="utf-8", newline="\n")
+    return data[role]
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) != 3 or argv[0] not in ("command", "check") or argv[1] not in MARKERS:
+        print(__doc__, file=sys.stderr)
+        return 2
+    what, role, arg = argv
+    if what == "command":
+        print(command(role, arg))
+    else:
+        msg = check(role, arg)
+        if msg:
+            print(f"   WARNING (Lean-Agents) {msg}", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

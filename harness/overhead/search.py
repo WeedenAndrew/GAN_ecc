@@ -47,6 +47,7 @@ import mutate  # noqa: E402
 import probe  # noqa: E402
 import ratchet  # noqa: E402
 import rounds  # noqa: E402
+import tickets  # noqa: E402
 
 
 def say(text: str) -> None:
@@ -227,12 +228,18 @@ class Search:
                 return
 
     def start_cuts(self, role: str) -> list[dict]:
-        names = [n for n in (self.a.start or "").split(",") if n]
+        """--start may list both roles' cuts (or name `tickets` for the current
+        tickets.toml). Each role takes its own names; a name neither role has is refused."""
+        raw = [n for n in (self.a.start or "").split(",") if n]
+        if raw == ["tickets"]:
+            t = tickets.load(self.a.tickets)
+            raw = (t.get("tester", {}).get("cuts", []) + t.get("builder", {}).get("cuts", []))
         by = {c["name"]: c for c in cuts(self.a.variants, role, None)}
-        missing = [n for n in names if n not in by]
-        if missing:
-            raise SystemExit(f"--start names cuts that variants.toml does not have for the {role}: {missing}")
-        return [by[n] for n in names]
+        other = {c["name"] for c in cuts(self.a.variants, "builder" if role == "tester" else "tester", None)}
+        unknown = [n for n in raw if n not in by and n not in other]
+        if unknown:
+            raise SystemExit(f"--start names cuts that variants.toml does not have: {unknown}")
+        return [by[n] for n in dict.fromkeys(raw) if n in by]       # a name listed twice counts once
 
     def tester(self) -> dict:
         self.plant()
@@ -307,7 +314,9 @@ class Search:
         for s in steps:
             final[s["config"]] = self.scores([r for r in self.rows if r["role"] == "tester" and r["config"] == s["config"]
                                               and not r.get("warmup")])
+        kept_steps = [x for x in steps if x["decision"] == "kept"]
         return {"reference": ref, "tolerance": tol, "max_wrong_tests": max_wrong, "baseline_cost_usd": ref_cost,
+                "ticket_cost_usd": kept_cost, "ticket_scores": kept_steps[-1]["scores"] if kept_steps else bs,
                 "steps": steps, "ticket": [k["name"] for k in kept],
                 "ticket_command": probe.apply(os.environ["GAN_TESTER_CMD"], "tester", kept),
                 "final_scores": final,
@@ -319,10 +328,27 @@ class Search:
             say("note: the builder baseline itself failed a suite; cuts are judged against the same bar")
         kept, steps = self.start_cuts("builder"), []
         ref_in = mean([r["input_all"] for r in base])
+
+        def bad_rows(rows):
+            return [r for r in rows if not r["usable"] or r["suites_failed"] or r.get("note", "").startswith("not trusted")]
+
+        if kept:            # the starting ticket is judged too, not taken on trust
+            config = "+".join(k["name"] for k in kept)
+            rows = self.run_config("builder", config, kept, self.a.reps, self.a.warmup)
+            bad = bad_rows(rows)
+            why = "kept" if not bad else "rejected: " + "; ".join(
+                r.get("note") or f"failed {', '.join(r['suites_failed'])}" for r in bad)
+            steps.append({"cut": "(start) " + config, "config": config,
+                          "input_all": mean([r["input_all"] for r in rows]), "decision": why})
+            say(f"start {config}: {why}")
+            if bad:
+                self.stopped = f"the --start builder setup no longer passes: {why}"
+                return {"baseline_input": ref_in, "ticket_input": None, "steps": steps, "ticket": [],
+                        "ticket_command": "", "stopped": self.stopped}
         for c in self.passes("builder", lambda: kept, {k["name"] for k in kept}):
             config = "+".join([k["name"] for k in kept] + [c["name"]])
             rows = self.run_config("builder", config, kept + [c], self.a.reps, self.a.warmup)
-            bad = [r for r in rows if not r["usable"] or r["suites_failed"] or r.get("note", "").startswith("not trusted")]
+            bad = bad_rows(rows)
             ok = not bad
             why = "kept" if ok else "rejected: " + "; ".join(
                 r.get("note") or f"failed {', '.join(r['suites_failed'])}" for r in bad)
@@ -331,7 +357,9 @@ class Search:
             say(f"cut {c['name']}: {why}")
             if ok:
                 kept.append(c)
-        return {"baseline_input": ref_in, "steps": steps, "ticket": [k["name"] for k in kept],
+        kept_steps = [x for x in steps if x["decision"] == "kept"]
+        return {"baseline_input": ref_in, "ticket_input": kept_steps[-1]["input_all"] if kept_steps else ref_in,
+                "steps": steps, "ticket": [k["name"] for k in kept],
                 "ticket_command": probe.apply(os.environ["GAN_BUILDER_CMD"], "builder", kept)}
 
     def regrade_builder(self, folder: Path) -> dict:
@@ -408,6 +436,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--regrade-builder", type=Path, default=None,
                     help="an earlier search folder: grade its saved builder answers against every suite loaded")
     ap.add_argument("--out", type=Path, default=None)
+    ap.add_argument("--write-ticket", action="store_true",
+                    help="when the search finishes, update overhead/tickets.toml with its ticket(s)")
+    ap.add_argument("--tickets", type=Path, default=tickets.TICKETS, help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
     for var in ("GAN_TESTER_CMD", "GAN_BUILDER_CMD"):
         if not os.environ.get(var):
@@ -443,6 +474,31 @@ def main(argv: list[str] | None = None) -> int:
         result["regrade_builder"] = s.regrade_builder(a.regrade_builder)
     result["loaded"] = s.loaded
     result["rows"] = s.rows
+    if a.write_ticket and not s.stopped:
+        evidence = out.resolve()
+        try:
+            evidence = evidence.relative_to(HARNESS.parent.resolve())
+        except ValueError:
+            pass
+        written = {}
+        for role in ("tester", "builder"):
+            r = result.get(role)
+            if not r:
+                continue
+            if role == "tester":
+                why = (f"{spec_dir.name}: cost ${r['ticket_cost_usd']:.3f} against ${r['baseline_cost_usd']:.3f}, "
+                       f"mutation scores {[round(x, 3) for x in r['ticket_scores']]} against {r['reference']:.3f}"
+                       if r.get("ticket_cost_usd") is not None and r.get("baseline_cost_usd") is not None
+                       else f"{spec_dir.name}: see {evidence.as_posix()}")
+            else:
+                why = (f"{spec_dir.name}: input {round(r['baseline_input'] or 0)} -> {round(r['ticket_input'] or 0)}, "
+                       f"every answer passes every suite")
+            entry = tickets.write(role, r["ticket"], tickets.version_of(os.environ.get(f"GAN_{role.upper()}_VERSION", "")),
+                                  spec_dir.name, evidence.as_posix(), why, path=a.tickets)
+            written[role] = entry
+            say(f"ticket written ({a.tickets.name}): {role} = {' + '.join(entry['cuts']) or '(no cut)'}"
+                + ("  (only the cuts every spec passed)" if len(entry["specs"]) > 1 else ""))
+        result["tickets_written"] = written
     (out / "results.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     (out / "table.txt").write_text(table(result) + "\n", encoding="utf-8")
     print("\n" + table(result), flush=True)

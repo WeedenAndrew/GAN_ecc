@@ -44,12 +44,38 @@ if [[ -z "${CODEX_BIN:-}" ]]; then
     for c in "$np/codex" "$np/bin/codex"; do [[ -x "$c" ]] && { CODEX_BIN="$c"; break; }; done
   fi
 fi
+[[ -n "${GAN_TESTER_CMD:-}" ]] && GAN_TESTER_CMD_SET=1
+[[ -n "${GAN_BUILDER_CMD:-}" ]] && GAN_BUILDER_CMD_SET=1
 export GAN_TESTER_CMD="${GAN_TESTER_CMD:-claude -p --model $TESTER_MODEL --effort $TESTER_EFFORT --output-format json --strict-mcp-config --disallowedTools Read Write Edit Bash Glob Grep NotebookEdit WebFetch WebSearch Agent Task}"
 export GAN_BUILDER_CMD="${GAN_BUILDER_CMD:-$CODEX_BIN exec -m $BUILDER_MODEL -c model_reasoning_effort=$BUILDER_EFFORT --sandbox read-only --skip-git-repo-check --ephemeral --json -}"
+# Lean-Agents: unless a command was given (GAN_TESTER_CMD / GAN_BUILDER_CMD, as the drills
+# do) or GAN_LEAN=0, each agent runs with its winning ticket (overhead/tickets.toml): the
+# flags the Lottery-Ticket search kept. A ticket found on another CLI version is flagged.
+# The installed CLI versions: checked against the tickets, and recorded by a search.
+export GAN_TESTER_VERSION="${GAN_TESTER_VERSION:-$(claude --version 2>/dev/null | head -1)}"
+export GAN_BUILDER_VERSION="${GAN_BUILDER_VERSION:-$("$CODEX_BIN" --version 2>/dev/null | head -1)}"
+if [[ "${GAN_LEAN:-1}" != "0" ]]; then
+  if [[ -z "${GAN_TESTER_CMD_SET:-}" ]]; then
+    GAN_TESTER_CMD="$("$PYBIN" "$HERE/overhead/tickets.py" command tester "$GAN_TESTER_CMD")" || exit 2
+    "$PYBIN" "$HERE/overhead/tickets.py" check tester "$GAN_TESTER_VERSION"
+  fi
+  if [[ -z "${GAN_BUILDER_CMD_SET:-}" ]]; then
+    GAN_BUILDER_CMD="$("$PYBIN" "$HERE/overhead/tickets.py" command builder "$GAN_BUILDER_CMD")" || exit 2
+    "$PYBIN" "$HERE/overhead/tickets.py" check builder "$GAN_BUILDER_VERSION"
+  fi
+  export GAN_TESTER_CMD GAN_BUILDER_CMD
+  LEAN_NOTE="lean (overhead/tickets.toml)"
+else
+  LEAN_NOTE="plain baseline (GAN_LEAN=0)"
+fi
 # rounds.py runs each command with this same bash, never PowerShell's (WSL) one.
 GAN_BASH="${BASH:-bash}"
 command -v cygpath >/dev/null 2>&1 && GAN_BASH="$(cygpath -w "$GAN_BASH")"
 export GAN_BASH
-echo "   tester  $TESTER_MODEL ($TESTER_EFFORT)    builder $BUILDER_MODEL ($BUILDER_EFFORT)"
+echo "   tester  $TESTER_MODEL ($TESTER_EFFORT)    builder $BUILDER_MODEL ($BUILDER_EFFORT)    agents: $LEAN_NOTE"
+if [[ "${1:-}" == "--print-agents" ]]; then        # what this run would execute, and nothing else
+  printf 'tester:  %s\nbuilder: %s\n' "$GAN_TESTER_CMD" "$GAN_BUILDER_CMD"
+  exit 0
+fi
 # gan.sh reuses this setup and runs gan.py instead (GAN_ENTRY).
 exec "$PYBIN" "$HERE/${GAN_ENTRY:-rounds.py}" "$@"

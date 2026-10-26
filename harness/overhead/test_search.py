@@ -243,3 +243,46 @@ def test_the_wrong_test_bar_uses_the_whole_baseline_record_and_a_stop_still_save
     r = json.loads((out / "results.json").read_text())
     assert r["tester"]["stopped"].startswith("the --start setup no longer passes"), r["tester"]
     assert "STOPPED" in (out / "table.txt").read_text()
+
+
+def test_write_ticket_records_a_finished_search_and_not_a_stopped_one(tmp_path):
+    tfile = tmp_path / "tickets.toml"
+    tfile.write_text("# drill tickets\n", encoding="utf-8")
+    p, out = run_search(tmp_path, "--only", "tester", "--write-ticket", "--tickets", str(tfile),
+                        name="wordcount-ticket-write")
+    assert p.returncode == 0, p.stdout + p.stderr
+    import tomllib
+    t = tomllib.loads(tfile.read_text(encoding="utf-8"))["tester"]
+    assert t["cuts"] == ["lean"] and t["specs"] == ["wordcount"], t
+    assert t["evidence"][0].endswith("wordcount-ticket-write"), t
+    assert "cost $" in t["why"], t
+    before = tfile.read_text(encoding="utf-8")
+    p, out = run_search(tmp_path, "--only", "tester", "--suites-from", str(out), "--reuse-baseline",
+                        "--start", "wrong", "--write-ticket", "--tickets", str(tfile), variants=PIVOT_VARIANTS,
+                        name="wordcount-ticket-nowrite")
+    assert p.returncode == 3, p.stdout + p.stderr
+    assert tfile.read_text(encoding="utf-8") == before, "a stopped search writes no ticket"
+
+
+def test_a_builder_start_is_judged_not_taken_on_trust(tmp_path):
+    variants = VARIANTS + '[[variant]]\nrole = "builder"\nname = "start-bad"\nextra = "--bad"\nsource = "fake"\n'
+    p, out = run_search(tmp_path, "--only", "builder", "--start", "lean", variants=variants, name="wordcount-ticket-bstart")
+    assert p.returncode == 0, p.stdout + p.stderr
+    b = json.loads((out / "results.json").read_text())["builder"]
+    assert b["steps"][0]["cut"] == "(start) lean" and b["steps"][0]["decision"] == "kept", b["steps"]
+    p, out = run_search(tmp_path, "--only", "builder", "--start", "start-bad", variants=variants,
+                        name="wordcount-ticket-bstart2")
+    assert p.returncode == 3, p.stdout + p.stderr
+    b = json.loads((out / "results.json").read_text())["builder"]
+    assert b["stopped"].startswith("the --start builder setup no longer passes"), b
+
+
+def test_start_may_list_both_roles_or_name_the_tickets(tmp_path):
+    tfile = tmp_path / "tickets.toml"
+    tfile.write_text('[tester]\ncuts = ["lean"]\n[builder]\ncuts = ["lean"]\n', encoding="utf-8")
+    p, out = run_search(tmp_path, "--start", "tickets", "--tickets", str(tfile), name="wordcount-ticket-both-start")
+    assert p.returncode == 0, p.stdout + p.stderr
+    r = json.loads((out / "results.json").read_text())
+    assert r["tester"]["steps"][0]["cut"] == "(start) lean" and r["builder"]["steps"][0]["cut"] == "(start) lean"
+    p, _ = run_search(tmp_path, "--start", "lean,nonsense", name="wordcount-ticket-bad-start")
+    assert p.returncode != 0 and "nonsense" in (p.stdout + p.stderr)

@@ -115,7 +115,14 @@ bash drill-rounds.sh                   # v1's drill: stub agents, no models
 bash gan.sh <codebase> --scan          # point GAN_ecc at a codebase: its venvs to their pins (on a yes),
                                        #   then the steward's plan, BEFORE specs
 bash gan.sh <codebase> specs/<name>    # ONE run: the plan's fixes, then the specs, onto ONE branch
+bash rounds.sh --print-agents          # the two agent commands a run would use (lean tickets, overhead/)
+GAN_LEAN=0 bash rounds.sh specs/<name> # the same run with the plain baseline commands
 ```
+
+Since Lean-Agents (2026-10-25) both agents run with their winning **tickets**
+(`overhead/tickets.toml`): CLI flags that cut each CLI's own setup, found and
+graded by the Lottery-Ticket search. How to re-check or re-find them:
+`overhead/README.md`.
 
 A spec that builds into an existing codebase names it in `## Target` and
 records the plan in `## Steward` (`target.py`). `run.sh`, `rounds.sh` and
