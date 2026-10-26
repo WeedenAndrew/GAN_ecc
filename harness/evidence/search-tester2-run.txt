@@ -1,0 +1,35 @@
+   tester  claude-sonnet-5-5 (medium)    builder gpt-6.1-sol (medium)
+   loaded  prompt-compression-experiment-ticket-tester:baseline#1
+   loaded  prompt-compression-experiment-ticket-tester:baseline#2
+   loaded  prompt-compression-experiment-ticket-tester:baseline#3
+   loaded  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode+short-system-prompt+no-tools#1
+   loaded  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode+short-system-prompt+no-tools#2
+   loaded  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode+short-system-prompt#1
+   loaded  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode+short-system-prompt#2
+   loaded  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode#1
+   loaded  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode#2
+   loaded  prompt-compression-experiment-ticket-tester:no-slash-commands#1
+   loaded  prompt-compression-experiment-ticket-tester:no-slash-commands#2
+   loaded  prompt-compression-experiment-ticket-tester:no-tools#1
+   loaded  prompt-compression-experiment-ticket-tester:no-tools#2
+   planting bugs: 80 mutants of the known-good code
+   scored  prompt-compression-experiment-ticket-tester:baseline#1       bugs caught 71/80, wrong tests 0
+   scored  prompt-compression-experiment-ticket-tester:baseline#2       bugs caught 70/80, wrong tests 0
+   scored  prompt-compression-experiment-ticket-tester:baseline#3       bugs caught 71/80, wrong tests 0
+   scored  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode+short-system-prompt+no-tools#1 bugs caught 73/80, wrong tests 0
+   scored  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode+short-system-prompt+no-tools#2 bugs caught 72/80, wrong tests 2
+   scored  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode+short-system-prompt#1 bugs caught 73/80, wrong tests 0
+   scored  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode+short-system-prompt#2 bugs caught 72/80, wrong tests 0
+   scored  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode#1 bugs caught 73/80, wrong tests 2
+   scored  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode#2 bugs caught 73/80, wrong tests 1
+   scored  prompt-compression-experiment-ticket-tester:no-slash-commands#1 bugs caught 74/80, wrong tests 0
+   scored  prompt-compression-experiment-ticket-tester:no-slash-commands#2 bugs caught 73/80, wrong tests 0
+   scored  prompt-compression-experiment-ticket-tester:no-tools#1       bugs caught 74/80, wrong tests 0
+   scored  prompt-compression-experiment-ticket-tester:no-tools#2       bugs caught 74/80, wrong tests 1
+   baseline: 3 answers loaded from an earlier search, no new calls
+   baseline mutation scores [0.959, 0.946, 0.959]: reference 0.955, tolerance 0.014 (its own spread); wrong tests at most 0; cost $0.177
+   tester  no-slash-commands+safe-mode+short-system-prompt warmup1: input 9318, cache write 9316 read 0, output 5515, $0.092  warm-up: not judged
+   tester  no-slash-commands+safe-mode+short-system-prompt       1: input 18699, cache write 623 read 18072, output 6698, $0.071, bugs caught 73/80, wrong tests 1
+   tester  no-slash-commands+safe-mode+short-system-prompt       2: input 9320, cache write 562 read 8756, output 5100, $0.054, bugs caught 73/80, wrong tests 0
+   start no-slash-commands+safe-mode+short-system-prompt: rejected: wrong tests [1, 0], the baseline's most is 0
+the --start setup no longer passes against the baseline: rejected: wrong tests [1, 0], the baseline's most is 0

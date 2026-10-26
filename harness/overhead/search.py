@@ -108,6 +108,7 @@ class Search:
         self.kill_table: dict[str, list[bool]] = {}
         self.known_kills: list[bool] | None = None
         self.loaded: list[dict] = []
+        self.stopped = ""
 
     def plant(self):
         if self.known_kills is None:
@@ -246,7 +247,20 @@ class Search:
             raise SystemExit("the baseline gave fewer than two usable answers: no noise to measure")
         tol = self.a.tolerance if self.a.tolerance is not None else max(bs) - min(bs)
         ref, ref_cost = mean(bs), mean([r["cost_usd"] for r in base])
-        max_wrong = max(r["wrong_tests"] for r in base if r.get("usable"))
+        # The wrong-test bar comes from the baseline's whole record, as the score
+        # tolerance does: these runs, plus any baseline tester runs in the earlier
+        # probe (--order-from), where a wrong test shows as passed < total against
+        # the same known-good code. Three clean runs alone set a bar of 0 that the
+        # baseline itself does not meet (the probe's baseline wrote one).
+        record = [r["wrong_tests"] for r in base if r.get("usable")]
+        probe_rows = []
+        if self.a.order_from and self.a.order_from.is_file():
+            probe_rows = [r for r in json.loads(self.a.order_from.read_text(encoding="utf-8")).get("rows", [])
+                          if r.get("role") == "tester" and r.get("variant") == "baseline" and r.get("total")]
+            record += [r["total"] - r["passed"] for r in probe_rows]
+        max_wrong = self.a.wrong_allowance if self.a.wrong_allowance is not None else max(record)
+        say(f"wrong tests in the baseline's record: {record} ({len(probe_rows)} from the probe)"
+            + (f"; bar {max_wrong} (given)" if self.a.wrong_allowance is not None else f"; bar {max_wrong}"))
         say(f"baseline mutation scores {[round(x, 3) for x in bs]}: reference {ref:.3f}, tolerance {tol:.3f}"
             + (" (its own spread)" if self.a.tolerance is None else " (given)")
             + f"; wrong tests at most {max_wrong}"
@@ -275,7 +289,10 @@ class Search:
                           "input_all": mean([r["input_all"] for r in rows]), "decision": why})
             say(f"start {config}: {why}")
             if not ok:
-                raise SystemExit(f"the --start setup no longer passes against the baseline: {why}")
+                self.stopped = f"the --start setup no longer passes against the baseline: {why}"
+                return {"reference": ref, "tolerance": tol, "max_wrong_tests": max_wrong, "baseline_cost_usd": ref_cost,
+                        "steps": steps, "ticket": [], "ticket_command": "", "stopped": self.stopped,
+                        "final_scores": {"baseline": bs}, "unkilled": []}
             kept_cost = cost if cost is not None else kept_cost
         for c in self.passes("tester", lambda: kept, {k["name"] for k in kept}):
             config = "+".join([k["name"] for k in kept] + [c["name"]])
@@ -344,6 +361,8 @@ def table(result: dict) -> str:
             cost = f"{s['cost_usd']:.3f}" if isinstance(s["cost_usd"], (int, float)) else "-"
             lines.append(f"{s['cut']:<26} {s['input_all'] if s['input_all'] is None else round(s['input_all']):>12} "
                          f"{cost:>7}  {[round(x, 3) for x in s['scores']]}  {s['decision']}")
+        if t.get("stopped"):
+            lines += [f"STOPPED: {t['stopped']}", ""]
         lines += [f"winning ticket: {' + '.join(t['ticket']) or '(the baseline: no cut passed)'}",
                   f"  command: {t['ticket_command']}",
                   "final mutation scores (against every suite seen): "
@@ -375,6 +394,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--baseline-reps", type=int, default=3)
     ap.add_argument("--reps", type=int, default=2)
     ap.add_argument("--tolerance", type=float, default=None, help="default: the baseline's own spread")
+    ap.add_argument("--wrong-allowance", type=int, default=None,
+                    help="most wrong tests a run may write; default: the most in the baseline's record")
     ap.add_argument("--mutants", type=int, default=80)
     ap.add_argument("--only", choices=["tester", "builder", "none"],
                     help="none: no new calls at all (with --suites-from / --regrade-builder)")
@@ -427,7 +448,7 @@ def main(argv: list[str] | None = None) -> int:
     print("\n" + table(result), flush=True)
     print(f"\n   saved: {out}\n   The answers in {out / 'answers'} are tests and code for this spec: the loop"
           f" refuses {spec_dir.name} until they are moved off this machine.", flush=True)
-    return 0
+    return 3 if s.stopped else 0
 
 
 if __name__ == "__main__":

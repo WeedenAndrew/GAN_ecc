@@ -219,3 +219,27 @@ def test_saved_builder_answers_are_regraded_against_every_tester_answer_with_no_
             [("baseline", 1), ("baseline", 2), ("lean", 1), ("pricey", 1), ("lean+pricey", 1)]]]
     assert bad and all(set(full) <= set(x["suites_failed"]) for x in bad), bad
     assert good and all(x["suites_failed"] == [] for x in good), good
+
+
+def test_the_wrong_test_bar_uses_the_whole_baseline_record_and_a_stop_still_saves(tmp_path):
+    """Three clean baseline runs alone would set a bar of 0 that the baseline
+    itself does not always meet; the probe's baseline rows count too. And a
+    --start that fails the bar stops the search WITH its results saved."""
+    p, first = run_search(tmp_path, "--only", "tester", name="wordcount-ticket-first")
+    assert p.returncode == 0, p.stdout + p.stderr
+    probe_json = tmp_path / "probe-results.json"
+    probe_json.write_text(json.dumps({"rows": [{"role": "tester", "variant": "baseline", "passed": 9, "total": 10}]}))
+    # start from "wrong" (one wrong test per run): with the probe's record (1 wrong) the bar is 1, so it passes
+    p, out = run_search(tmp_path, "--only", "tester", "--suites-from", str(first), "--reuse-baseline",
+                        "--start", "wrong", "--order-from", str(probe_json), variants=PIVOT_VARIANTS,
+                        name="wordcount-ticket-record")
+    assert p.returncode == 0, p.stdout + p.stderr
+    t = json.loads((out / "results.json").read_text())["tester"]
+    assert t["max_wrong_tests"] == 1 and t["steps"][0]["decision"] == "kept", t["steps"][0]
+    # without the probe's record the bar is 0: the start fails, and the results are still saved, exit 3
+    p, out = run_search(tmp_path, "--only", "tester", "--suites-from", str(first), "--reuse-baseline",
+                        "--start", "wrong", variants=PIVOT_VARIANTS, name="wordcount-ticket-stopped")
+    assert p.returncode == 3, p.stdout + p.stderr
+    r = json.loads((out / "results.json").read_text())
+    assert r["tester"]["stopped"].startswith("the --start setup no longer passes"), r["tester"]
+    assert "STOPPED" in (out / "table.txt").read_text()
