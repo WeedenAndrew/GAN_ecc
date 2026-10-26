@@ -13,14 +13,13 @@
 [tester]
 cli = "claude"
 version = "2.1.309"
-cuts = []
-found = "2026-10-25"
+cuts = ["safe-mode", "no-slash-commands", "short-system-prompt", "boundary-tests", "effort-low"]
+found = "2026-10-26"
 specs = ["prompt-compression-experiment", "iaa-margin"]
-evidence = ["harness/evidence/prompt-compression-experiment-ticket-tester", "harness/evidence/prompt-compression-experiment-ticket-tester3", "harness/evidence/iaa-margin-ticket-20261025b", "harness/evidence/iaa-margin-ticket-20261025d"]
-per_spec = { "prompt-compression-experiment" = ["no-slash-commands", "safe-mode", "short-system-prompt", "effort-low"], "iaa-margin" = ["safe-mode", "no-slash-commands", "short-system-prompt", "boundary-tests", "effort-low"] }
-passed = { "iaa-margin" = [["no-tools"], ["no-tools", "short-system-prompt"], ["safe-mode", "no-slash-commands", "short-system-prompt", "boundary-tests"], ["safe-mode", "no-slash-commands", "short-system-prompt", "boundary-tests", "effort-low"]], "prompt-compression-experiment" = [["no-slash-commands"], ["no-slash-commands", "safe-mode"], ["no-slash-commands", "safe-mode", "short-system-prompt"], ["no-slash-commands", "safe-mode", "short-system-prompt", "effort-low"]] }
-why_per_spec = { "prompt-compression-experiment" = "warm cost $0.044 against $0.177 (-75%), bugs caught 73 and 72 of 80 against 71, 70, 71, no wrong tests", "iaa-margin" = "iaa-margin: cost $0.019 against $0.084, mutation scores [1.0, 1.0] against 1.000" }
-pending = "iaa-margin kept safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low, which prompt-compression-experiment has not judged as a whole: search prompt-compression-experiment with --start safe-mode,no-slash-commands,short-system-prompt,boundary-tests,effort-low"
+evidence = ["harness/evidence/prompt-compression-experiment-ticket-tester", "harness/evidence/prompt-compression-experiment-ticket-tester3", "harness/evidence/iaa-margin-ticket-20261025b", "harness/evidence/iaa-margin-ticket-20261025d", "harness/evidence/prompt-compression-experiment-ticket-tester4"]
+per_spec = { "prompt-compression-experiment" = ["safe-mode", "no-slash-commands", "short-system-prompt", "boundary-tests", "effort-low"], "iaa-margin" = ["safe-mode", "no-slash-commands", "short-system-prompt", "boundary-tests", "effort-low"] }
+passed = { "iaa-margin" = [["no-tools"], ["no-tools", "short-system-prompt"], ["safe-mode", "no-slash-commands", "short-system-prompt", "boundary-tests"], ["safe-mode", "no-slash-commands", "short-system-prompt", "boundary-tests", "effort-low"]], "prompt-compression-experiment" = [["no-slash-commands"], ["no-slash-commands", "safe-mode"], ["no-slash-commands", "safe-mode", "short-system-prompt"], ["no-slash-commands", "safe-mode", "short-system-prompt", "effort-low"], ["safe-mode", "no-slash-commands", "short-system-prompt", "boundary-tests", "effort-low"]] }
+why_per_spec = { "prompt-compression-experiment" = "prompt-compression-experiment: cost $0.093 against $0.177, mutation scores [0.959, 0.986] against 0.955", "iaa-margin" = "iaa-margin: cost $0.019 against $0.084, mutation scores [1.0, 1.0] against 1.000" }
 
 [builder]
 cli = "codex"

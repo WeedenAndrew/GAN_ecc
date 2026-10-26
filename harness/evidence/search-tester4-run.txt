@@ -1,0 +1,57 @@
+   tester  claude-sonnet-5-5 (medium)    builder gpt-6.1-sol (medium)    agents: plain baseline (GAN_LEAN=0)
+   loaded  prompt-compression-experiment-ticket-tester:baseline#1
+   loaded  prompt-compression-experiment-ticket-tester:baseline#2
+   loaded  prompt-compression-experiment-ticket-tester:baseline#3
+   loaded  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode+short-system-prompt+no-tools#1
+   loaded  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode+short-system-prompt+no-tools#2
+   loaded  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode+short-system-prompt#1
+   loaded  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode+short-system-prompt#2
+   loaded  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode#1
+   loaded  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode#2
+   loaded  prompt-compression-experiment-ticket-tester:no-slash-commands#1
+   loaded  prompt-compression-experiment-ticket-tester:no-slash-commands#2
+   loaded  prompt-compression-experiment-ticket-tester:no-tools#1
+   loaded  prompt-compression-experiment-ticket-tester:no-tools#2
+   planting bugs: 80 mutants of the known-good code
+   scored  prompt-compression-experiment-ticket-tester:baseline#1       bugs caught 71/80, wrong tests 0
+   scored  prompt-compression-experiment-ticket-tester:baseline#2       bugs caught 70/80, wrong tests 0
+   scored  prompt-compression-experiment-ticket-tester:baseline#3       bugs caught 71/80, wrong tests 0
+   scored  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode+short-system-prompt+no-tools#1 bugs caught 73/80, wrong tests 0
+   scored  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode+short-system-prompt+no-tools#2 bugs caught 72/80, wrong tests 2
+   scored  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode+short-system-prompt#1 bugs caught 73/80, wrong tests 0
+   scored  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode+short-system-prompt#2 bugs caught 72/80, wrong tests 0
+   scored  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode#1 bugs caught 73/80, wrong tests 2
+   scored  prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode#2 bugs caught 73/80, wrong tests 1
+   scored  prompt-compression-experiment-ticket-tester:no-slash-commands#1 bugs caught 74/80, wrong tests 0
+   scored  prompt-compression-experiment-ticket-tester:no-slash-commands#2 bugs caught 73/80, wrong tests 0
+   scored  prompt-compression-experiment-ticket-tester:no-tools#1       bugs caught 74/80, wrong tests 0
+   scored  prompt-compression-experiment-ticket-tester:no-tools#2       bugs caught 74/80, wrong tests 1
+   baseline: 3 answers loaded from an earlier search, no new calls
+   wrong tests in the baseline's record: [0, 0, 0, 1, 0] (2 from the probe); bar 1
+   baseline mutation scores [0.959, 0.946, 0.959]: reference 0.955, tolerance 0.014 (its own spread); wrong tests at most 1; cost $0.177
+   tester  safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low warmup1: input 9372, cache write 9370 read 0, output 9335, $0.131  warm-up: not judged
+   tester  safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low       1: input 9374, cache write 562 read 8810, output 8775, $0.091, bugs caught 71/80, wrong tests 0
+   tester  safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low       2: input 9372, cache write 560 read 8810, output 9213, $0.095, bugs caught 73/80, wrong tests 1
+   start safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low: kept
+   tester  safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+no-tools warmup1: input 5381, cache write 5379 read 0, output 14194, $0.163  warm-up: not judged
+   tester  safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+no-tools       1: input 5383, cache write 406 read 4975, output 14138, $0.144, bugs caught 73/80, wrong tests 1
+   tester  safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+no-tools       2: input 5383, cache write 406 read 4975, output 11666, $0.119, bugs caught 74/80, wrong tests 1
+   cut no-tools: rejected: costs more ($0.131 against $0.093)
+   tester  safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+few-tests warmup1: input 9366, cache write 5560 read 3804, output 3764, $0.060  warm-up: not judged
+   tester  safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+few-tests       1: input 9370, cache write 562 read 8806, output 3338, $0.037, bugs caught 68/80, wrong tests 4
+   tester  safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+few-tests       2: input 9366, cache write 558 read 8806, output 3996, $0.043, bugs caught 72/80, wrong tests 1
+   cut few-tests: rejected: wrong tests [4, 1], the baseline's most is 1
+   ticket written (tickets.toml): tester = safe-mode + no-slash-commands + short-system-prompt + boundary-tests + effort-low  (the biggest set every spec passed as a whole)
+
+TESTER  reference mutation score 0.955, tolerance 0.014, wrong tests at most 1
+cut                        input (mean)  cost $  scores  decision
+(start) safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low         9373   0.093  [0.959, 0.986]  kept
+no-tools                           5383   0.131  [0.986, 1.0]  rejected: costs more ($0.131 against $0.093)
+few-tests                          9368   0.040  [0.919, 0.973]  rejected: wrong tests [4, 1], the baseline's most is 1
+winning ticket: safe-mode + no-slash-commands + short-system-prompt + boundary-tests + effort-low
+  command: claude -p --safe-mode --disable-slash-commands --system-prompt 'You are a careful Python developer working from a written specification. Follow the instructions in the user message exactly. Print only what they ask for: no prose, no markdown fences, no explanation.' --append-system-prompt 'For every limit or condition in the specification, test the exact boundary value and the values just inside and just outside it, on both the valid and the invalid side.' --model claude-sonnet-5-5 --effort low --output-format json --strict-mcp-config --disallowedTools Read Write Edit Bash Glob Grep NotebookEdit WebFetch WebSearch Agent Task
+final mutation scores (against every suite seen): baseline [0.959, 0.946, 0.959]; safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low [0.959, 0.986]; safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+no-tools [0.986, 1.0]; safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+few-tests [0.919, 0.973]
+
+
+   saved: harness\evidence\prompt-compression-experiment-ticket-tester4
+   The answers in harness\evidence\prompt-compression-experiment-ticket-tester4\answers are tests and code for this spec: the loop refuses prompt-compression-experiment until they are moved off this machine.

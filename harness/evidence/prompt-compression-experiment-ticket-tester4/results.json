@@ -1,0 +1,921 @@
+{
+  "spec": "C:\\Users\\andre\\Desktop\\projects\\GAN_ecc\\harness\\specs\\prompt-compression-experiment",
+  "mutants": [
+    {
+      "id": "m000",
+      "what": "line 43: return x -> return None"
+    },
+    {
+      "id": "m001",
+      "what": "line 121: return x -> return None"
+    },
+    {
+      "id": "m002",
+      "what": "line 310: return x -> return None"
+    },
+    {
+      "id": "m003",
+      "what": "line 23: Or -> And"
+    },
+    {
+      "id": "m004",
+      "what": "line 36: Or -> And"
+    },
+    {
+      "id": "m005",
+      "what": "line 52: not x -> x"
+    },
+    {
+      "id": "m006",
+      "what": "line 86: 0 -> 1"
+    },
+    {
+      "id": "m007",
+      "what": "line 88: 0 -> 1"
+    },
+    {
+      "id": "m008",
+      "what": "line 141: Or -> And"
+    },
+    {
+      "id": "m009",
+      "what": "line 155: Or -> And"
+    },
+    {
+      "id": "m010",
+      "what": "line 186: return x -> return None"
+    },
+    {
+      "id": "m011",
+      "what": "line 197: NotEq -> Eq"
+    },
+    {
+      "id": "m012",
+      "what": "line 203: Mod -> FloorDiv"
+    },
+    {
+      "id": "m013",
+      "what": "line 218: IsNot -> Is"
+    },
+    {
+      "id": "m014",
+      "what": "line 229: 0 -> 1"
+    },
+    {
+      "id": "m015",
+      "what": "line 260: Lt -> LtE"
+    },
+    {
+      "id": "m016",
+      "what": "line 320: Or -> And"
+    },
+    {
+      "id": "m017",
+      "what": "line 23: not x -> x"
+    },
+    {
+      "id": "m018",
+      "what": "line 29: not x -> x"
+    },
+    {
+      "id": "m019",
+      "what": "line 37: not x -> x"
+    },
+    {
+      "id": "m020",
+      "what": "line 22: BitOr -> BitAnd"
+    },
+    {
+      "id": "m021",
+      "what": "line 118: In -> NotIn"
+    },
+    {
+      "id": "m022",
+      "what": "line 141: NotEq -> Eq"
+    },
+    {
+      "id": "m023",
+      "what": "line 152: not x -> x"
+    },
+    {
+      "id": "m024",
+      "what": "line 157: Lt -> LtE"
+    },
+    {
+      "id": "m025",
+      "what": "line 168: Or -> And"
+    },
+    {
+      "id": "m026",
+      "what": "line 184: Or -> And"
+    },
+    {
+      "id": "m027",
+      "what": "line 203: 8 -> 9"
+    },
+    {
+      "id": "m028",
+      "what": "line 211: NotIn -> In"
+    },
+    {
+      "id": "m029",
+      "what": "line 233: Add -> Sub"
+    },
+    {
+      "id": "m030",
+      "what": "line 261: Or -> And"
+    },
+    {
+      "id": "m031",
+      "what": "line 272: Sub -> Add"
+    },
+    {
+      "id": "m032",
+      "what": "line 291: Is -> IsNot"
+    },
+    {
+      "id": "m033",
+      "what": "line 301: 0 -> 1"
+    },
+    {
+      "id": "m034",
+      "what": "line 320: not x -> x"
+    },
+    {
+      "id": "m035",
+      "what": "line 30: 0 -> 1"
+    },
+    {
+      "id": "m036",
+      "what": "line 47: Sub -> Add"
+    },
+    {
+      "id": "m037",
+      "what": "line 92: BitOr -> BitAnd"
+    },
+    {
+      "id": "m038",
+      "what": "line 94: 1 -> 2"
+    },
+    {
+      "id": "m039",
+      "what": "line 101: LShift -> RShift"
+    },
+    {
+      "id": "m040",
+      "what": "line 110: True -> False"
+    },
+    {
+      "id": "m041",
+      "what": "line 165: not x -> x"
+    },
+    {
+      "id": "m042",
+      "what": "line 168: not x -> x"
+    },
+    {
+      "id": "m043",
+      "what": "line 176: In -> NotIn"
+    },
+    {
+      "id": "m044",
+      "what": "line 200: 8 -> 9"
+    },
+    {
+      "id": "m045",
+      "what": "line 210: BitAnd -> BitOr"
+    },
+    {
+      "id": "m046",
+      "what": "line 236: Mult -> FloorDiv"
+    },
+    {
+      "id": "m047",
+      "what": "line 261: NotEq -> Eq"
+    },
+    {
+      "id": "m048",
+      "what": "line 267: Lt -> LtE"
+    },
+    {
+      "id": "m049",
+      "what": "line 269: Eq -> NotEq"
+    },
+    {
+      "id": "m050",
+      "what": "line 276: Lt -> LtE"
+    },
+    {
+      "id": "m051",
+      "what": "line 277: NotEq -> Eq"
+    },
+    {
+      "id": "m052",
+      "what": "line 287: Eq -> NotEq"
+    },
+    {
+      "id": "m053",
+      "what": "line 296: Sub -> Add"
+    },
+    {
+      "id": "m054",
+      "what": "line 306: Add -> Sub"
+    },
+    {
+      "id": "m055",
+      "what": "line 308: 1 -> 2"
+    },
+    {
+      "id": "m056",
+      "what": "line 79: Or -> And"
+    },
+    {
+      "id": "m057",
+      "what": "line 92: Eq -> NotEq"
+    },
+    {
+      "id": "m058",
+      "what": "line 97: 0 -> 1"
+    },
+    {
+      "id": "m059",
+      "what": "line 101: Sub -> Add"
+    },
+    {
+      "id": "m060",
+      "what": "line 193: True -> False"
+    },
+    {
+      "id": "m061",
+      "what": "line 204: LShift -> RShift"
+    },
+    {
+      "id": "m062",
+      "what": "line 210: LShift -> RShift"
+    },
+    {
+      "id": "m063",
+      "what": "line 246: 0 -> 1"
+    },
+    {
+      "id": "m064",
+      "what": "line 278: 1 -> 2"
+    },
+    {
+      "id": "m065",
+      "what": "line 283: not x -> x"
+    },
+    {
+      "id": "m066",
+      "what": "line 286: 1 -> 2"
+    },
+    {
+      "id": "m067",
+      "what": "line 292: Sub -> Add"
+    },
+    {
+      "id": "m068",
+      "what": "line 75: 2 -> 3"
+    },
+    {
+      "id": "m069",
+      "what": "line 101: 8 -> 9"
+    },
+    {
+      "id": "m070",
+      "what": "line 204: 1 -> 2"
+    },
+    {
+      "id": "m071",
+      "what": "line 204: Sub -> Add"
+    },
+    {
+      "id": "m072",
+      "what": "line 210: 1 -> 2"
+    },
+    {
+      "id": "m073",
+      "what": "line 238: Add -> Sub"
+    },
+    {
+      "id": "m074",
+      "what": "line 251: 0 -> 1"
+    },
+    {
+      "id": "m075",
+      "what": "line 321: not x -> x"
+    },
+    {
+      "id": "m076",
+      "what": "line 75: 0 -> 1"
+    },
+    {
+      "id": "m077",
+      "what": "line 83: Add -> Sub"
+    },
+    {
+      "id": "m078",
+      "what": "line 210: 8 -> 9"
+    },
+    {
+      "id": "m079",
+      "what": "line 210: Mod -> FloorDiv"
+    }
+  ],
+  "baseline_commands": {
+    "tester": "claude -p --model claude-sonnet-5-5 --effort medium --output-format json --strict-mcp-config --disallowedTools Read Write Edit Bash Glob Grep NotebookEdit WebFetch WebSearch Agent Task",
+    "builder": "C:/Users/andre/AppData/Roaming/npm/codex exec -m gpt-6.1-sol -c model_reasoning_effort=medium --sandbox read-only --skip-git-repo-check --ephemeral --json -"
+  },
+  "tester": {
+    "reference": 0.954954954954955,
+    "tolerance": 0.013513513513513487,
+    "max_wrong_tests": 1,
+    "baseline_cost_usd": 0.17721393333333335,
+    "ticket_cost_usd": 0.09306900000000001,
+    "ticket_scores": [
+      0.9594594594594594,
+      0.9864864864864865
+    ],
+    "steps": [
+      {
+        "cut": "(start) safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low",
+        "config": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low",
+        "scores": [
+          0.9594594594594594,
+          0.9864864864864865
+        ],
+        "cost_usd": 0.09306900000000001,
+        "input_all": 9373.0,
+        "decision": "kept"
+      },
+      {
+        "cut": "no-tools",
+        "config": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+no-tools",
+        "scores": [
+          0.9864864864864865,
+          1.0
+        ],
+        "cost_usd": 0.1311455,
+        "input_all": 5383.0,
+        "decision": "rejected: costs more ($0.131 against $0.093)"
+      },
+      {
+        "cut": "few-tests",
+        "config": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+few-tests",
+        "scores": [
+          0.918918918918919,
+          0.972972972972973
+        ],
+        "cost_usd": 0.0397946,
+        "input_all": 9368.0,
+        "decision": "rejected: wrong tests [4, 1], the baseline's most is 1"
+      }
+    ],
+    "ticket": [
+      "safe-mode",
+      "no-slash-commands",
+      "short-system-prompt",
+      "boundary-tests",
+      "effort-low"
+    ],
+    "ticket_command": "claude -p --safe-mode --disable-slash-commands --system-prompt 'You are a careful Python developer working from a written specification. Follow the instructions in the user message exactly. Print only what they ask for: no prose, no markdown fences, no explanation.' --append-system-prompt 'For every limit or condition in the specification, test the exact boundary value and the values just inside and just outside it, on both the valid and the invalid side.' --model claude-sonnet-5-5 --effort low --output-format json --strict-mcp-config --disallowedTools Read Write Edit Bash Glob Grep NotebookEdit WebFetch WebSearch Agent Task",
+    "final_scores": {
+      "baseline": [
+        0.9594594594594594,
+        0.9459459459459459,
+        0.9594594594594594
+      ],
+      "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low": [
+        0.9594594594594594,
+        0.9864864864864865
+      ],
+      "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+no-tools": [
+        0.9864864864864865,
+        1.0
+      ],
+      "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+few-tests": [
+        0.918918918918919,
+        0.972972972972973
+      ]
+    },
+    "unkilled": [
+      48,
+      55,
+      60,
+      63,
+      67,
+      74
+    ]
+  },
+  "loaded": [
+    {
+      "role": "tester",
+      "config": "baseline",
+      "rep": 1,
+      "key": "prompt-compression-experiment-ticket-tester:baseline#1",
+      "loaded_from": "prompt-compression-experiment-ticket-tester",
+      "cost_usd": 0.1722764,
+      "input_all": 50145,
+      "output": 8771,
+      "scored": true,
+      "usable": true,
+      "tests": 114,
+      "wrong_tests": 0,
+      "killed": 71
+    },
+    {
+      "role": "tester",
+      "config": "baseline",
+      "rep": 2,
+      "key": "prompt-compression-experiment-ticket-tester:baseline#2",
+      "loaded_from": "prompt-compression-experiment-ticket-tester",
+      "cost_usd": 0.1874477,
+      "input_all": 24709,
+      "output": 10826,
+      "scored": true,
+      "usable": true,
+      "tests": 102,
+      "wrong_tests": 0,
+      "killed": 70
+    },
+    {
+      "role": "tester",
+      "config": "baseline",
+      "rep": 3,
+      "key": "prompt-compression-experiment-ticket-tester:baseline#3",
+      "loaded_from": "prompt-compression-experiment-ticket-tester",
+      "cost_usd": 0.1719177,
+      "input_all": 24709,
+      "output": 9273,
+      "scored": true,
+      "usable": true,
+      "tests": 129,
+      "wrong_tests": 0,
+      "killed": 71
+    },
+    {
+      "role": "tester",
+      "config": "no-slash-commands+safe-mode+short-system-prompt+no-tools",
+      "rep": 1,
+      "key": "prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode+short-system-prompt+no-tools#1",
+      "loaded_from": "prompt-compression-experiment-ticket-tester",
+      "cost_usd": 0.101784,
+      "input_all": 5327,
+      "output": 8048,
+      "scored": true,
+      "usable": true,
+      "tests": 116,
+      "wrong_tests": 0,
+      "killed": 73
+    },
+    {
+      "role": "tester",
+      "config": "no-slash-commands+safe-mode+short-system-prompt+no-tools",
+      "rep": 2,
+      "key": "prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode+short-system-prompt+no-tools#2",
+      "loaded_from": "prompt-compression-experiment-ticket-tester",
+      "cost_usd": 0.08952809999999999,
+      "input_all": 5331,
+      "output": 8740,
+      "scored": true,
+      "usable": true,
+      "tests": 102,
+      "wrong_tests": 2,
+      "killed": 72
+    },
+    {
+      "role": "tester",
+      "config": "no-slash-commands+safe-mode+short-system-prompt",
+      "rep": 1,
+      "key": "prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode+short-system-prompt#1",
+      "loaded_from": "prompt-compression-experiment-ticket-tester",
+      "cost_usd": 0.09159,
+      "input_all": 9316,
+      "output": 5433,
+      "scored": true,
+      "usable": true,
+      "tests": 59,
+      "wrong_tests": 0,
+      "killed": 73
+    },
+    {
+      "role": "tester",
+      "config": "no-slash-commands+safe-mode+short-system-prompt",
+      "rep": 2,
+      "key": "prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode+short-system-prompt#2",
+      "loaded_from": "prompt-compression-experiment-ticket-tester",
+      "cost_usd": 0.06034540000000001,
+      "input_all": 18703,
+      "output": 5603,
+      "scored": true,
+      "usable": true,
+      "tests": 96,
+      "wrong_tests": 0,
+      "killed": 72
+    },
+    {
+      "role": "tester",
+      "config": "no-slash-commands+safe-mode",
+      "rep": 1,
+      "key": "prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode#1",
+      "loaded_from": "prompt-compression-experiment-ticket-tester",
+      "cost_usd": 0.10430740000000001,
+      "input_all": 10779,
+      "output": 7841,
+      "scored": true,
+      "usable": true,
+      "tests": 107,
+      "wrong_tests": 2,
+      "killed": 73
+    },
+    {
+      "role": "tester",
+      "config": "no-slash-commands+safe-mode",
+      "rep": 2,
+      "key": "prompt-compression-experiment-ticket-tester:no-slash-commands+safe-mode#2",
+      "loaded_from": "prompt-compression-experiment-ticket-tester",
+      "cost_usd": 0.0644755,
+      "input_all": 10777,
+      "output": 6121,
+      "scored": true,
+      "usable": true,
+      "tests": 83,
+      "wrong_tests": 1,
+      "killed": 73
+    },
+    {
+      "role": "tester",
+      "config": "no-slash-commands",
+      "rep": 1,
+      "key": "prompt-compression-experiment-ticket-tester:no-slash-commands#1",
+      "loaded_from": "prompt-compression-experiment-ticket-tester",
+      "cost_usd": 0.1420274,
+      "input_all": 13564,
+      "output": 10499,
+      "scored": true,
+      "usable": true,
+      "tests": 121,
+      "wrong_tests": 0,
+      "killed": 74
+    },
+    {
+      "role": "tester",
+      "config": "no-slash-commands",
+      "rep": 2,
+      "key": "prompt-compression-experiment-ticket-tester:no-slash-commands#2",
+      "loaded_from": "prompt-compression-experiment-ticket-tester",
+      "cost_usd": 0.1213634,
+      "input_all": 13558,
+      "output": 8435,
+      "scored": true,
+      "usable": true,
+      "tests": 120,
+      "wrong_tests": 0,
+      "killed": 73
+    },
+    {
+      "role": "tester",
+      "config": "no-tools",
+      "rep": 1,
+      "key": "prompt-compression-experiment-ticket-tester:no-tools#1",
+      "loaded_from": "prompt-compression-experiment-ticket-tester",
+      "cost_usd": 0.1680489,
+      "input_all": 9571,
+      "output": 13230,
+      "scored": true,
+      "usable": true,
+      "tests": 181,
+      "wrong_tests": 0,
+      "killed": 74
+    },
+    {
+      "role": "tester",
+      "config": "no-tools",
+      "rep": 2,
+      "key": "prompt-compression-experiment-ticket-tester:no-tools#2",
+      "loaded_from": "prompt-compression-experiment-ticket-tester",
+      "cost_usd": 0.18849690000000002,
+      "input_all": 9568,
+      "output": 15276,
+      "scored": true,
+      "usable": true,
+      "tests": 200,
+      "wrong_tests": 1,
+      "killed": 74
+    }
+  ],
+  "rows": [
+    {
+      "exit": 0,
+      "input_all": 9372,
+      "cached": 9370,
+      "output": 9335,
+      "cost_usd": 0.130834,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 9370,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 9335,
+        "total_cost_usd": 0.130834
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low",
+      "rep": 0,
+      "warmup": true,
+      "key": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low#warmup1",
+      "answer": "",
+      "note": "warm-up: not judged"
+    },
+    {
+      "exit": 0,
+      "input_all": 9374,
+      "cached": 9372,
+      "output": 8775,
+      "cost_usd": 0.090883,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 562,
+        "cache_read_input_tokens": 8810,
+        "output_tokens": 8775,
+        "total_cost_usd": 0.090883
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low",
+      "rep": 1,
+      "warmup": false,
+      "key": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low#1",
+      "answer": "answers\\tester-safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low-1\\test_feature.py",
+      "usable": true,
+      "tests": 111,
+      "wrong_tests": 0,
+      "killed": 71
+    },
+    {
+      "exit": 0,
+      "input_all": 9372,
+      "cached": 9370,
+      "output": 9213,
+      "cost_usd": 0.09525500000000002,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 560,
+        "cache_read_input_tokens": 8810,
+        "output_tokens": 9213,
+        "total_cost_usd": 0.09525500000000002
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low",
+      "rep": 2,
+      "warmup": false,
+      "key": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low#2",
+      "answer": "answers\\tester-safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low-2\\test_feature.py",
+      "usable": true,
+      "tests": 134,
+      "wrong_tests": 1,
+      "killed": 73
+    },
+    {
+      "exit": 0,
+      "input_all": 5381,
+      "cached": 5379,
+      "output": 14194,
+      "cost_usd": 0.16346000000000002,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 5379,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 14194,
+        "total_cost_usd": 0.16346000000000002
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+no-tools",
+      "rep": 0,
+      "warmup": true,
+      "key": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+no-tools#warmup1",
+      "answer": "",
+      "note": "warm-up: not judged"
+    },
+    {
+      "exit": 0,
+      "input_all": 5383,
+      "cached": 5381,
+      "output": 14138,
+      "cost_usd": 0.1435055,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 406,
+        "cache_read_input_tokens": 4975,
+        "output_tokens": 14138,
+        "total_cost_usd": 0.1435055
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+no-tools",
+      "rep": 1,
+      "warmup": false,
+      "key": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+no-tools#1",
+      "answer": "answers\\tester-safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+no-tools-1\\test_feature.py",
+      "usable": true,
+      "tests": 179,
+      "wrong_tests": 1,
+      "killed": 73
+    },
+    {
+      "exit": 0,
+      "input_all": 5383,
+      "cached": 5381,
+      "output": 11666,
+      "cost_usd": 0.11878549999999999,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 406,
+        "cache_read_input_tokens": 4975,
+        "output_tokens": 11666,
+        "total_cost_usd": 0.11878549999999999
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+no-tools",
+      "rep": 2,
+      "warmup": false,
+      "key": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+no-tools#2",
+      "answer": "answers\\tester-safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+no-tools-2\\test_feature.py",
+      "usable": true,
+      "tests": 171,
+      "wrong_tests": 1,
+      "killed": 74
+    },
+    {
+      "exit": 0,
+      "input_all": 9366,
+      "cached": 9364,
+      "output": 3764,
+      "cost_usd": 0.060264399999999996,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 5560,
+        "cache_read_input_tokens": 3804,
+        "output_tokens": 3764,
+        "total_cost_usd": 0.060264399999999996
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+few-tests",
+      "rep": 0,
+      "warmup": true,
+      "key": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+few-tests#warmup1",
+      "answer": "",
+      "note": "warm-up: not judged"
+    },
+    {
+      "exit": 0,
+      "input_all": 9370,
+      "cached": 9368,
+      "output": 3338,
+      "cost_usd": 0.0365126,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 562,
+        "cache_read_input_tokens": 8806,
+        "output_tokens": 3338,
+        "total_cost_usd": 0.0365126
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+few-tests",
+      "rep": 1,
+      "warmup": false,
+      "key": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+few-tests#1",
+      "answer": "answers\\tester-safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+few-tests-1\\test_feature.py",
+      "usable": true,
+      "tests": 56,
+      "wrong_tests": 4,
+      "killed": 68
+    },
+    {
+      "exit": 0,
+      "input_all": 9366,
+      "cached": 9364,
+      "output": 3996,
+      "cost_usd": 0.0430766,
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 558,
+        "cache_read_input_tokens": 8806,
+        "output_tokens": 3996,
+        "total_cost_usd": 0.0430766
+      },
+      "actions": [],
+      "role": "tester",
+      "config": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+few-tests",
+      "rep": 2,
+      "warmup": false,
+      "key": "safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+few-tests#2",
+      "answer": "answers\\tester-safe-mode+no-slash-commands+short-system-prompt+boundary-tests+effort-low+few-tests-2\\test_feature.py",
+      "usable": true,
+      "tests": 75,
+      "wrong_tests": 1,
+      "killed": 72
+    }
+  ],
+  "tickets_written": {
+    "tester": {
+      "cli": "claude",
+      "version": "2.1.309",
+      "cuts": [
+        "safe-mode",
+        "no-slash-commands",
+        "short-system-prompt",
+        "boundary-tests",
+        "effort-low"
+      ],
+      "found": "2026-10-26",
+      "specs": [
+        "prompt-compression-experiment",
+        "iaa-margin"
+      ],
+      "evidence": [
+        "harness/evidence/prompt-compression-experiment-ticket-tester",
+        "harness/evidence/prompt-compression-experiment-ticket-tester3",
+        "harness/evidence/iaa-margin-ticket-20261025b",
+        "harness/evidence/iaa-margin-ticket-20261025d",
+        "harness/evidence/prompt-compression-experiment-ticket-tester4"
+      ],
+      "per_spec": {
+        "prompt-compression-experiment": [
+          "safe-mode",
+          "no-slash-commands",
+          "short-system-prompt",
+          "boundary-tests",
+          "effort-low"
+        ],
+        "iaa-margin": [
+          "safe-mode",
+          "no-slash-commands",
+          "short-system-prompt",
+          "boundary-tests",
+          "effort-low"
+        ]
+      },
+      "passed": {
+        "iaa-margin": [
+          [
+            "no-tools"
+          ],
+          [
+            "no-tools",
+            "short-system-prompt"
+          ],
+          [
+            "safe-mode",
+            "no-slash-commands",
+            "short-system-prompt",
+            "boundary-tests"
+          ],
+          [
+            "safe-mode",
+            "no-slash-commands",
+            "short-system-prompt",
+            "boundary-tests",
+            "effort-low"
+          ]
+        ],
+        "prompt-compression-experiment": [
+          [
+            "no-slash-commands"
+          ],
+          [
+            "no-slash-commands",
+            "safe-mode"
+          ],
+          [
+            "no-slash-commands",
+            "safe-mode",
+            "short-system-prompt"
+          ],
+          [
+            "no-slash-commands",
+            "safe-mode",
+            "short-system-prompt",
+            "effort-low"
+          ],
+          [
+            "safe-mode",
+            "no-slash-commands",
+            "short-system-prompt",
+            "boundary-tests",
+            "effort-low"
+          ]
+        ]
+      },
+      "why_per_spec": {
+        "prompt-compression-experiment": "prompt-compression-experiment: cost $0.093 against $0.177, mutation scores [0.959, 0.986] against 0.955",
+        "iaa-margin": "iaa-margin: cost $0.019 against $0.084, mutation scores [1.0, 1.0] against 1.000"
+      }
+    }
+  }
+}
