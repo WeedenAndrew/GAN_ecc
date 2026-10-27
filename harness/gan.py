@@ -6,6 +6,10 @@
                                              deprecated calls in its code (minutes, not seconds)
     harness/gan.sh <target> <spec>...     2. ONE run: the plan's fixes, then the specs,
                                              all onto ONE branch gan/<target>-<stamp>
+    harness/gan.sh <target> <spec> --resume <branch>
+                                          a run that stopped at a sign-off, continued on
+                                             its own branch: rounds.py --resume, with the
+                                             answer read from stdin (Overseer box 2)
     harness/gan.sh --drill                the whole flow on a planted target, with the
                                              real agents (DoD box 4's real run)
 
@@ -371,8 +375,28 @@ def fix_round(cb: dict, main_root: Path, tree: Path, file: str, fixes: list[dict
     return False, "\n".join(log)
 
 
+def resume_problem(target: str, specs: list[Path], main_root: Path, plan: dict, branch: str) -> str:
+    """Why a run cannot be resumed on `branch`, or "" when it can."""
+    if len(specs) != 1:
+        return "resume takes exactly one spec"
+    if not branch.startswith(f"gan/{target}-"):
+        return f"`{branch}` is not a gan/{target}-<stamp> branch"
+    tip = sh(["git", "-C", str(main_root), "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], main_root)
+    if tip.returncode != 0:
+        return f"there is no branch `{branch}` in {main_root}"
+    if tip.stdout.strip() == plan["head"] and (plan["pins"] or plan["constraints"] or plan["fixes"]):
+        return f"`{branch}` has none of the plan's pins or fixes: that run stopped before its specs. Start a new run."
+    if not (specs[0] / "run" / "run.json").is_file():
+        return f"{specs[0].name} has no stopped run to resume (no run/run.json)"
+    return ""
+
+
 def run(target: str, specs: list[Path], coverage: dict, base: Path = GAN, plans: Path = PLANS,
-        env: dict | None = None) -> int:
+        env: dict | None = None, resume: str | None = None, answers: str | None = None) -> int:
+    """One run onto one branch. `resume` names the branch of a run whose spec stopped at a
+    sign-off: its pins and fixes are already committed there, so only the spec's rounds
+    continue (rounds.py --resume). `answers` is fed to the sign-offs; None leaves them
+    on this process's stdin."""
     cb = codebase(coverage, target)
     main_root = (base / cb["root"]).resolve()
     plan_path = latest_plan(target, plans)
@@ -410,51 +434,68 @@ def run(target: str, specs: list[Path], coverage: dict, base: Path = GAN, plans:
                            capture_output=True, text=True, encoding="utf-8").stdout.strip()
 
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
-    branch = f"gan/{target}-{stamp}"
+    if resume:
+        problem = resume_problem(target, specs, main_root, plan, resume)
+        if problem:
+            print(f"cannot resume: {problem}", file=sys.stderr)
+            return 2
+        branch = resume
+    else:
+        branch = f"gan/{target}-{stamp}"
     work = Path(tempfile.mkdtemp(prefix="gan-run-"))
     tree = work / "repo"
-    r = sh(["git", "-C", str(main_root), "worktree", "add", "-q", "-b", branch, str(tree), plan["head"]], main_root)
+    if resume:
+        sh(["git", "-C", str(main_root), "worktree", "prune"], main_root)
+        r = sh(["git", "-C", str(main_root), "worktree", "add", "-q", str(tree), branch], main_root)
+    else:
+        r = sh(["git", "-C", str(main_root), "worktree", "add", "-q", "-b", branch, str(tree), plan["head"]], main_root)
     if r.returncode != 0:
         print(f"could not make the worktree: {r.stderr.strip()}", file=sys.stderr)
         return 2
-    log = [f"# GAN_ecc run — {target}, branch `{branch}`", "", f"Plan: `{plan_path}`", ""]
+    log = [f"# GAN_ecc run — {target}, branch `{branch}`" + (" (resumed)" if resume else ""), "",
+           f"Plan: `{plan_path}`", ""]
     ok = True
     try:
-        banner(f"1. the plan's pins ({len(plan['pins'])}) and constraint pins ({len(plan['constraints'])})")
-        for p in plan["pins"]:
-            def pin(b, nl, p=p):
-                lines = b.split(b"\n")
-                i = (p["line"] - 1) if p["line"] else next(n for n, l in enumerate(lines) if f"{p['name']}=={p['from']}".encode() in l)
-                lines[i] = lines[i].replace(f"{p['name']}=={p['from']}".encode(), f"{p['name']}=={p['to']}".encode(), 1)
-                return b"\n".join(lines)
-            edit_bytes(tree / p["file"], pin)
-            msg = "gan: pin {} {} -> {}".format(p["name"], p["from"], p["to"])
-            log.append(f"- pin `{p['file']}`: {p['name']} {p['from']} → {p['to']} ({commit(tree, msg, [p['file']])})")
-            say(log[-1])
-        for c in plan["constraints"]:
-            add = [f"{k}=={v}   # gan: constraint, pulled in; fixes {c['name']} {c['installed']}" for k, v in c["moves"].items()]
-            edit_bytes(tree / c["file"], lambda b, nl, add=add: (b if b.endswith(b"\n") or not b else b + nl) +
-                       nl.join(x.encode() for x in add) + nl)
-            log.append(f"- constraints in `{c['file']}`: {', '.join(add)} ({commit(tree, 'gan: constraint pins for ' + c['name'], [c['file']])})")
-            say(log[-1])
+        if resume:
+            banner(f"1-2. resumed: the plan's pins and fixes are already on {branch}")
+            log.append(f"- resumed on `{branch}`: steps 1-2 were done by the run that stopped")
+        else:
+            banner(f"1. the plan's pins ({len(plan['pins'])}) and constraint pins ({len(plan['constraints'])})")
+            for p in plan["pins"]:
+                def pin(b, nl, p=p):
+                    lines = b.split(b"\n")
+                    i = (p["line"] - 1) if p["line"] else next(n for n, l in enumerate(lines) if f"{p['name']}=={p['from']}".encode() in l)
+                    lines[i] = lines[i].replace(f"{p['name']}=={p['from']}".encode(), f"{p['name']}=={p['to']}".encode(), 1)
+                    return b"\n".join(lines)
+                edit_bytes(tree / p["file"], pin)
+                msg = "gan: pin {} {} -> {}".format(p["name"], p["from"], p["to"])
+                log.append(f"- pin `{p['file']}`: {p['name']} {p['from']} → {p['to']} ({commit(tree, msg, [p['file']])})")
+                say(log[-1])
+            for c in plan["constraints"]:
+                add = [f"{k}=={v}   # gan: constraint, pulled in; fixes {c['name']} {c['installed']}" for k, v in c["moves"].items()]
+                edit_bytes(tree / c["file"], lambda b, nl, add=add: (b if b.endswith(b"\n") or not b else b + nl) +
+                           nl.join(x.encode() for x in add) + nl)
+                log.append(f"- constraints in `{c['file']}`: {', '.join(add)} ({commit(tree, 'gan: constraint pins for ' + c['name'], [c['file']])})")
+                say(log[-1])
 
-        by_file: dict[str, list[dict]] = {}
-        for fx in plan["fixes"]:
-            by_file.setdefault(fx["file"], []).append(fx)
-        banner(f"2. fix rounds: {len(by_file)} file(s) with deprecated calls")
-        for file, fixes in by_file.items():
-            good, flog = fix_round(cb, main_root, tree, file, fixes, house, env)
-            log += [f"- fix round `{file}` ({len(fixes)} warning(s)): {'fixed' if good else 'NOT fixed'}", "```", flog, "```"]
-            say(f"fix round {file}: {'fixed' if good else 'NOT fixed'}")
-            if not good:
-                ok = False
-                raise Stop
-            log.append(f"  commit {commit(tree, 'gan: fix deprecated call(s) in ' + file, [file])}")
+            by_file: dict[str, list[dict]] = {}
+            for fx in plan["fixes"]:
+                by_file.setdefault(fx["file"], []).append(fx)
+            banner(f"2. fix rounds: {len(by_file)} file(s) with deprecated calls")
+            for file, fixes in by_file.items():
+                good, flog = fix_round(cb, main_root, tree, file, fixes, house, env)
+                log += [f"- fix round `{file}` ({len(fixes)} warning(s)): {'fixed' if good else 'NOT fixed'}", "```", flog, "```"]
+                say(f"fix round {file}: {'fixed' if good else 'NOT fixed'}")
+                if not good:
+                    ok = False
+                    raise Stop
+                log.append(f"  commit {commit(tree, 'gan: fix deprecated call(s) in ' + file, [file])}")
 
         banner(f"3. the specs ({len(specs)})")
         for s in specs:
             t = T.target_of((s / "spec.md").read_text(encoding="utf-8"))
-            p = subprocess.run([sys.executable, str(HERE / "rounds.py"), str(s)], env=env)
+            cmd = [sys.executable, str(HERE / "rounds.py"), str(s)] + (["--resume"] if resume else [])
+            p = subprocess.run(cmd, env=env, **({"input": answers, "text": True} if answers is not None else {}))
             log.append(f"- spec `{s.name}`: rounds.py exit {p.returncode}")
             if p.returncode != 0:
                 ok = False
@@ -529,6 +570,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("specs", nargs="*", type=Path, help="spec folders; none = make the plan")
     ap.add_argument("--scan", action="store_true", help="with no specs: also scan the target's tests (minutes)")
     ap.add_argument("--coverage", type=Path, default=COVERAGE)
+    ap.add_argument("--resume", metavar="BRANCH", help="with one spec: continue its stopped run on BRANCH")
     args = list(sys.argv[1:] if argv is None else argv)
     if args[:1] == ["--drill"]:
         return drill()
@@ -543,7 +585,10 @@ def main(argv: list[str] | None = None) -> int:
         say((p.parent / "plan.md").read_text(encoding="utf-8"))
         say(f"plan: {p}")
         return 0
-    return run(a.target, [s.resolve() for s in a.specs], coverage)
+    if a.resume and not a.specs:
+        print("--resume needs the spec whose run stopped", file=sys.stderr)
+        return 2
+    return run(a.target, [s.resolve() for s in a.specs], coverage, resume=a.resume)
 
 
 if __name__ == "__main__":

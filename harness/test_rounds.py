@@ -190,6 +190,31 @@ def test_tester_fault_rewrites_one_test_only(tmp_path):
     assert len(prompts(log, "builder")) == 1                          # the code was not touched
 
 
+def test_andrew_judged_tests_are_rewritten_from_the_spec_only(tmp_path):
+    """Overseer box 2's rule-2 exception: `test <names>` at a sign-off rewrites only
+    those failing behaviour tests, from the spec alone, and the builder is not fed them."""
+    p, run, log = run_case(tmp_path, "judged")
+    assert p.returncode == 0, p.stdout + p.stderr
+    summary = json.loads((run / "rounds.json").read_text())
+    assert summary["decisions"] == [{"round": 2, "rewrite": ["test_two_words"], "by": "Andrew"}], \
+        "Andrew's decision is in the record"
+    assert len(prompts(log, "builder")) == 1, "the builder is not called for a test judged wrong"
+    tester = prompts(log, "tester")
+    assert len(tester) == 2, "round 1's tests, then one rewrite"
+    rewrite = prompt_text(tester[1])
+    assert "`test_two_words`, was read by Andrew against the spec and judged wrong" in rewrite
+    for leak in ("AssertionError", "{'a': 1", "'b': 2", "assert count_words"):
+        assert leak not in rewrite, f"the tester saw how the test failed: {leak}"
+    assert summary["rounds"][1]["passed"] == summary["rounds"][1]["total"], "round 2 is green"
+
+
+def test_a_judged_name_that_is_not_failing_halts(tmp_path):
+    p, run, log = run_case(tmp_path, "judged-bad")
+    summary = json.loads((run / "rounds.json").read_text())
+    assert summary["verdict"] == "HALT" and "not failing behaviour tests in this round: test_nope" in summary["reason"]
+    assert len(prompts(log, "tester")) == 1 and len(prompts(log, "builder")) == 1, "nothing was rewritten"
+
+
 def test_stall_counts_builder_rounds(tmp_path):
     p, run, log = run_case(tmp_path, "stall")
     summary = json.loads((run / "rounds.json").read_text())

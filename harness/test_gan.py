@@ -135,6 +135,53 @@ def test_a_fix_that_does_not_remove_the_warning_stops_the_run(world, monkeypatch
     assert world["log"].read_text().count("===== builder fix clock.py") == 2        # two attempts, then stop
 
 
+def test_a_stopped_spec_resumes_on_its_own_branch(world, monkeypatch):
+    """Overseer box 2: a spec that stops at round 1's sign-off (nobody answered) is
+    continued later with the answer, on the same branch, without redoing the pins or fixes."""
+    p = make_plan(world)
+    agents = world["tmp"] / "resumeagents"
+    shutil.copytree(AGENTS, agents)
+    (agents / "builder_2.py").write_text((AGENTS / "builder_1.py").read_text())     # right in round 2
+    (agents / "builder_1.py").write_text("def count_words(text):\n    return {}\n")  # wrong in round 1
+    env = dict(world["env"], GAN_BUILDER_CMD=world["env"]["GAN_BUILDER_CMD"].replace(str(AGENTS), str(agents)))
+    monkeypatch.setenv("GAN_BUILDER_CMD", env["GAN_BUILDER_CMD"])
+    spec = spec_for(world, p)
+    before = git(world["repo"], "rev-parse", "main")
+    assert gan.run("drill", [spec], world["coverage"], base=Path("/"), plans=world["plans"], env=env, answers="") == 1
+    branch = git(world["repo"], "branch", "--list", "gan/drill-*").strip(" *")
+    assert git(world["repo"], "log", "--format=%s", f"main..{branch}").splitlines() == \
+        ["gan: fix deprecated call(s) in clock.py", "gan: pin cryptography 46.0.7 -> 50.0.2"], "stopped before the spec"
+    rc = gan.run("drill", [spec], world["coverage"], base=Path("/"), plans=world["plans"], env=env,
+                 resume=branch, answers="y\n")
+    record = sorted(p.parent.glob("run-*.md"))[-1].read_text()
+    assert rc == 0, record
+    assert git(world["repo"], "rev-parse", "main") == before, "main untouched"
+    assert git(world["repo"], "branch", "--list", "gan/drill-*").strip(" *") == branch, "still one branch"
+    assert git(world["repo"], "log", "--format=%s", f"main..{branch}").splitlines() == \
+        ["gan: wc -> wordcount.py", "gan: fix deprecated call(s) in clock.py", "gan: pin cryptography 46.0.7 -> 50.0.2"], \
+        "the spec lands on the same branch; pins and fixes are not redone"
+    assert "(resumed)" in record and "## Gate: PASSED" in record
+    prompts = world["log"].read_text()
+    assert "--- Round 2 ---" in prompts, "the resumed run reached round 2's builder"
+    assert prompts.count("===== tester round 1 =====") == 1, \
+        "round 1's tester ran once: the resume continued the run rather than starting over"
+
+
+def test_resume_refuses_what_it_cannot_continue(world, capsys):
+    p = make_plan(world)
+    spec = spec_for(world, p)
+    run = lambda b: gan.run("drill", [spec], world["coverage"], base=Path("/"), plans=world["plans"],  # noqa: E731
+                            env=world["env"], resume=b, answers="y\n")
+    for branch, why in (("gan/drill-nope", "there is no branch `gan/drill-nope`"),
+                        ("feature/x", "is not a gan/drill-<stamp> branch"),
+                        ("gan/drill-early", "that run stopped before its specs")):
+        if branch == "gan/drill-early":
+            git(world["repo"], "branch", "gan/drill-early", "main")
+        capsys.readouterr()
+        assert run(branch) == 2, branch
+        assert why in capsys.readouterr().err, f"{branch}: refused because {why}"
+
+
 def test_a_spec_without_a_current_plan_is_refused(world):
     p = make_plan(world)
     spec = spec_for(world, p)

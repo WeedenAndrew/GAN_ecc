@@ -21,6 +21,16 @@ test because it failed feeds implementation behaviour back to the test author.
 The test then passes because it moved, not because the code got correct. That is
 gaming, arrived at by trying to prevent it.
 
+**The one exception: Andrew's judgement** (signed with Overseer's DoD,
+2026-10-27). At a sign-off Andrew may answer `test <names>` instead of `y`:
+he has read those failing behaviour tests himself and judged them wrong. Only
+those tests are rewritten, by the tester, from the spec alone; the tester is
+told only that Andrew judged the test wrong, never how it failed or what the
+code did. The builder is not fed their failures. The decision is recorded in
+`rounds.json` (`decisions`). No agent and no program may make this call; it
+exists because in eight real runs every round-1 failure was a wrong test
+(Lean-Agents).
+
 **3. The information budget.**
 
 | Side | May see on a later round | Never sees |
@@ -58,7 +68,7 @@ exception *type* — an import or name error means the test never ran; an
 assertion error means it ran and disagreed.
 
 Only a **tester-fault** contract failure regenerates a test, and only that one
-test, from `spec.md` alone. A **spec-fault** contract failure halts — a human
+test, from `spec.md` alone (besides Andrew's `test <names>`, above). A **spec-fault** contract failure halts — a human
 edits the spec.
 
 Round 1 is still a v0 run. Record its result before any feedback flows: that is
@@ -115,6 +125,8 @@ bash drill-rounds.sh                   # v1's drill: stub agents, no models
 bash gan.sh <codebase> --scan          # point GAN_ecc at a codebase: its venvs to their pins (on a yes),
                                        #   then the steward's plan, BEFORE specs
 bash gan.sh <codebase> specs/<name>    # ONE run: the plan's fixes, then the specs, onto ONE branch
+bash gan.sh <codebase> specs/<name> --resume gan/<codebase>-<stamp>   # continue a run that stopped at a
+                                       #   sign-off, on its own branch; the answer is read from stdin
 bash rounds.sh --print-agents          # the two agent commands a run would use (lean tickets, overhead/)
 GAN_LEAN=0 bash rounds.sh specs/<name> # the same run with the plain baseline commands
 GAN_AGENT_TIMEOUT=600 bash rounds.sh specs/<name>  # each agent call's time limit, in seconds (default 900)

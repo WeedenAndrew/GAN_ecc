@@ -12,7 +12,12 @@ before any feedback flows. After that (BUILD-V1.md, harness/AGENTS.md § v1):
     assertion messages, never a test;
   - a tester-fault contract failure regenerates only that one test, from the
     spec, told only which name it invented;
-  - a spec-fault contract failure halts.
+  - a spec-fault contract failure halts;
+  - at a sign-off Andrew may answer `test <names>` instead of `y`: he has read
+    those failing behaviour tests and judged them wrong. Only those tests are
+    rewritten, from the spec alone, told only that they were judged wrong, and
+    the builder is not fed their failures. Logged as his decision (the rule-2
+    exception signed with Overseer's DoD, harness/AGENTS.md).
 
 Between rounds the run pauses for Andrew's sign-off (LangGraph `interrupt()`),
 and blocks until he answers. It stops at PASS, HALT, STALL or CAP (5 rounds).
@@ -124,6 +129,33 @@ def rewrite_prompt(house: str, spec: str, rnd: int, unit: str, invented: str) ->
             f"Write a replacement for `{unit}` only: one pytest function with exactly that name, testing what "
             f"its name says, using only names the Contract declares. Put any imports inside the function body.\n"
             f"Print ONLY that one function.")
+
+
+def judged_prompt(house: str, spec: str, rnd: int, unit: str) -> str:
+    """Andrew read this test and judged it wrong. The tester gets that fact and the
+    spec, nothing about how the test failed or what the code did."""
+    return (f"{tests_prompt(house, spec)}\n\n--- Round {rnd} ---\n"
+            f"One of your tests, `{unit}`, was read by Andrew against the spec and judged wrong.\n"
+            f"Write a replacement for `{unit}` only: one pytest function with exactly that name, testing what "
+            f"its name says, from the spec alone, using only names the Contract declares. Check every expected "
+            f"value against the spec. Put any imports inside the function body.\n"
+            f"Print ONLY that one function.")
+
+
+def judged_units(answer: str, results: list[ratchet.Outcome]) -> tuple[list[str], str]:
+    """`test <names>` at a sign-off -> (units, problem). Each name must be a failing
+    behaviour test the loop can rewrite: a top-level function, not frozen (it failed)."""
+    names = [n for n in re.split(r"[\s,]+", answer.strip()[len("test"):]) if n]
+    if not names:
+        return [], "`test` needs the names of the tests judged wrong"
+    failing = {ratchet.check_name(o): o for o in results if o.kind == "behaviour"}
+    bad = [n for n in names if n not in failing]
+    if bad:
+        return [], f"not failing behaviour tests in this round: {', '.join(bad)}"
+    inside = [n for n in names if "." in failing[n].unit or not failing[n].unit]
+    if inside:
+        return [], f"tests the loop cannot rewrite on their own (in a class, or the whole file): {', '.join(inside)}"
+    return sorted(set(names)), ""
 
 
 def whole_file_prompt(house: str, spec: str, rnd: int, invented: str) -> str:
@@ -307,7 +339,8 @@ def loop(ctx: dict) -> dict:
 
     def stop(verdict: str, reason: str, s: dict, g: dict | None) -> dict:
         summary = {"verdict": verdict, "reason": reason, "rounds": s.get("history", []),
-                   "frozen": sorted(s.get("frozen", {})), "ledger": s.get("ledger", [])}
+                   "frozen": sorted(s.get("frozen", {})), "ledger": s.get("ledger", []),
+                   "decisions": s.get("decisions", [])}
         finish(ctx, {"tests": s.get("tests", ""), "impl": s.get("impl", ""), "report": (g or {}).get("report", ""),
                      "round1_classify": s.get("round1_classify", ""), "summary": summary,
                      "logs": s.get("logs", [])}).result()
@@ -363,11 +396,32 @@ def loop(ctx: dict) -> dict:
         # Sign-off: blocks until Andrew answers. The payload is shown, then dropped.
         answer = interrupt({"round": s["rnd"], "summary": s["history"][-1],
                             "tests": s["tests"] if s["rnd"] == 1 else None})
-        if str(answer).strip().lower() not in ("y", "yes"):
+        reply = str(answer).strip()
+        judged: list[str] = []
+        if reply.lower().startswith("test"):
+            judged, problem = judged_units(reply, results)
+            if problem:
+                return stop("HALT", f"Andrew's answer `{reply}` after round {s['rnd']}: {problem}", s, g)
+        elif reply.lower() not in ("y", "yes"):
             return stop("STOPPED", f"Andrew stopped the run after round {s['rnd']}", s, g)
 
         s["rnd"] += 1
         rnd = s["rnd"]
+        if judged:
+            # Andrew's decision (rule-2 exception): these tests are rewritten from the spec alone.
+            s.setdefault("decisions", []).append({"round": rnd, "rewrite": judged, "by": "Andrew"})
+            note(f"round {rnd}: Andrew judged {', '.join(judged)} wrong; rewritten from the spec alone").result()
+            for unit in judged:
+                t = call_agent("tester", judged_prompt(house, spec, rnd, unit), rnd, "rewrite", house, spec).result()
+                s["logs"].append({"round": rnd, "role": "tester", "n": len(s["logs"]) + 1, "err": t["err"]})
+                s.setdefault("ledger", []).append(t["ledger"])
+                if t["rc"] != 0:
+                    return stop("AGENT", f"tester exit {t['rc']} in round {rnd}", s, g)
+                try:
+                    s["tests"] = ratchet.splice(s["tests"], unit, strip_fences(t["out"]))
+                except (ValueError, SyntaxError) as exc:
+                    return stop("HALT", f"the tester's replacement for {unit} was unusable: {exc}", s, g)
+            results = [o for o in results if ratchet.check_name(o) not in judged]
         # Tester-fault contract failures: only those tests, from the spec alone.
         tester_faults = [o for o in results if o.kind == "contract-tester"]
         whole = [o for o in tester_faults if o.unit == ""]
@@ -430,7 +484,7 @@ def ask(payload: dict, run_dir: Path, answer_stream) -> str:
         review.write_text(payload["tests"], encoding="utf-8")
         say(f"round 1's tests, for review: {review}")
     try:
-        print("   Continue to the next round? [y/N] ", end="", flush=True)
+        print("   Continue to the next round? [y/N, or: test <names> judged wrong] ", end="", flush=True)
         line = answer_stream.readline()
         if not answer_stream.isatty():
             print(line.strip())           # echo a piped answer so the log reads in order
