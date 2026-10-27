@@ -432,6 +432,25 @@ def test_answer_test_names_rewrites_those_tests(world):
     assert json.loads((the_log(world) / "state.json").read_text())["answers"][-1]["answer"] == "test test_two_words"
 
 
+def test_answer_reads_the_cards_latest_log(world):
+    """Found on the third real run: a card run twice carries two "taken by the overseer" lines;
+    the first points at the old, finished run, whose log has no open question."""
+    only = BOARD.replace("- network_Basilisk: a refused card at the top\n", "") \
+                .replace("- GAN_ecc: a second card that must stay in Inbox\n", "")
+    world["board"].write_text(only, encoding="utf-8")
+    assert run(world, STUB_GAN_SEQ="halt,wrong,passed").returncode == 1, "the first run parks it"
+    cov = B.load_coverage(world["tmp"] / "coverage.toml")
+    b, raw = B.read_board(world["board"], cov, world["base"])
+    c = next(x for x in b.cards if x.text == GOOD)
+    B.write_board(world["board"], raw, B.plan_move(b, c.line, "Inbox", status="put back"))
+    assert run(world, STUB_GAN_SEQ="halt,wrong,passed").returncode == 3, "the second run asks"
+    notes = cards(world)[GOOD][1]
+    assert sum("taken by the overseer; log" in n for n in notes) == 2
+    r = run(world, "answer", str(line_of(world, GOOD)), "code", STUB_GAN_SEQ="halt,wrong,passed")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert cards(world)[GOOD][0] == "Done"
+
+
 def test_answer_park(world):
     run(world, STUB_GAN_SEQ="wrong")
     assert run(world, "answer", str(line_of(world, GOOD)), "park").returncode == 1

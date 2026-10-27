@@ -861,15 +861,23 @@ def slug(text: str) -> str:
     return "-".join(words) or "card"
 
 
+def card_log(card: B.Card) -> Path | None:
+    """The card's current log: its LAST "taken by the overseer" line. A card run again (put back
+    after a park, say) carries one such line per run; the first is an old, finished run's log.
+    Found on the third real run (2026-10-27 09:4x): `answer` read the first and refused."""
+    logs = [m.group(1) for n in card.notes if (m := LOG_RE.search(n))]
+    return Path(logs[-1]) if logs and (Path(logs[-1]) / "state.json").is_file() else None
+
+
 def orphan(s: Settings, cov: dict) -> tuple[B.Card, Path] | None:
     """A card a stopped overseer left in Doing (only one overseer runs, so any is left over)."""
     b, _ = B.read_board(s.board, cov, s.base)
     for c in b.cards:
         if c.column != "Doing":
             continue
-        logs = [m.group(1) for n in c.notes if (m := LOG_RE.search(n))]
-        if logs and (Path(logs[0]) / "state.json").is_file():
-            return c, Path(logs[0])
+        folder = card_log(c)
+        if folder:
+            return c, folder
     return None
 
 
@@ -912,7 +920,10 @@ def take(s: Settings) -> int | None:
         return None
     card = inbox[0]
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
-    log = Log(s.logs / f"{stamp}-{slug(card.text)}")
+    name, n = f"{stamp}-{slug(card.text)}", 2
+    while (s.logs / name).exists():                 # the same card twice in one second
+        name, n = f"{stamp}-{slug(card.text)}-{n}", n + 1
+    log = Log(s.logs / name)
     state = {"project": card.project, "text": card.text, "codebase": card.codebase or "",
              "root": str(card.root or s.base.resolve()), "plan": "", "spec": "", "branch": "",
              "tries": 0, "last": "", "waiting": None, "answers": [], "step": "", "note": "",
@@ -932,10 +943,10 @@ def answer(s: Settings, line: int, words: list[str]) -> int:
     card = next((c for c in b.cards if c.line == line), None)
     if card is None or card.column != "Needs you":
         raise B.BoardError(f"line {line} is not a card in Needs you; nothing changed")
-    logs = [m.group(1) for n in card.notes if (m := LOG_RE.search(n))]
-    if not logs or not (Path(logs[0]) / "state.json").is_file():
+    folder = card_log(card)
+    if folder is None:
         raise B.BoardError(f"the card on line {line} has no overseer log; nothing changed")
-    log = Log(Path(logs[0]), new=False)
+    log = Log(folder, new=False)
     state = json.loads((log.folder / "state.json").read_text(encoding="utf-8"))
     waiting = state.get("waiting") or {}
     reply = " ".join(words).strip()
