@@ -595,11 +595,51 @@ def test_box3_a_planted_marker_never_reaches_the_overseer(world, flow):
 def gitworld(world):
     """The world, with its codebase made a real git repo on main (gan.py's branches live here)."""
     base = world["base"]
-    for a in (["init", "-q", "-b", "main"], ["add", "-A"],
-              ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base"]):
+    subprocess.run(["git", "-C", str(base), "init", "-q", "-b", "main"], check=True, capture_output=True)
+    (base / ".git" / "info" / "exclude").write_text("harness/plans/\n", encoding="utf-8")   # plans are not committed
+    for a in (["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base"]):
         subprocess.run(["git", "-C", str(base), *a], check=True, capture_output=True)
+    head = subprocess.run(["git", "-C", str(base), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    (base / PLAN_REL).write_text(json.dumps({"target": "GAN_ecc", "head": head}), encoding="utf-8")   # a current plan
     world["env"].update(STUB_GIT="1", STUB_REPO=str(base))
     return world
+
+
+def commit_something(world) -> None:
+    """Somebody commits to the codebase: its HEAD moves, so every plan made before is stale."""
+    subprocess.run(["git", "-C", str(world["base"]), "-c", "user.name=t", "-c", "user.email=t@t",
+                    "commit", "-q", "--allow-empty", "-m", "moved"], check=True, capture_output=True)
+
+
+def test_an_answer_after_a_commit_makes_a_new_plan(gitworld):
+    """Found on the fourth real run (2026-10-27 09:56): Andrew answered after a commit; the spec was
+    written again on the old plan, and target.py refused it as stale on every try until it parked."""
+    w = gitworld
+    stub = dict(STUB_GAN_SEQ="specfault,passed", STUB_FRESH_PLAN="1", STUB_CHECK_HEAD="1")
+    assert run(w, **stub).returncode == 3, "the first run asks about the spec"
+    commit_something(w)
+    r = run(w, "answer", str(line_of(w, GOOD)), "edit", "an", "empty", "string", "raises", "ValueError", **stub)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert rows_in_log(w) == ["HALT-spec-fault", "PASSED"], "no stale-plan refusal"
+    assert sum(c["argv"][1:] == ["--scan"] for c in gan_calls(w)) == 2, "a new plan after the commit"
+    assert "the plan is out of date" in log_text(w)
+    last = writer_prompts(w)[-1]
+    assert "- plan `harness/plans/GAN_ecc/fresh-2/plan.json`" in last, "the spec names the new plan"
+    assert "Andrew's decision on the spec: an empty string raises ValueError" in last
+    assert cards(w)[GOOD][0] == "Done"
+
+
+def test_andrews_decision_holds_after_a_refused_go(world):
+    """Fourth real run: the go after a refused respec was told only the refusal, not Andrew's decision."""
+    assert run(world, STUB_GAN_SEQ="specfault,passed").returncode == 3
+    r = run(world, "answer", str(line_of(world, GOOD)), "edit", "an", "empty", "string", "raises", "ValueError",
+            STUB_GAN_SEQ="specfault,passed", STUB_CHECK_FAIL="spec_check", STUB_CHECK_FAIL_TIMES="1")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert rows_in_log(world) == ["HALT-spec-fault", "SPEC-REFUSED", "PASSED"]
+    last = writer_prompts(world)[-1]
+    assert "## Errors section is missing" in last, "the last go is told why the one before was refused"
+    assert "ANDREW'S DECISIONS ON THIS CARD" in last and "- an empty string raises ValueError" in last, \
+        "and still carries Andrew's decision"
 
 
 def gitout(world, *a) -> list[str]:

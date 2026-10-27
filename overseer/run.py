@@ -460,6 +460,11 @@ def writer_prompt(job: Job, note: str = "") -> str:
     skill = s.skill.read_text(encoding="utf-8")
     example = s.example.read_text(encoding="utf-8")
     notes = "\n".join(andrews_notes(card)) or "(none)"
+    # Andrew's answers hold for every later go, not only the one right after (fourth real run:
+    # a refused respec handed the next go only the refusal, and his decision fell out of the prompt)
+    decided = "".join(f"- {d}\n" for d in job.state.get("decisions") or [])
+    if decided:
+        notes += f"\n\nANDREW'S DECISIONS ON THIS CARD (each one holds; keep every one in the spec):\n{decided}"
     again = ""
     if note:
         current = (job.spec_dir() / "spec.md").read_text(encoding="utf-8") if job.spec_dir() else "(none yet)"
@@ -675,16 +680,41 @@ def run_gan(job: Job, resume: bool = False, answers: str = "") -> Outcome:
     return out
 
 
+def plan_moved(job: Job) -> str | None:
+    """Why the card's plan no longer fits its codebase (the codebase has new commits since the
+    plan was made), or None. Found on the fourth real run (2026-10-27 09:56): Andrew answered
+    after a commit, the spec was written again on the old plan, and target.py refused it as
+    stale on every try. Where git cannot say (not a repo), the harness's own checks decide."""
+    rel = job.state.get("plan")
+    if not rel:
+        return None
+    p = Path(rel) if Path(rel).is_absolute() else job.s.base / rel
+    try:
+        made = str(json.loads(p.read_text(encoding="utf-8")).get("head") or "")
+    except (OSError, ValueError):
+        return f"the plan {rel} cannot be read"
+    r = git(job.root, "rev-parse", "HEAD")
+    now = r.stdout.strip() if r.returncode == 0 else ""
+    if now and made != now:
+        return f"it was made at {made[:10]}, and {job.state['codebase']} is now at {now[:10]}"
+    return None
+
+
 def attempt(job: Job, action: str, answers: str = "", note: str = "") -> Outcome:
     if action == "resume" and job.state.get("branch"):
+        # a stopped run continues only on the plan it was made with; if the codebase moved,
+        # gan.py refuses (exit 2) and the card parks with its reason (GAN-REFUSED)
         return run_gan(job, resume=True, answers=answers or "y\n")
-    if action == "again" and job.spec_dir():
+    moved = plan_moved(job) if action in ("again", "respec") else None
+    if moved:
+        job.log.line(f"the plan is out of date ({moved}): a new plan first")
+    if action == "again" and job.spec_dir() and not moved:
         return run_gan(job)
-    if action == "respec" and job.state.get("plan"):
+    if action == "respec" and job.state.get("plan") and not moved:
         return write_spec(job, note) or run_gan(job)
     # fresh: the plan, the spec, the run. A spec written before names the old plan, so it is written again.
-    if job.spec_dir() and not note:
-        note = "a new plan was made; put its path in ## Steward"
+    if job.spec_dir():
+        note = (note + "\n" if note else "") + "A new plan was made; put its path in ## Steward."
     return make_plan(job) or write_spec(job, note) or run_gan(job)
 
 
@@ -926,7 +956,7 @@ def take(s: Settings) -> int | None:
     log = Log(s.logs / name)
     state = {"project": card.project, "text": card.text, "codebase": card.codebase or "",
              "root": str(card.root or s.base.resolve()), "plan": "", "spec": "", "branch": "",
-             "tries": 0, "last": "", "waiting": None, "answers": [], "step": "", "note": "",
+             "tries": 0, "last": "", "waiting": None, "answers": [], "decisions": [], "step": "", "note": "",
              "resume_with": "", "branches_before": None}
     job = Job(s, cov, card, "Inbox", log, state)
     job.save()
@@ -976,6 +1006,8 @@ def answer(s: Settings, line: int, words: list[str]) -> int:
     job = Job(s, cov, card, "Needs you", log, state)
     state["answers"].append({"at": dt.datetime.now().isoformat(timespec="seconds"), "answer": reply})
     state["waiting"] = None
+    if kind == "spec" and action == "respec":
+        state.setdefault("decisions", []).append(note[len("Andrew's decision on the spec: "):])
     job.save()
     log.line(f"Andrew answered: {reply}")
     if action == "park":

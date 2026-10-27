@@ -13,6 +13,7 @@ STUB_MARK_CODE; puts a marker on a second line of the rounds.json reason; and le
 round on disk (stubs/stopped-run, with the tests' expected value replaced by the marker) plus code
 holding the code marker. Everything it offered is also saved raw in STUB_RECORD/gan-raw.txt.
 STUB_PLAN_SEQ: ok | fail per plan call (default ok).
+STUB_FRESH_PLAN=1 makes each plan call write a new plan at STUB_REPO's HEAD (fresh-<n>/plan.json).
 STUB_GAN_SEQ: one outcome per spec call (default passed): passed, wrong, stopped, stopped1, agent,
   specfault, badanswer, halt, stall, cap, refused, fixround, gate.
 Each call appends one JSON line to STUB_RECORD/gan-calls.jsonl.
@@ -58,7 +59,16 @@ if scan:
     say("not run: the plan reads the venvs as they are now")
     banner("the steward on GAN_ecc and its target, before any spec is written")
     say("# GAN_ecc plan\nNone.")
-    say(f"plan: {os.environ['STUB_PLAN']}")
+    plan = os.environ["STUB_PLAN"]
+    if os.environ.get("STUB_FRESH_PLAN") == "1":             # a new plan at the repo's HEAD, as gan.py makes
+        head = subprocess.run(["git", "-C", os.environ["STUB_REPO"], "rev-parse", "HEAD"],
+                              capture_output=True, text=True).stdout.strip()
+        n = len([x for x in (rec / "gan-calls.jsonl").read_text().splitlines() if '"--scan"' in x])
+        fresh = Path(plan).parent.parent / f"fresh-{n}" / "plan.json"
+        fresh.parent.mkdir(parents=True, exist_ok=True)
+        fresh.write_text(json.dumps({"target": args[0], "head": head}), encoding="utf-8")
+        plan = str(fresh)
+    say(f"plan: {plan}")
     sys.exit(0)
 
 target, spec = args[0], Path(args[1])
