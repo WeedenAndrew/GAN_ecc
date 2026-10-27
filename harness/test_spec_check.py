@@ -13,6 +13,7 @@ DECLARATIONS = (
     "- **Public:** `double`",
     "- **Signature:** `double(value: int) -> int`",
 )
+EXAMPLES = "- `double(2)` → `4`\n- `double(-3)` → `-6`\n- `double(True)` raises `ValueError`"
 
 
 @pytest.fixture
@@ -24,6 +25,7 @@ def sections():
         "Non-functional — limits": "Standard library only; no side effects.",
         "Resources": "none — pure arithmetic; no infrastructure.",
         "Contract": "\n".join(DECLARATIONS),
+        "Examples": EXAMPLES,
     }
 
 
@@ -153,3 +155,62 @@ def test_missing_spec_file_is_refused(tmp_path):
     )
     lines = refusal_lines(result)
     assert len(lines) == 1 and "spec could not be read" in lines[0], lines
+
+
+# --- Quest-Checks box 1: ## Examples in one strict form -----------------------------------
+
+def test_missing_examples_is_refused(tmp_path, sections):
+    del sections["Examples"]
+    lines = refusal_lines(run_spec(tmp_path, sections))
+    assert len(lines) == 1 and "missing ## Examples section" in lines[0], lines
+    assert "- `<call>` → `<value>`" in lines[0] and "raises `<Error>`" in lines[0], "the refusal shows the form"
+
+
+@pytest.mark.parametrize("bad, reason", [
+    ("Doubling two gives four.", "is not in the form"),
+    ("- double(2) → 4", "is not in the form"),
+    ("- `double(2)` gives `4`", "is not in the form"),
+    ("- `double(x)` → `4`", "uses `x`, which is not a **Public** name"),
+    ("- `math.floor(double(2))` → `4`", "uses `math`, which is not a **Public** name"),
+    ("- `double(2` → `4`", "is not a Python expression"),
+    ("- `4` → `4`", "calls nothing"),
+    ("- `double(2)` → `four`", "the result `four` is not a Python literal"),
+    ("- `double(2)` raises `Kaboom`", "`Kaboom` is not a built-in exception"),
+    ("- `double((lambda: 2)())` → `4`", "holds code"),
+], ids=["prose", "no-backticks", "other-verb", "free-name", "other-module", "syntax", "no-call",
+        "not-literal", "unknown-error", "lambda"])
+def test_each_bad_example_line_is_refused_with_its_line(tmp_path, sections, bad, reason):
+    sections["Examples"] = "- `double(2)` → `4`\n" + bad
+    lines = refusal_lines(run_spec(tmp_path, sections))
+    assert len(lines) == 1, lines
+    assert reason in lines[0], lines
+    text = (tmp_path / "spec.md").read_text(encoding="utf-8").splitlines()
+    num = next(i for i, ln in enumerate(text, 1) if ln == bad)
+    assert f"## Examples line {num}" in lines[0], f"the refusal names spec.md line {num}: {lines}"
+
+
+def test_an_empty_examples_section_is_refused(tmp_path, sections):
+    sections["Examples"] = ""
+    lines = refusal_lines(run_spec(tmp_path, sections))
+    assert len(lines) == 1 and "## Examples lists nothing" in lines[0], lines
+
+
+def test_the_same_call_with_two_results_is_refused(tmp_path, sections):
+    sections["Examples"] = "- `double(2)` → `4`\n- `double( 2 )` → `5`"
+    lines = refusal_lines(run_spec(tmp_path, sections))
+    assert len(lines) == 1 and "is also on line" in lines[0] and "with a different result" in lines[0], lines
+
+
+@pytest.mark.parametrize("body", [
+    "- `double(2)` -> `4`",
+    "* `double(2)` → `4`",
+    "- `double(value=2)` → `4`\n\n- `double(0)` → `0`",
+    "- `double([1, 2][0])` → `2`",
+    "- `double(2)` raises `DoubleError`",
+    "- `double(2)` → `{'a': [1, 2.5, None, True], 'b': (1,)}`",
+], ids=["ascii-arrow", "star-bullet", "keyword-and-blank", "literal-index", "public-error", "rich-literal"])
+def test_accepted_example_forms(tmp_path, sections, body):
+    sections["Contract"] = sections["Contract"].replace("`double`", "`double`, `DoubleError`")
+    sections["Examples"] = body
+    result = run_spec(tmp_path, sections)
+    assert result.returncode == 0, result.stdout + result.stderr

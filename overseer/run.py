@@ -564,6 +564,13 @@ overrides, which come from the Overseer Definition of Done Andrew signed:
 - The Contract's Module is always `feature`: write `- **Module:** `feature``.
   The loop grades the code as feature.py and then copies it to the Target path,
   so the tests must import `feature`, whatever the file is called in the end.
+- List the worked examples under `## Examples`, one per line, in exactly one
+  of two forms (they become fixed tests that grade the finished code):
+      - `<call>` → `<value>`
+      - `<call>` raises `<Error>`
+  `<call>` calls the Contract's **Public** names with literal arguments only,
+  no other names; `<value>` is a Python literal; `<Error>` is a built-in
+  exception or a Public one. At least one. spec_check.py refuses anything else.
 - Output exactly these blocks and nothing else:
 ===SPEC NAME===
 <one lowercase-hyphenated name>

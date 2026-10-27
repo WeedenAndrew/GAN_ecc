@@ -139,6 +139,22 @@ code signatures alone, plural labels, or placeholders for the first
 three lines. Consolidate the approved requirements into one consistent
 Contract as the draft grows.
 
+## Examples
+
+At each requirement approval, also write its worked examples under
+`## Examples`, one per line, in exactly one of two forms:
+
+- ``- `<call>` → `<value>` ``, for example ``- `double(2)` → `4` ``
+- ``- `<call>` raises `<Error>` ``, for example ``- `double(True)` raises `ValueError` ``
+
+`<call>` calls the Contract's **Public** names with literal arguments only,
+no other names; `<value>` is a Python literal; `<Error>` is a built-in
+exception or a Public one. These lines become fixed tests that grade the
+finished code (`harness/anchors.py`), so each must be one Andrew agreed to,
+never one you worked out yourself. An example that cannot be written this
+way stays in `## Edge cases` in plain words. `spec_check.py` refuses a
+missing `## Examples`, an empty one, and any line not in these forms.
+
 ## Save, check, and hand over
 
 When the requirements are decided, include only approved scope and its
@@ -152,6 +168,7 @@ in intake. Write the spec with these `## ` headings:
 - `## Non-functional`: observable limits and quality requirements.
 - `## Resources`: the explicit resource decision in the accepted form.
 - `## Contract`: the seven list labels above with actual values.
+- `## Examples`: the agreed worked examples, in the two forms above.
 - `## Do Not`: the approved scope exclusions and protected boundaries.
 
 Add Target and Steward exactly as described above when building into a

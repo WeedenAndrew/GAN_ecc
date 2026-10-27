@@ -321,7 +321,8 @@ def test_the_writer_is_told_never_to_guess(world):
     assert run(world).returncode == 0
     prompt = writer_prompts(world)[0]
     for must in ("NEVER GUESS A FACT", "===SOURCES===", "===CANNOT===", "<path in the copy>:<line number>: "
-                 "<the exact text of that line>"):
+                 "<the exact text of that line>", "under `## Examples`, one per line",
+                 "- `<call>` → `<value>`", "- `<call>` raises `<Error>`"):
         assert must in prompt
     intake = (Path(SPEC_DIR(world)) / "intake.md").read_text(encoding="utf-8")
     assert "## Sources (each line checked against the file by the overseer)" in intake and \

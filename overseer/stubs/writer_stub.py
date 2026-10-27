@@ -96,6 +96,10 @@ none — pure calculation; no infrastructure.
 - **Side effects:** none
 - **Frozen:** yes (assumed)
 
+## Examples
+- `count("a b")` → `2`
+- `count(3)` raises `TypeError`
+
 ## Do Not
 - Do not read files.{chr(10) + "- Read the run's `rounds.json`." if mode == "uncited" else ""}
 

@@ -15,6 +15,7 @@ import re
 import tomllib
 from pathlib import Path
 
+import anchors
 import classify
 import ifc_check
 import target
@@ -50,6 +51,13 @@ def problems(spec: Path) -> list[str]:
         for name in CONTRACT_FIELDS:
             if name not in declared:
                 out.append(f"## Contract is missing **{name}:**")
+        # Quest-Checks box 1: the worked examples, in the one form anchors.py reads
+        # (they call the Public names, so they are read once those are declared)
+        if "Public" in declared:
+            try:
+                anchors.examples(text)
+            except anchors.ExampleError as exc:
+                out.append(str(exc))
 
     if target.target_of(text) is not None:
         try:
