@@ -175,6 +175,15 @@ def test_card_to_branch(world):
         assert (log / f).is_file(), f"the log keeps {f}"
 
 
+def test_a_retried_card_gives_the_writer_only_andrews_notes(world):
+    """A card parked and put back carries the overseer's status lines; they are not Andrew's notes."""
+    world["board"].write_text(BOARD.replace("  only plain ASCII\n", "  only plain ASCII\n"
+                              "  - status 2026-10-27 09:03: overseer parked it: used 3 of 3 tries\n"), encoding="utf-8")
+    assert run(world).returncode == 0
+    prompt = writer_prompts(world)[0]
+    assert "only plain ASCII" in prompt and "overseer parked it" not in prompt
+
+
 def test_board_lines_outside_the_cards_never_change(world):
     before = world["board"].read_text(encoding="utf-8")
     assert run(world).returncode == 0

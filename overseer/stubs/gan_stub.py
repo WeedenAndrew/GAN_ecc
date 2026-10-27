@@ -1,4 +1,7 @@
 """A stub gan.sh for the run.py drills. Records every call and what its stdin held.
+It prints the way the real harness/gan.py does: say() puts three spaces before every line
+(gan.py:84-86) and banner() prints `== text ==` in bold (gan.py:89-90), so the drills read
+the same shapes a real run prints (found 2026-10-27: an unindented stub hid a real bug).
 
     gan_stub.py <target> --scan                    install prompt, reads stdin, prints `plan: <STUB_PLAN>`
     gan_stub.py <target> <spec> [--resume <b>]     sign-off prompt, reads stdin, writes <spec>/run/rounds.json,
@@ -32,6 +35,15 @@ from _seq import nth  # noqa: E402
 
 args = sys.argv[1:]
 scan = args[1:] == ["--scan"]
+def say(text):
+    for line in text.splitlines():
+        print("   " + line, flush=True)
+
+
+def banner(text):
+    print(f"\n\033[1m== {text} ==\033[0m", flush=True)
+
+
 print("   run these commands? [y/N] " if scan else "   Continue to the next round? [y/N] ", end="", flush=True)
 answer = sys.stdin.read()
 print(answer.strip())
@@ -43,8 +55,10 @@ if scan:
     if nth("plan", "STUB_PLAN_SEQ", "ok") == "fail":
         print("the steward could not reach PyPI", file=sys.stderr)
         sys.exit(1)
-    print("not run: the plan reads the venvs as they are now")
-    print(f"plan: {os.environ['STUB_PLAN']}")
+    say("not run: the plan reads the venvs as they are now")
+    banner("the steward on GAN_ecc and its target, before any spec is written")
+    say("# GAN_ecc plan\nNone.")
+    say(f"plan: {os.environ['STUB_PLAN']}")
     sys.exit(0)
 
 target, spec = args[0], Path(args[1])
@@ -122,13 +136,16 @@ if mode == "refused":
     print("REFUSED wc: its ## Steward plan is not this run's plan", file=sys.stderr)
     sys.exit(2)
 if mode == "fixround":
-    print(f"fix round clock.py: NOT fixed\n=== STOPPED: branch {branch} ===")
+    say("fix round clock.py: NOT fixed")
+    banner(f"STOPPED: branch {branch}")
     sys.exit(1)
 verdict, reason, history = done[mode]
 leak()
 rounds(verdict, reason, history)
 if mode == "passed":
-    print(f"=== PASSED: branch {branch} ===")
+    banner(f"PASSED: branch {branch}")
+    say("run record: C:/x/harness/plans/GAN_ecc/1/run-1.md")
     sys.exit(0)
-print(f"== {verdict}  {reason} ==\n=== STOPPED: branch {branch} ===")
+banner(f"{verdict}  {reason}")
+banner(f"STOPPED: branch {branch}")
 sys.exit(1)

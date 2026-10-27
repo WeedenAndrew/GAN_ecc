@@ -427,7 +427,7 @@ def make_plan(job: Job) -> Outcome | None:
     r = call(s.gan + [job.state["codebase"], "--scan"], log, "plan", cwd=s.base)
     if "[y/N]" in r.stdout:
         log.line("the install step asked yes/no; it was answered no (nothing on stdin), as the DoD says")
-    plans = re.findall(r"^plan: (.+?)\s*$", r.stdout, re.M)
+    plans = re.findall(r"^\s*plan: (.+?)\s*$", r.stdout, re.M)      # gan.py's say() indents every line
     if r.returncode != 0 or not plans:
         return Outcome("NO-PLAN", f"gan.sh {job.state['codebase']} --scan made no plan (exit {r.returncode}): "
                                   f"{tail(r.stdout + chr(10) + r.stderr)}")
@@ -441,11 +441,16 @@ def make_plan(job: Job) -> Outcome | None:
     return None
 
 
+def andrews_notes(card: B.Card) -> list[str]:
+    """The card's own notes, without the status lines a program added (a retried card has them)."""
+    return [n for n in card.notes if not B.STATUS_RE.match(n)]
+
+
 def writer_prompt(job: Job, note: str = "") -> str:
     s, card, codebase, plan_rel = job.s, job.card, job.state["codebase"], job.state["plan"]
     skill = s.skill.read_text(encoding="utf-8")
     example = s.example.read_text(encoding="utf-8")
-    notes = "\n".join(card.notes) or "(none)"
+    notes = "\n".join(andrews_notes(card)) or "(none)"
     again = ""
     if note:
         current = (job.spec_dir() / "spec.md").read_text(encoding="utf-8") if job.spec_dir() else "(none yet)"
@@ -742,7 +747,7 @@ def propose_split(job: Job, out: Outcome) -> str:
               f"Propose two to four smaller cards that together ask for exactly what it asks for, each one "
               f"small enough for one spec that builds one NEW module. One per line, in this form only:\n"
               f"- {card.project}: <what this piece is>\n\nTHE CARD:\n{card.project}: {card.text}\n"
-              + ("Notes under it:\n" + "\n".join(card.notes) + "\n" if card.notes else ""))
+              + ("Notes under it:\n" + "\n".join(andrews_notes(card)) + "\n" if andrews_notes(card) else ""))
     r = call(s.writer, log, "split", stdin_text=prompt, cwd=s.base)
     if r.returncode != 0:
         return f"no clean split found: the writer failed (exit {r.returncode})"
@@ -898,7 +903,7 @@ def take(s: Settings) -> int | None:
     job = Job(s, cov, card, "Inbox", log, state)
     job.save()
     log.line(f"card: {card.project}: {card.text}")
-    log.save("card.md", f"- {card.project}: {card.text}\n" + "".join(n + "\n" for n in card.notes))
+    log.save("card.md", f"- {card.project}: {card.text}\n" + "".join(n + "\n" for n in andrews_notes(card)))
     job.move("Doing", f"taken by the overseer; log {job.rel_log}")
     log.line("moved to Doing")
     return work(job, "fresh")
