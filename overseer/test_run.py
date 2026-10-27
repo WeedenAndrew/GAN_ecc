@@ -273,6 +273,33 @@ def test_row_spec_refused_for_an_existing_target_path(world):
     assert "already exists in GAN_ecc" in writer_prompts(world)[1], "the second go is told to use a new file"
 
 
+def test_row_spec_refused_for_a_module_that_is_not_feature(world):
+    """Found on the first real run (2026-10-27): the writer named the module after the file, the
+    tests imported a module the loop never makes, and the run halted as a spec-fault."""
+    assert run(world, STUB_WRITER_SEQ="module,good").returncode == 0
+    assert rows_in_log(world) == ["SPEC-REFUSED", "PASSED"]
+    assert "the Contract's Module is `wordcount_helper`, but the loop always grades the code as feature.py" in \
+        writer_prompts(world)[1]
+    assert "The Contract's Module is always `feature`" in writer_prompts(world)[0], "the writer is told up front"
+
+
+def test_model_calls_run_with_tools_off_in_an_empty_folder(world, monkeypatch):
+    """Found on the first real run: `claude -p`, started in the repo, tried to open the run folder.
+    Every model call now starts in an empty temporary folder, and the default writer has no tools."""
+    assert run(world, STUB_GAN_SEQ="specfault,passed").returncode == 3      # writer, then proposal
+    calls = (world["rec"] / "writer-cwd.txt").read_text(encoding="utf-8").splitlines()
+    assert len(calls) == 2
+    for c in calls:
+        where, listing = c.split("|")
+        assert listing == "[]", f"a model call started in a folder with files in it: {c}"
+        assert Path(where).resolve() != world["base"].resolve()
+    monkeypatch.delenv("OVERSEER_WRITER", raising=False)
+    monkeypatch.delenv("OVERSEER_PRUNER", raising=False)
+    s = R.Settings.from_env()
+    assert s.writer == ["claude", "-p", "--tools", ""] and s.pruner == s.writer, \
+        "the default writer and pruner run with every tool off"
+
+
 def test_row_writer_failed_asks_again(world):
     assert run(world, STUB_WRITER_SEQ="fail,good").returncode == 0
     assert rows_in_log(world) == ["WRITER-FAILED", "PASSED"]

@@ -56,7 +56,7 @@ again (that try counts). A `gan/` branch the killed run made is renamed
 temp folder is removed, so nothing half-done is left in the way.
 
 Every outside call can be replaced (the drills use stubs; any model can write specs):
-  OVERSEER_WRITER        the spec writer               default: claude -p
+  OVERSEER_WRITER        the spec writer               default: claude -p --tools "" (no tools at all)
   OVERSEER_PRUNER        the split's prune check       default: the writer's command
   OVERSEER_GAN           the gan.sh call               default: $OVERSEER_BASH harness/gan.sh
   OVERSEER_SPEC_CHECK    spec_check.py                 default: python harness/spec_check.py
@@ -175,7 +175,7 @@ class Settings:
         env = os.environ
         py = sys.executable
         bash = env.get("OVERSEER_BASH") or "bash"
-        writer = command("OVERSEER_WRITER", ["claude", "-p"])
+        writer = command("OVERSEER_WRITER", ["claude", "-p", "--tools", ""])   # "" turns every tool off
         toast = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", TOAST] if os.name == "nt" else []
         try:
             tries = int(env.get("OVERSEER_TRIES") or 3)
@@ -269,6 +269,15 @@ def call(cmd: list[str], log: Log, name: str, stdin_text: str | None = None, cwd
     log.save(f"{tag}.err.txt", r.stderr)
     log.line(f"exit {r.returncode}; output in {tag}.out.txt / {tag}.err.txt")
     return r
+
+
+def model_call(cmd: list[str], log: Log, name: str, prompt: str) -> subprocess.CompletedProcess:
+    """A model call (writer, proposal, split, prune): the prompt on stdin, run in an empty
+    temporary folder, as the loop runs its agents (harness/rounds.py:182), so even a CLI with
+    tools left on finds no repository, no tests and no code where it starts. Found on the first
+    real run (2026-10-27): `claude -p` started in the repo tried to open the run folder."""
+    with tempfile.TemporaryDirectory(prefix="overseer-call-") as box:
+        return call(cmd, log, name, stdin_text=prompt, cwd=Path(box))
 
 
 def one_line(text: str, limit: int = 300) -> str:
@@ -481,6 +490,9 @@ overrides, which come from the Overseer Definition of Done Andrew signed:
     - plan `{plan_rel}`
   The path must be a file that does not exist yet: the loop copies the finished
   module over that path whole, so an existing file would be replaced entirely.
+- The Contract's Module is always `feature`: write `- **Module:** `feature``.
+  The loop grades the code as feature.py and then copies it to the Target path,
+  so the tests must import `feature`, whatever the file is called in the end.
 - Output exactly these blocks and nothing else:
 ===SPEC NAME===
 <one lowercase-hyphenated name>
@@ -530,6 +542,11 @@ def target_problem(spec: str, codebase: str, root: Path, plan_rel: str) -> str |
     codebase, names this run's plan, and its path is a new file."""
     sys.path.insert(0, str(GAN / "harness"))
     import target as T  # noqa: E402  (harness/target.py: the same parser the loop uses)
+    m = re.search(r"^\s*-\s+\*\*Module:\*\*\s+`?([\w.]+)`?", spec, re.M)
+    if not m or m.group(1) != "feature":
+        return (f"the Contract's Module is `{m.group(1) if m else '(none)'}`, but the loop always grades the code "
+                f"as feature.py (harness/rounds.py:232) and gan.py copies it to the Target path: write "
+                f"- **Module:** `feature`")
     t = T.target_of(spec)
     if t is None or not t.get("codebase") or not t.get("path"):
         return "the spec has no complete ## Target (codebase and path)"
@@ -557,7 +574,7 @@ def free_name(specs: Path, name: str) -> str:
 
 def write_spec(job: Job, note: str = "") -> Outcome | None:
     s, log, card = job.s, job.log, job.card
-    r = call(s.writer, log, "writer", stdin_text=writer_prompt(job, note), cwd=s.base)
+    r = model_call(s.writer, log, "writer", writer_prompt(job, note))
     if r.returncode != 0:
         return Outcome("WRITER-FAILED", f"the spec writer failed (exit {r.returncode}): {tail(r.stderr)}")
     try:
@@ -711,7 +728,7 @@ def ask(job: Job, kind: str, out: Outcome) -> int:
         prompt = (f"PROPOSE A SPEC EDIT.\nThe GAN_ecc loop halted on this spec: {out.why}\n"
                   f"Propose the smallest edit to the spec that settles it, in one short paragraph of plain "
                   f"words. Andrew decides; do not write the whole spec.\n\nThe spec:\n-----\n{spec}\n-----\n")
-        r = call(s.writer, log, "proposal", stdin_text=prompt, cwd=s.base)
+        r = model_call(s.writer, log, "proposal", prompt)
         proposal = one_line(r.stdout, 800) if r.returncode == 0 and r.stdout.strip() else "(no proposal: the writer failed)"
         body = (f"The spec needs a technical decision: {one_line(out.why, 300)}\n"
                 f"Proposed edit: {proposal}\nSpec: {folder.as_posix()}/spec.md\n")
@@ -748,7 +765,7 @@ def propose_split(job: Job, out: Outcome) -> str:
               f"small enough for one spec that builds one NEW module. One per line, in this form only:\n"
               f"- {card.project}: <what this piece is>\n\nTHE CARD:\n{card.project}: {card.text}\n"
               + ("Notes under it:\n" + "\n".join(andrews_notes(card)) + "\n" if andrews_notes(card) else ""))
-    r = call(s.writer, log, "split", stdin_text=prompt, cwd=s.base)
+    r = model_call(s.writer, log, "split", prompt)
     if r.returncode != 0:
         return f"no clean split found: the writer failed (exit {r.returncode})"
     # the light prune, 1: code drops what the board would refuse, repeats and the card itself
@@ -779,7 +796,7 @@ def propose_split(job: Job, out: Outcome) -> str:
               f"needed for the card, repeats another, or is still too big for one new module).\nThen one line: "
               f"COVERS: yes, if the kept pieces together ask for everything the card asks for; otherwise "
               f"COVERS: no: <what is missing>.\n\nTHE CARD:\n{card.project}: {card.text}\n\nTHE PIECES:\n{listing}\n")
-    r = call(s.pruner, log, "prune", stdin_text=prompt, cwd=s.base)
+    r = model_call(s.pruner, log, "prune", prompt)
     if r.returncode != 0:
         return f"no clean split found: the prune check failed (exit {r.returncode})"
     keep = {int(n) for n in re.findall(r"^\s*KEEP\s+(\d+)\s*$", r.stdout, re.M | re.I)}

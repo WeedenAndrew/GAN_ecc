@@ -5,7 +5,9 @@ Reads the prompt on stdin. By its first line:
   PRUNE THE SPLIT     prints STUB_PRUNE, or "KEEP 1 / KEEP 2 / COVERS: yes"
   PROPOSE A SPEC EDIT prints one canned sentence
   anything else       a spec: STUB_WRITER_SEQ gives one reply per call (default good):
-                      good | existing | noblocks | wrongplan | fail
+                      good | existing | noblocks | wrongplan | module | fail
+Each call's working folder is appended to STUB_RECORD/writer-cwd.txt, and whether a
+.git folder or a harness folder is visible from it.
 Every prompt is saved as STUB_RECORD/writer-prompt-<n>.md.
 """
 import os
@@ -20,6 +22,9 @@ prompt = sys.stdin.read()
 rec = Path(os.environ["STUB_RECORD"])
 n = len(list(rec.glob("writer-prompt-*.md"))) + 1
 (rec / f"writer-prompt-{n}.md").write_text(prompt, encoding="utf-8")
+with (rec / "writer-cwd.txt").open("a", encoding="utf-8") as f:
+    here = Path.cwd()
+    f.write(f"{here}|{sorted(p.name for p in here.iterdir())}\n")
 if os.environ.get("STUB_HANG") == f"writer:{n}":          # box 4: hang so a drill can kill the overseer
     import time
     (rec / "hanging.txt").write_text(f"writer call {n}")
@@ -76,7 +81,7 @@ word-count-helper
 none — pure calculation; no infrastructure.
 
 ## Contract
-- **Module:** wordcount_helper
+- **Module:** {"wordcount_helper" if mode == "module" else "feature"}
 - **Public:** count
 - **Signature:** count(text: str) -> int
 - **Returns:** the number of whitespace-separated words
