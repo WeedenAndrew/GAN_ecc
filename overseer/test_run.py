@@ -474,6 +474,63 @@ def test_feedback_gives_only_names_types_and_messages():
         assert leak not in r.stdout, f"feedback.py let test text through: {leak}"
 
 
+# --- box 3: the overseer sees no more than the builder may ----------------------------------
+
+MARK_T, MARK_C = "MRKTESTS7f3a", "MRKCODE9b1c"
+
+
+def given_to_the_overseer(world: dict, outputs: list[str]) -> dict[str, str]:
+    """Everything the overseer was given or kept: its own output, every saved file of every
+    card's log, the board, every prompt it sent a model, its pings, and the spec files it wrote."""
+    seen = {f"run.py output {i}": o for i, o in enumerate(outputs)}
+    for f in (world["tmp"] / "logs").rglob("*"):
+        if f.is_file():
+            seen[str(f)] = f.read_text(encoding="utf-8", errors="replace")
+    seen["board"] = world["board"].read_text(encoding="utf-8")
+    for f in list(world["rec"].glob("writer-prompt-*.md")) + list(world["rec"].glob("pings.txt")):
+        seen[str(f)] = f.read_text(encoding="utf-8")
+    for name in ("spec.md", "intake.md"):
+        seen[name] = (Path(SPEC_DIR(world)) / name).read_text(encoding="utf-8")
+    return seen
+
+
+@pytest.mark.parametrize("flow", ["wrong-test, then code", "spec-fault, then yes", "too big, split"])
+def test_box3_a_planted_marker_never_reaches_the_overseer(world, flow):
+    """The harness's output leaks on purpose (STUB_LEAK): test source, pytest's comparison, the
+    builder's commands, a traceback, a reason's second line, and a real stopped round on disk with
+    the tests' expected value replaced by a marker, and code holding another. Neither marker may
+    appear in anything the overseer was given, in any route through the table."""
+    env = dict(STUB_LEAK="1", STUB_MARK_TESTS=MARK_T, STUB_MARK_CODE=MARK_C,
+               OVERSEER_FEEDBACK=json.dumps([sys.executable, str(HERE / "feedback.py")]))
+    seq = {"wrong-test, then code": "wrong,passed", "spec-fault, then yes": "specfault,passed",
+           "too big, split": "cap"}[flow]
+    outputs = []
+    r = run(world, STUB_GAN_SEQ=seq, **env)
+    outputs.append(r.stdout + r.stderr)
+    if flow != "too big, split":
+        assert r.returncode == 3, r.stdout + r.stderr
+        r = run(world, "answer", str(line_of(world, GOOD)), "code" if "code" in flow else "yes",
+                STUB_GAN_SEQ=seq, **env)
+        outputs.append(r.stdout + r.stderr)
+        assert r.returncode == 0, r.stdout + r.stderr
+    else:
+        assert r.returncode == 1 and "proposed split (pruned" in cards(world)[GOOD][1][-1]
+    # the leak was really offered: both markers are on disk and in what the harness printed
+    raw = (world["rec"] / "gan-raw.txt").read_text(encoding="utf-8")
+    assert MARK_T in raw and MARK_C in raw
+    if flow.startswith("wrong"):
+        assert MARK_T in (Path(SPEC_DIR(world)) / "run" / "tests" / "test_feature.py").read_text()
+        assert MARK_C in (Path(SPEC_DIR(world)) / "run" / "impl" / "feature.py").read_text()
+    for where, text in given_to_the_overseer(world, outputs).items():
+        assert MARK_T not in text, f"the tests' marker reached the overseer: {where}"
+        assert MARK_C not in text, f"the code's marker reached the overseer: {where}"
+    assert "withheld" in log_text(world), "the log says lines were withheld"
+    if flow.startswith("wrong"):
+        q = (the_log(world) / "question.md").read_text(encoding="utf-8")
+        assert 'test_two_words — AssertionError — "each distinct word is counted"' in q, \
+            "what the builder may see still reaches Andrew's question"
+
+
 def test_every_row_was_drilled():
     """Runs last in this file: every row of the table was seen in some drill above."""
     assert ROWS_SEEN == set(R.TABLE), f"rows never drilled: {set(R.TABLE) - ROWS_SEEN}"

@@ -81,6 +81,18 @@ sys.path.insert(0, str(HERE))
 import board as B  # noqa: E402
 
 SPEC_NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+# Box 3: of gan.sh's output the overseer keeps only these lines, which the harness writes itself:
+# banners, verdicts and branches, pass counts, failing test NAMES by kind, fix-round results, and
+# the sign-off's own question and answer. Everything else (pytest's failure lines, which can hold
+# test values, the builder's commands, tracebacks) is dropped before it is saved or read.
+GAN_KEEP = re.compile(r"^\s*(?:== [^=].* ==|=+ (?:PASSED|STOPPED): branch \S+ =+|passed \d+ of \d+[^=]*"
+                      r"|(?:behaviour|contract-builder|contract-tester|contract-spec): [\w.\[\], -]+"
+                      r"|fix round \S+: (?:fixed|NOT fixed)|run record: \S+|resumed: round \d+ .*"
+                      r"|round \d+: Andrew judged [\w, ]+ wrong; rewritten from the spec alone"
+                      r"|Continue to the next round\? \[[^\]]*\] ?[\w ]*)$")
+GAN_KEEP_ERR = re.compile(r"^(?:REFUSED \S+: |cannot resume: |no plan for |the newest plan for |the plan does not "
+                          r"|could not make the worktree|--resume needs )")
 BLOCK_RE = re.compile(r"^===(SPEC NAME|SPEC|INTAKE|END)===[ \t]*$", re.M)
 LOG_RE = re.compile(r"taken by the overseer; log (.+?)\s*$")
 BASH = r'& "C:\Program Files\Git\bin\bash.exe"'
@@ -206,10 +218,23 @@ class Log:
         return f"{self.n:02d}-{name}"
 
 
+def withhold(text: str, keep: re.Pattern) -> tuple[str, int]:
+    kept, dropped = [], 0
+    for ln in ANSI.sub("", text).splitlines():
+        if keep.match(ln):
+            kept.append(ln)
+        elif ln.strip():
+            dropped += 1
+    return "".join(x + "\n" for x in kept), dropped
+
+
 def call(cmd: list[str], log: Log, name: str, stdin_text: str | None = None, cwd: Path | None = None,
-         env: dict | None = None, timeout: int | None = None) -> subprocess.CompletedProcess:
+         env: dict | None = None, timeout: int | None = None,
+         keep: tuple[re.Pattern, re.Pattern] | None = None) -> subprocess.CompletedProcess:
     """Run one outside command. With no stdin_text, stdin is empty and closed, so
-    any yes/no prompt reads no answer, which every GAN_ecc prompt treats as no."""
+    any yes/no prompt reads no answer, which every GAN_ecc prompt treats as no.
+    With `keep`, only the lines it allows of stdout and stderr are ever saved or
+    returned (box 3)."""
     tag = log.numbered(name)
     if stdin_text is not None:
         log.save(f"{tag}.prompt.md", stdin_text)
@@ -223,6 +248,12 @@ def call(cmd: list[str], log: Log, name: str, stdin_text: str | None = None, cwd
         r = subprocess.CompletedProcess(cmd, 127, "", f"could not start: {e}")
     except subprocess.TimeoutExpired:
         r = subprocess.CompletedProcess(cmd, 124, "", f"timed out after {timeout} s")
+    if keep:
+        out, d1 = withhold(r.stdout, keep[0])
+        err, d2 = withhold(r.stderr, keep[1])
+        r = subprocess.CompletedProcess(r.args, r.returncode, out, err)
+        if d1 + d2:
+            log.line(f"withheld {d1 + d2} line(s) of its output: only the harness's own summary lines are kept (box 3)")
     log.save(f"{tag}.out.txt", r.stdout)
     log.save(f"{tag}.err.txt", r.stderr)
     log.line(f"exit {r.returncode}; output in {tag}.out.txt / {tag}.err.txt")
@@ -489,6 +520,19 @@ def classify(rc: int, out: str, err: str, rounds: dict | None) -> Outcome:
     return Outcome("HALT", f"unknown verdict {v!r}: {reason}", branch)
 
 
+def summary_of(rj: Path) -> dict:
+    """rounds.json, cut to what the overseer may see (box 3): the verdict, the reason's
+    first line (a reason can carry the grader's text on later lines), and per round
+    only its number, counts, whether IFC blocked, and the failing names by kind."""
+    raw = json.loads(rj.read_text(encoding="utf-8"))
+    reason = (str(raw.get("reason", "")).splitlines() or [""])[0][:300]
+    rounds = [{"round": h.get("round"), "passed": h.get("passed"), "total": h.get("total"),
+               "ifc_blocked": h.get("ifc_blocked"),
+               "failing": {str(k): [str(n) for n in v] for k, v in (h.get("failing") or {}).items()}}
+              for h in raw.get("rounds") or []]
+    return {"verdict": str(raw.get("verdict", "")), "reason": reason, "rounds": rounds}
+
+
 def run_gan(job: Job, resume: bool = False, answers: str = "") -> Outcome:
     s, log, folder = job.s, job.log, job.spec_dir()
     assert folder is not None
@@ -497,9 +541,9 @@ def run_gan(job: Job, resume: bool = False, answers: str = "") -> Outcome:
         cmd += ["--resume", job.state["branch"]]
         log.line(f"resume {job.state['branch']} with the answer: {answers.strip() or '(none)'}")
     started = time.time()
-    r = call(cmd, log, "gan", stdin_text=answers if resume else None, cwd=s.base)
+    r = call(cmd, log, "gan", stdin_text=answers if resume else None, cwd=s.base, keep=(GAN_KEEP, GAN_KEEP_ERR))
     rj = folder / "run" / "rounds.json"
-    rounds = json.loads(rj.read_text(encoding="utf-8")) if rj.is_file() and rj.stat().st_mtime >= started - 1 else None
+    rounds = summary_of(rj) if rj.is_file() and rj.stat().st_mtime >= started - 1 else None
     out = classify(r.returncode, r.stdout, r.stderr, rounds)
     if out.branch:
         job.state["branch"] = out.branch

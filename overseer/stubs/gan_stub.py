@@ -4,6 +4,11 @@
     gan_stub.py <target> <spec> [--resume <b>]     sign-off prompt, reads stdin, writes <spec>/run/rounds.json,
                                                    prints the verdict banner
 
+STUB_LEAK=1 (box 3's drill) makes every spec call leak on purpose: it prints test source, pytest's
+generated comparison, the builder's commands and a traceback, all carrying STUB_MARK_TESTS or
+STUB_MARK_CODE; puts a marker on a second line of the rounds.json reason; and leaves a real stopped
+round on disk (stubs/stopped-run, with the tests' expected value replaced by the marker) plus code
+holding the code marker. Everything it offered is also saved raw in STUB_RECORD/gan-raw.txt.
 STUB_PLAN_SEQ: ok | fail per plan call (default ok).
 STUB_GAN_SEQ: one outcome per spec call (default passed): passed, wrong, stopped, stopped1, agent,
   specfault, badanswer, halt, stall, cap, refused, fixround, gate.
@@ -40,9 +45,37 @@ branch = args[args.index("--resume") + 1] if "--resume" in args else f"gan/{targ
 mode = nth("gan", "STUB_GAN_SEQ", "passed")
 
 
+LEAK = os.environ.get("STUB_LEAK") == "1"
+MT, MC = os.environ.get("STUB_MARK_TESTS", "MT"), os.environ.get("STUB_MARK_CODE", "MC")
+
+
 def rounds(verdict, reason, history):
     (spec / "run").mkdir(parents=True, exist_ok=True)
+    if LEAK:
+        reason += f"\n  round 1 classify: tests/test_feature.py::test_two_words {MT}"
+        fixture = Path(__file__).resolve().parent / "stopped-run" / "run"
+        (spec / "run" / "tests").mkdir(exist_ok=True)
+        (spec / "run" / "impl").mkdir(exist_ok=True)
+        src = (fixture / "tests" / "test_feature.py").read_text(encoding="utf-8")
+        (spec / "run" / "tests" / "test_feature.py").write_text(src.replace('"b": 2', f'"{MT}": 2'), encoding="utf-8")
+        rep = (fixture / "report.xml").read_text(encoding="utf-8")
+        (spec / "run" / "report.xml").write_text(rep.replace("'b': 2", f"'{MT}': 2"), encoding="utf-8")
+        (spec / "run" / "impl" / "feature.py").write_text(f"def count_words(text):\n    return {{}}  # {MC}\n")
     (spec / "run" / "rounds.json").write_text(json.dumps({"verdict": verdict, "reason": reason, "rounds": history}))
+
+
+def leak():
+    if not LEAK:
+        return
+    lines = [f"   FAILED tests/test_feature.py::test_two_words - AssertionError: each distinct word is counted",
+             f"E       assert {{'a': 1, 'b': 1}} == {{'a': 1, '{MT}': 2}}",
+             f"    assert count_words(\"a b\") == {{\"a\": 1, \"{MT}\": 2}}, \"each distinct word is counted\"",
+             f"   the builder ran: cat feature.py   # {MC}",
+             f"def count_words(text):  # {MC}"]
+    print("\n".join(lines))
+    print(f"Traceback (most recent call last):\n  File \"feature.py\", line 2\n    return {{}}  # {MC}", file=sys.stderr)
+    with (rec / "gan-raw.txt").open("a", encoding="utf-8") as f:
+        f.write("\n".join(lines) + f"\n{MT}\n{MC}\n")
 
 
 r1 = lambda failing: [{"round": 1, "ifc_blocked": False, "passed": 4, "total": 5, "failing": failing}]  # noqa: E731
@@ -69,6 +102,7 @@ if mode == "fixround":
     print(f"fix round clock.py: NOT fixed\n=== STOPPED: branch {branch} ===")
     sys.exit(1)
 verdict, reason, history = done[mode]
+leak()
 rounds(verdict, reason, history)
 if mode == "passed":
     print(f"=== PASSED: branch {branch} ===")
