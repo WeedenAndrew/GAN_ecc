@@ -11,8 +11,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -109,7 +111,7 @@ def writer_prompts(world: dict) -> list[str]:
 
 def the_log(world: dict, card: str = GOOD) -> Path:
     for d in (world["tmp"] / "logs").iterdir():
-        if json.loads((d / "state.json").read_text())["text"] == card:
+        if d.is_dir() and json.loads((d / "state.json").read_text())["text"] == card:
             return d
     raise AssertionError(f"no log for {card}")
 
@@ -196,7 +198,8 @@ def test_an_empty_inbox_does_nothing(world):
                               .replace("- GAN_ecc: a second card that must stay in Inbox\n", ""), encoding="utf-8")
     r = run(world)
     assert r.returncode == 0 and "nothing to do" in r.stdout
-    assert gan_calls(world) == [] and not (world["tmp"] / "logs").exists()
+    logs = world["tmp"] / "logs"
+    assert gan_calls(world) == [] and not [d for d in logs.iterdir() if d.is_dir()], "no card was taken, so no log"
 
 
 def test_a_used_spec_name_gets_a_suffix(world):
@@ -529,6 +532,144 @@ def test_box3_a_planted_marker_never_reaches_the_overseer(world, flow):
         q = (the_log(world) / "question.md").read_text(encoding="utf-8")
         assert 'test_two_words — AssertionError — "each distinct word is counted"' in q, \
             "what the builder may see still reaches Andrew's question"
+
+
+# --- box 4: reset at any moment, one run at a time -----------------------------------------
+
+@pytest.fixture
+def gitworld(world):
+    """The world, with its codebase made a real git repo on main (gan.py's branches live here)."""
+    base = world["base"]
+    for a in (["init", "-q", "-b", "main"], ["add", "-A"],
+              ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base"]):
+        subprocess.run(["git", "-C", str(base), *a], check=True, capture_output=True)
+    world["env"].update(STUB_GIT="1", STUB_REPO=str(base))
+    return world
+
+
+def gitout(world, *a) -> list[str]:
+    r = subprocess.run(["git", "-C", str(world["base"]), *a], capture_output=True, text=True, check=True)
+    return [x.strip() for x in r.stdout.splitlines() if x.strip()]
+
+
+def branches(world) -> list[str]:
+    return gitout(world, "branch", "--list", "--format=%(refname:short)")
+
+
+def worktrees(world) -> list[str]:
+    return [x for x in gitout(world, "worktree", "list", "--porcelain") if x.startswith("worktree ")]
+
+
+def start(world, *args, **stub) -> subprocess.Popen:
+    env = dict(world["env"], **stub)
+    kw = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
+    return subprocess.Popen([sys.executable, str(HERE / "run.py"), *args], env=env, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True, encoding="utf-8", **kw)
+
+
+def hang_then_kill(world, proc) -> None:
+    """Wait until a stub hangs on purpose, then kill the overseer and everything it started,
+    with no chance to clean up."""
+    flag, t0 = world["rec"] / "hanging.txt", time.time()
+    while not flag.exists():
+        if proc.poll() is not None:
+            raise AssertionError("the overseer ended before the hang: " + "".join(proc.communicate()))
+        if time.time() - t0 > 60:
+            raise AssertionError("never reached the hang")
+        time.sleep(0.1)
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
+    else:
+        os.killpg(proc.pid, signal.SIGKILL)
+    proc.wait(30)
+    flag.unlink()
+
+
+def spec_folders(world) -> list[str]:
+    d = world["base"] / "harness" / "specs"
+    return sorted(p.name for p in d.iterdir()) if d.exists() else []
+
+
+def test_box4_killed_during_a_run_a_fresh_one_finishes_the_card(gitworld):
+    w = gitworld
+    hang_then_kill(w, start(w, STUB_HANG="gan:2"))
+    assert cards(w)[GOOD][0] == "Doing", "killed mid-run, the card is left in Doing"
+    assert "gan/GAN_ecc-20261027-000002" in branches(w) and len(worktrees(w)) == 2, \
+        "the killed run left a branch and a worktree, as a killed gan.py would"
+    r = run(w)
+    assert r.returncode == 0, r.stdout + r.stderr
+    col, notes = cards(w)[GOOD]
+    assert col == "Done" and "branch gan/GAN_ecc-20261027-000004 ready" in notes[-1]
+    assert any("picked up after a reset" in n for n in notes)
+    assert sorted(b for b in branches(w) if b != "main") == \
+        ["gan-killed/gan/GAN_ecc-20261027-000002", "gan/GAN_ecc-20261027-000004"], \
+        "the killed run's branch is moved aside, never deleted; one live branch"
+    assert len(worktrees(w)) == 1, "no leftover worktree"
+    assert spec_folders(w) == ["word-count-helper"], "one spec folder: the reset rewrote it, made no second"
+    text = log_text(w)
+    assert "renamed the killed run's branch gan/GAN_ecc-20261027-000002 to gan-killed/" in text
+    assert json.loads((the_log(w) / "state.json").read_text())["tries"] == 2, "the killed try counts"
+    assert cards(w)["a second card that must stay in Inbox"] == ("Inbox", []), "the left card first, alone"
+
+
+def test_box4_killed_during_a_resume_the_run_resumes_on_its_branch(gitworld):
+    w = gitworld
+    hang_then_kill(w, start(w, STUB_GAN_SEQ="stopped,passed", STUB_HANG="gan:3"))
+    assert len(worktrees(w)) == 2, "the killed resume left its worktree on the run's branch"
+    r = run(w, STUB_GAN_SEQ="stopped,passed")
+    assert r.returncode == 0, r.stdout + r.stderr
+    last = gan_calls(w)[-1]
+    assert last["argv"][-2:] == ["--resume", "gan/GAN_ecc-20261027-000002"] and last["stdin"] == "y\n", \
+        "the stopped run is resumed again, on the same branch"
+    assert cards(w)[GOOD][0] == "Done" and len(worktrees(w)) == 1
+    assert not [b for b in branches(w) if b.startswith("gan-killed/")], "the run's own branch is kept, not moved"
+    assert "removed the leftover worktree of gan/GAN_ecc-20261027-000002" in log_text(w)
+
+
+def test_box4_killed_while_writing_the_spec(world):
+    hang_then_kill(world, start(world, STUB_HANG="writer:1"))
+    assert cards(world)[GOOD][0] == "Doing" and spec_folders(world) == []
+    assert run(world).returncode == 0
+    assert cards(world)[GOOD][0] == "Done" and spec_folders(world) == ["word-count-helper"]
+
+
+def test_box4_killed_after_asking_the_card_still_waits_and_takes_its_answer(world):
+    hang_then_kill(world, start(world, STUB_GAN_SEQ="wrong,passed", STUB_HANG="ping:1"))
+    assert cards(world)[GOOD][0] == "Needs you", "the question was asked before the kill"
+    assert run(world, STUB_GAN_SEQ="wrong,passed").returncode == 0, "a fresh one takes the next card meanwhile"
+    assert cards(world)["a second card that must stay in Inbox"][0] == "Done"
+    assert run(world, "answer", str(line_of(world, GOOD)), "code", STUB_GAN_SEQ="wrong,passed").returncode == 0
+    assert cards(world)[GOOD][0] == "Done"
+
+
+def test_box4_a_question_saved_but_not_yet_on_the_board_is_asked_again(world):
+    """Simulated: the kill lands between saving the question and moving the card (the card is
+    put back in Doing by hand, exactly as that kill would leave it)."""
+    assert run(world, STUB_GAN_SEQ="wrong").returncode == 3
+    cov = B.load_coverage(world["tmp"] / "coverage.toml")
+    b, raw = B.read_board(world["board"], cov, world["base"])
+    c = next(x for x in b.cards if x.text == GOOD)
+    B.write_board(world["board"], raw, B.plan_move(b, c.line, "Doing"))
+    r = run(world, STUB_GAN_SEQ="wrong")
+    assert r.returncode == 3 and "=== OVERSEER NEEDS YOU ===" in r.stdout
+    col, notes = cards(world)[GOOD]
+    assert col == "Needs you" and "asked again after a reset" in notes[-1]
+    assert len(gan_calls(world)) == 2, "nothing was run again"
+
+
+def test_box4_one_overseer_at_a_time(gitworld):
+    w = gitworld
+    first = start(w, STUB_HANG="gan:2")
+    flag, t0 = w["rec"] / "hanging.txt", time.time()
+    while not flag.exists() and time.time() - t0 < 60:
+        time.sleep(0.1)
+    before = w["board"].read_bytes()
+    second = run(w)
+    assert second.returncode == 2 and "another overseer is running (pid" in second.stderr, second.stderr
+    assert w["board"].read_bytes() == before, "the second one changed nothing"
+    hang_then_kill(w, first)
+    third = run(w)
+    assert third.returncode == 0, "the OS released the killed one's lock: " + third.stderr
 
 
 def test_every_row_was_drilled():

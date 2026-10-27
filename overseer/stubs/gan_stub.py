@@ -13,7 +13,15 @@ STUB_PLAN_SEQ: ok | fail per plan call (default ok).
 STUB_GAN_SEQ: one outcome per spec call (default passed): passed, wrong, stopped, stopped1, agent,
   specfault, badanswer, halt, stall, cap, refused, fixround, gate.
 Each call appends one JSON line to STUB_RECORD/gan-calls.jsonl.
+Box 4: STUB_GIT=1 makes a spec call do what gan.py does in git (in the repo STUB_REPO): a new
+branch and worktree in the system temp folder (or, with --resume, a worktree on the given branch,
+failing as gan.py does if that branch is still checked out), removed when the call ends.
+STUB_HANG=gan:<n> makes the n-th call (counting every call) hang after that, writing
+STUB_RECORD/hanging.txt, so a drill can kill the overseer mid-run.
 """
+import subprocess
+import tempfile
+import time
 import json
 import os
 import sys
@@ -43,6 +51,21 @@ target, spec = args[0], Path(args[1])
 runs = len((rec / "gan-calls.jsonl").read_text().splitlines())
 branch = args[args.index("--resume") + 1] if "--resume" in args else f"gan/{target}-20261027-0000{runs:02d}"
 mode = nth("gan", "STUB_GAN_SEQ", "passed")
+tree = None
+if os.environ.get("STUB_GIT") == "1":
+    repo = os.environ["STUB_REPO"]
+    tree = tempfile.mkdtemp(prefix="gan-run-") + "/repo"
+    add = ["worktree", "add", "-q", tree, branch] if "--resume" in args else \
+          ["worktree", "add", "-q", "-b", branch, tree, "main"]
+    g = subprocess.run(["git", "-C", repo, *add], capture_output=True, text=True)
+    if g.returncode != 0:
+        print(f"could not make the worktree: {g.stderr.strip()}", file=sys.stderr)
+        sys.exit(2)
+if os.environ.get("STUB_HANG") == f"gan:{runs}":
+    (rec / "hanging.txt").write_text(f"gan call {runs}")
+    time.sleep(600)
+if tree:
+    subprocess.run(["git", "-C", os.environ["STUB_REPO"], "worktree", "remove", "--force", tree], capture_output=True)
 
 
 LEAK = os.environ.get("STUB_LEAK") == "1"

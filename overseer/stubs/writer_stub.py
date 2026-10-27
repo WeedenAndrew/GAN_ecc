@@ -20,6 +20,10 @@ prompt = sys.stdin.read()
 rec = Path(os.environ["STUB_RECORD"])
 n = len(list(rec.glob("writer-prompt-*.md"))) + 1
 (rec / f"writer-prompt-{n}.md").write_text(prompt, encoding="utf-8")
+if os.environ.get("STUB_HANG") == f"writer:{n}":          # box 4: hang so a drill can kill the overseer
+    import time
+    (rec / "hanging.txt").write_text(f"writer call {n}")
+    time.sleep(600)
 
 if prompt.startswith("PROPOSE A SPLIT"):
     print(os.environ.get("STUB_SPLIT") or "\n".join([

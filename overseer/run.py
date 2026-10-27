@@ -42,8 +42,18 @@ reasons, failing names and, through overseer/feedback.py, exception types and
 hand-written messages. It never opens a test or the code.
 
 Each card has one log folder, overseer/logs/<stamp>-<slug>/: log.md, state.json
-(its tries, its spec, its branch, the open question) and every outside call's
-prompt and output.
+(its tries, its step, its spec, its branch, the open question) and every outside
+call's prompt and output.
+
+Box 4, reset at any moment: all the overseer's state is the board plus each card's
+log. Only one overseer runs at a time, behind an OS file lock on
+<logs>/overseer.lock that the OS releases when the process ends, even when killed
+(one `nitric start` at a time, harness/state_store.py:10-14). A fresh overseer
+first picks up any card a stopped one left in Doing: a saved question goes back
+to Needs you and is asked again; otherwise the step that was cut off is tried
+again (that try counts). A `gan/` branch the killed run made is renamed
+`gan-killed/...` (moved, never deleted) and its leftover worktree in the system
+temp folder is removed, so nothing half-done is left in the way.
 
 Every outside call can be replaced (the drills use stubs; any model can write specs):
   OVERSEER_WRITER        the spec writer               default: claude -p
@@ -71,6 +81,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -269,6 +280,68 @@ def tail(text: str, n: int = 3) -> str:
     return one_line(" / ".join(x.strip() for x in text.strip().splitlines()[-n:]), 240)
 
 
+# --- one at a time, and git leftovers (box 4) ----------------------------------------------
+
+class Lock:
+    """One overseer at a time: an OS lock on <logs>/overseer.lock, held while this process
+    runs and released by the OS when it ends, even if it is killed."""
+
+    def __init__(self, folder: Path):
+        folder.mkdir(parents=True, exist_ok=True)
+        self.path = folder / "overseer.lock"
+        self.f = open(self.path, "a+", encoding="utf-8")
+        try:
+            if os.name == "nt":
+                import msvcrt
+                self.f.seek(1 << 20)          # lock a byte past the note, so the note stays readable
+                msvcrt.locking(self.f.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(self.f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            try:
+                self.f.seek(0)
+                who = self.f.read().strip()
+            except OSError:
+                who = ""
+            self.f.close()
+            raise B.BoardError(f"another overseer is running ({who or 'its lock is held'}): one GAN_ecc run at "
+                               f"a time (harness/state_store.py:10-14); nothing changed")
+        self.f.seek(0)
+        self.f.truncate()
+        self.f.write(f"pid {os.getpid()} since {dt.datetime.now():%Y-%m-%d %H:%M:%S}\n")
+        self.f.flush()
+
+
+def git(root: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True,
+                          encoding="utf-8", errors="replace")
+
+
+def gan_branches(root: Path, codebase: str) -> list[str]:
+    r = git(root, "branch", "--list", f"gan/{codebase}-*", "--format=%(refname:short)")
+    return sorted(x.strip() for x in r.stdout.splitlines() if x.strip()) if r.returncode == 0 else []
+
+
+def worktrees_of(root: Path, branch: str) -> list[str]:
+    r = git(root, "worktree", "list", "--porcelain")
+    out, path = [], None
+    for ln in r.stdout.splitlines():
+        if ln.startswith("worktree "):
+            path = ln[len("worktree "):]
+        elif ln == f"branch refs/heads/{branch}" and path and Path(path).resolve() != root.resolve():
+            out.append(path)
+    return out
+
+
+def in_temp(path: str) -> bool:
+    try:
+        Path(path).resolve().relative_to(Path(tempfile.gettempdir()).resolve())
+        return True
+    except ValueError:
+        return False
+
+
 # --- one card's job -------------------------------------------------------------------------
 
 @dataclass
@@ -321,6 +394,30 @@ class Job:
 
     def line_now(self) -> int:
         return self._find().line
+
+    def drop_worktrees(self, branch: str) -> None:
+        for path in worktrees_of(self.root, branch):
+            if in_temp(path):
+                git(self.root, "worktree", "remove", "--force", path)
+                self.log.line(f"removed the leftover worktree of {branch} in the temp folder: {path}")
+            else:
+                self.log.line(f"left alone, not in the system temp folder: the worktree of {branch} at {path}")
+        git(self.root, "worktree", "prune")
+
+    def tidy(self) -> None:
+        """After a reset: what a killed gan.sh run left is moved out of the way, never deleted."""
+        before = self.state.get("branches_before")
+        if before is not None:
+            for b in gan_branches(self.root, self.state["codebase"]):
+                if b not in before:
+                    self.drop_worktrees(b)
+                    r = git(self.root, "branch", "-m", b, f"gan-killed/{b}")
+                    self.log.line(f"renamed the killed run's branch {b} to gan-killed/{b}" if r.returncode == 0
+                                  else f"could not rename {b}: {r.stderr.strip()}")
+            self.state["branches_before"] = None
+        if self.state.get("branch"):
+            self.drop_worktrees(self.state["branch"])
+        self.save()
 
 
 # --- the plan, the spec, the run ------------------------------------------------------------
@@ -468,12 +565,14 @@ def write_spec(job: Job, note: str = "") -> Outcome | None:
     folder = job.spec_dir()
     if folder is None:
         folder = s.specs / free_name(s.specs, name)
+        job.state["spec"] = folder.as_posix()      # recorded first: a reset rewrites this folder, never a new one
+        job.save()
         folder.mkdir(parents=True)
-        job.state["spec"] = folder.as_posix()
         head = (f"<!-- Written by the overseer with no one to ask (Overseer DoD box 1). Card: "
                 f"{card.project}: {card.text}. Log: {job.rel_log} -->\n\n")
         (folder / "intake.md").write_bytes((head + intake).encode("utf-8"))
     else:
+        folder.mkdir(parents=True, exist_ok=True)
         with (folder / "intake.md").open("a", encoding="utf-8") as f:
             f.write(f"\n## Written again by the overseer ({dt.datetime.now():%Y-%m-%d %H:%M})\n\n"
                     f"Because: {note}\n\n{intake}")
@@ -541,7 +640,10 @@ def run_gan(job: Job, resume: bool = False, answers: str = "") -> Outcome:
         cmd += ["--resume", job.state["branch"]]
         log.line(f"resume {job.state['branch']} with the answer: {answers.strip() or '(none)'}")
     started = time.time()
+    job.state["branches_before"] = gan_branches(job.root, job.state["codebase"])
+    job.save()
     r = call(cmd, log, "gan", stdin_text=answers if resume else None, cwd=s.base, keep=(GAN_KEEP, GAN_KEEP_ERR))
+    job.state["branches_before"] = None
     rj = folder / "run" / "rounds.json"
     rounds = summary_of(rj) if rj.is_file() and rj.stat().st_mtime >= started - 1 else None
     out = classify(r.returncode, r.stdout, r.stderr, rounds)
@@ -701,6 +803,7 @@ def work(job: Job, action: str, answers: str = "", note: str = "") -> int:
             job.move("Parked", f"overseer parked it: {one_line(reason)} (log {job.rel_log})")
             return 1
         job.state["tries"] += 1
+        job.state.update(step=action, note=note, resume_with=answers)
         job.save()
         n = job.state["tries"]
         job.log.line(f"try {n} of {job.s.tries}: {action}")
@@ -708,6 +811,7 @@ def work(job: Job, action: str, answers: str = "", note: str = "") -> int:
         answers, note = "", ""
         do, words = TABLE[out.row]
         job.state["last"] = f"{out.row}: {one_line(out.why, 200)}"
+        job.state.update(step="", note="", resume_with="")
         job.save()
         job.log.line(f"try {n}: {out.row} -> {words}")
         if do == "done":
@@ -735,9 +839,43 @@ def slug(text: str) -> str:
     return "-".join(words) or "card"
 
 
+def orphan(s: Settings, cov: dict) -> tuple[B.Card, Path] | None:
+    """A card a stopped overseer left in Doing (only one overseer runs, so any is left over)."""
+    b, _ = B.read_board(s.board, cov, s.base)
+    for c in b.cards:
+        if c.column != "Doing":
+            continue
+        logs = [m.group(1) for n in c.notes if (m := LOG_RE.search(n))]
+        if logs and (Path(logs[0]) / "state.json").is_file():
+            return c, Path(logs[0])
+    return None
+
+
+def recover(s: Settings, cov: dict, card: B.Card, folder: Path) -> int:
+    log = Log(folder, new=False)
+    state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
+    job = Job(s, cov, card, "Doing", log, state)
+    log.line("picked up after a reset: a stopped overseer left this card in Doing (box 4)")
+    job.status("picked up after a reset")
+    job.tidy()
+    waiting = state.get("waiting")
+    if waiting:
+        qf = folder / "question.md"
+        question = qf.read_text(encoding="utf-8") if qf.is_file() else waiting.get("question", "")
+        job.move("Needs you", f"needs you (asked again after a reset; see {job.rel_log}/question.md)")
+        print(question, flush=True)
+        ping(job, f"{card.project}: asked again after a reset")
+        return 3
+    return work(job, state.get("step") or "fresh", state.get("resume_with", ""), state.get("note", ""))
+
+
 def take(s: Settings) -> int | None:
-    """The top Inbox card, from start to Done, Parked or Needs you. None: nothing to take."""
+    """A card left by a stopped overseer first; else the top Inbox card, from start to Done,
+    Parked or Needs you. None: nothing to take."""
     cov = B.load_coverage(s.coverage)
+    left = orphan(s, cov)
+    if left:
+        return recover(s, cov, *left)
     b, _ = B.read_board(s.board, cov, s.base)
     inbox = [c for c in b.cards if c.column == "Inbox"]
     while inbox and inbox[0].refused:
@@ -755,7 +893,8 @@ def take(s: Settings) -> int | None:
     log = Log(s.logs / f"{stamp}-{slug(card.text)}")
     state = {"project": card.project, "text": card.text, "codebase": card.codebase or "",
              "root": str(card.root or s.base.resolve()), "plan": "", "spec": "", "branch": "",
-             "tries": 0, "last": "", "waiting": None, "answers": []}
+             "tries": 0, "last": "", "waiting": None, "answers": [], "step": "", "note": "",
+             "resume_with": "", "branches_before": None}
     job = Job(s, cov, card, "Inbox", log, state)
     job.save()
     log.line(f"card: {card.project}: {card.text}")
@@ -817,6 +956,7 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     try:
         s = Settings.from_env()
+        lock = Lock(s.logs)  # noqa: F841  (held until this process ends)
         if argv[:1] == ["answer"]:
             if len(argv) < 3 or not argv[1].isdigit():
                 raise B.BoardError("usage: run.sh answer <line> <answer...>")
