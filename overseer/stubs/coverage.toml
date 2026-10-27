@@ -1,0 +1,14 @@
+# Stub coverage for the board drills. Roots are relative to the drill's base folder,
+# which the drill makes: alpha/ and ../beta exist; ghost-missing never does.
+
+[[codebase]]
+name = "alpha"
+root = "alpha"
+
+[[codebase]]
+name = "Beta_Repo"
+root = "../beta"
+
+[[codebase]]
+name = "ghost"
+root = "ghost-missing"
