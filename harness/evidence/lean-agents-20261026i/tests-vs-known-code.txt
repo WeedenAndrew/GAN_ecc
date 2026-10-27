@@ -1,0 +1,20 @@
+........................................................................ [ 45%]
+........................................................................ [ 90%]
+.........F......                                                         [100%]
+================================== FAILURES ===================================
+___________________ test_shorten_protected_multiple_strings ___________________
+
+    def test_shorten_protected_multiple_strings():
+        s = "A in order to B in order to"
+        assert cand(s, ("A", "B")) == "A to B to"
+>       assert cand("in order to Q due to the fact that", ("Q",)) == \
+            "to Q due to the fact that"
+E       AssertionError: assert 'to Q because' == 'to Q due to the fact that'
+E         
+E         - to Q due to the fact that
+E         + to Q because
+
+..\..\gan-hold\lean-agents-20261026i\check\t\test_feature.py:773: AssertionError
+=========================== short test summary info ===========================
+FAILED ..\..\gan-hold\lean-agents-20261026i\check\t\test_feature.py::test_shorten_protected_multiple_strings
+1 failed, 159 passed in 0.51s
