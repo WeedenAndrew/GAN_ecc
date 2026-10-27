@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# run.sh — the overseer takes the top Inbox card to a branch (Overseer, DoD box 1).
+# run.sh — the overseer takes Inbox cards to branches (Overseer, DoD boxes 1-2).
 #
 #   cd C:\Users\andre\Desktop\projects\GAN_ecc
-#   & "C:\Program Files\Git\bin\bash.exe" overseer/run.sh
+#   & "C:\Program Files\Git\bin\bash.exe" overseer/run.sh                  the top Inbox card
+#   & "C:\Program Files\Git\bin\bash.exe" overseer/run.sh --all            every Inbox card
+#   & "C:\Program Files\Git\bin\bash.exe" overseer/run.sh answer 18 code   Andrew's answer to a card
+#                                                                            in Needs you (see TABLE.md)
 #
 # Runs overseer/run.py with the loop's own venv (harness/.venv-rounds, made by
 # harness/rounds.sh). It never pushes and never touches main; see run.py.

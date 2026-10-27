@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""run.py — the overseer takes the top Inbox card to a branch (Overseer, DoD box 1).
+"""run.py — the overseer takes Inbox cards to branches (Overseer, DoD boxes 1 and 2).
 
-    & "C:\\Program Files\\Git\\bin\\bash.exe" overseer/run.sh        (run.sh starts this)
+    & "C:\\Program Files\\Git\\bin\\bash.exe" overseer/run.sh                    the top Inbox card
+    & "C:\\Program Files\\Git\\bin\\bash.exe" overseer/run.sh --all              every Inbox card, in order
+    & "C:\\Program Files\\Git\\bin\\bash.exe" overseer/run.sh answer LINE WORDS  Andrew's answer to the
+                                                                               card on LINE in Needs you
 
-One card per run, in this order:
+Box 1, one card:
   0. Refused cards at the top of Inbox (board.py's refusals) go to Parked with
      their reason; the first good card is taken.
   1. The card moves to Doing, with a status line naming its log folder.
@@ -12,33 +15,51 @@ One card per run, in this order:
   3. The spec: the spec writer (any model: a command that reads a prompt on
      stdin and prints text) gets the Grill-Me rules, the card, the plan path and
      a reference spec. No one is asked: each question is answered by the
-     assumption it states, and every assumption goes into intake.md.
-     The overseer refuses a ## Target path that already exists in the codebase:
-     the loop copies its module over that path whole (gan.py:464).
+     assumption it states, and every assumption goes into intake.md. A
+     ## Target path that already exists is refused: the loop copies its module
+     over that path whole (gan.py:464).
   4. The checks: harness/spec_check.py and harness/target.py on the spec.
-  5. The run: `gan.sh <codebase> <spec>`, again with nothing on stdin, so a
-     round sign-off is answered no (rounds.py: no answer never continues). It
-     makes its own branch gan/<codebase>-<stamp>; this script never pushes,
-     never checks out, never touches main.
-  6. PASSED: the card moves to Done with its branch. Anything else: the card
-     stays in Doing with a status line saying where it stopped (box 2 decides
-     what happens next).
+  5. The run: `gan.sh <codebase> <spec>`, with nothing on stdin, so a round
+     sign-off is answered no. It makes its own branch gan/<codebase>-<stamp>;
+     this script never pushes, never checks out, never touches main.
 
-Each card gets one log folder, overseer/logs/<stamp>-<slug>/: log.md (every step,
-command and exit code) and the raw output of each outside call.
+Box 2, how each run ends is handled by the table in overseer/TABLE.md (the
+same rows as TABLE below), with at most OVERSEER_TRIES tries per card
+(default 3), then Parked:
+  - on its own it runs again, continues a stopped run (`gan.sh --resume`),
+    writes the spec again, or parks the card with the reason;
+  - a card too big for one spec is parked with a proposed split, checked by a
+    light prune first; the overseer never writes cards (Feature-Board box 3);
+  - a spec-fault, or a round 1 that failed only on behaviour (maybe a wrong
+    test), goes to Needs you: the card gets a status line, the question is
+    printed for the session running this (any session or model) to put to
+    Andrew, it is saved in the card's log, and a Windows notification ping is
+    sent. Andrew answers with `run.sh answer <line> ...`, and the card goes on
+    from where it stopped. With --all, the next card starts meanwhile.
+
+The overseer sees only what the builder may (harness/AGENTS.md): verdicts,
+reasons, failing names and, through overseer/feedback.py, exception types and
+hand-written messages. It never opens a test or the code.
+
+Each card has one log folder, overseer/logs/<stamp>-<slug>/: log.md, state.json
+(its tries, its spec, its branch, the open question) and every outside call's
+prompt and output.
 
 Every outside call can be replaced (the drills use stubs; any model can write specs):
   OVERSEER_WRITER        the spec writer               default: claude -p
+  OVERSEER_PRUNER        the split's prune check       default: the writer's command
   OVERSEER_GAN           the gan.sh call               default: $OVERSEER_BASH harness/gan.sh
   OVERSEER_SPEC_CHECK    spec_check.py                 default: python harness/spec_check.py
   OVERSEER_TARGET_CHECK  target.py                     default: python harness/target.py
+  OVERSEER_FEEDBACK      names, types, messages        default: python overseer/feedback.py
+  OVERSEER_PING          the Windows notification      default: a PowerShell toast (Windows only)
 Each is a JSON list (["codex", "exec", "-"]) or a plain command line.
-Also: GAN_BOARD (the board), OVERSEER_COVERAGE, OVERSEER_BASE, OVERSEER_SPECS,
-OVERSEER_LOGS, OVERSEER_SKILL, OVERSEER_EXAMPLE.
+Also: GAN_BOARD (the board), OVERSEER_TRIES, OVERSEER_COVERAGE, OVERSEER_BASE,
+OVERSEER_SPECS, OVERSEER_LOGS, OVERSEER_SKILL, OVERSEER_EXAMPLE.
 
-Exit codes: 0 a card reached a branch, or Inbox had nothing to take; 1 the card
-stopped somewhere (said on its status line and in its log); 2 the board or a
-setting is broken, and nothing was taken.
+Exit codes: 0 a card reached Done, or nothing to take; 1 a card was parked;
+3 a card waits in Needs you; 2 the board, a setting or an answer is wrong, and
+nothing was changed. With --all: 0 unless something was wrong (2).
 """
 from __future__ import annotations
 
@@ -50,7 +71,8 @@ import shlex
 import shutil
 import subprocess
 import sys
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -60,6 +82,37 @@ import board as B  # noqa: E402
 
 SPEC_NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 BLOCK_RE = re.compile(r"^===(SPEC NAME|SPEC|INTAKE|END)===[ \t]*$", re.M)
+LOG_RE = re.compile(r"taken by the overseer; log (.+?)\s*$")
+BASH = r'& "C:\Program Files\Git\bin\bash.exe"'
+
+# row -> (action, what the overseer does). The same rows as overseer/TABLE.md.
+TABLE: dict[str, tuple[str, str]] = {
+    "PASSED": ("done", "Done, with the branch; not merged"),
+    "AGENT": ("again", "run the spec again on a new branch"),
+    "STOPPED-wrong-test": ("ask-tests", "Needs you: maybe a wrong test; code, test <names> or park"),
+    "STOPPED": ("resume", "continue the stopped run with y: a fix round"),
+    "HALT-spec-fault": ("ask-spec", "Needs you: the spec needs a decision; yes, edit <decision> or park"),
+    "HALT-answer": ("ask-tests", "Needs you again: the named tests were not failing"),
+    "HALT": ("park", "Parked with the reason"),
+    "STALL": ("park-split", "Parked with a pruned split"),
+    "CAP": ("park-split", "Parked with a pruned split"),
+    "SPEC-REFUSED": ("respec", "write the spec again with the reasons"),
+    "WRITER-FAILED": ("respec", "ask the writer again"),
+    "NO-PLAN": ("fresh", "make the plan again"),
+    "GAN-REFUSED": ("park", "Parked with gan.sh's reason"),
+    "FIX-ROUND-FAILED": ("park", "Parked: the plan's own fix round failed"),
+    "GATE-FAILED": ("park", "Parked: the gate failed on the branch"),
+}
+
+TOAST = r"""$ErrorActionPreference = 'Stop'
+[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
+$t = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)
+$x = $t.GetElementsByTagName('text')
+$null = $x.Item(0).AppendChild($t.CreateTextNode('Overseer needs you'))
+$null = $x.Item(1).AppendChild($t.CreateTextNode($env:OVERSEER_PING_TEXT))
+$app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app).Show([Windows.UI.Notifications.ToastNotification]::new($t))
+"""
 
 
 # --- settings -------------------------------------------------------------------------------
@@ -86,15 +139,27 @@ class Settings:
     skill: Path
     example: Path
     writer: list[str]
+    pruner: list[str]
     gan: list[str]
     spec_check: list[str]
     target_check: list[str]
+    feedback: list[str]
+    ping: list[str]
+    tries: int
 
     @staticmethod
     def from_env() -> "Settings":
         env = os.environ
         py = sys.executable
         bash = env.get("OVERSEER_BASH") or "bash"
+        writer = command("OVERSEER_WRITER", ["claude", "-p"])
+        toast = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", TOAST] if os.name == "nt" else []
+        try:
+            tries = int(env.get("OVERSEER_TRIES") or 3)
+        except ValueError:
+            raise B.BoardError("OVERSEER_TRIES must be a whole number")
+        if tries < 1:
+            raise B.BoardError("OVERSEER_TRIES must be 1 or more")
         return Settings(
             board=Path(env.get("GAN_BOARD") or B.BOARD),
             coverage=Path(env.get("OVERSEER_COVERAGE") or B.COVERAGE),
@@ -103,24 +168,30 @@ class Settings:
             logs=Path(env.get("OVERSEER_LOGS") or HERE / "logs"),
             skill=Path(env.get("OVERSEER_SKILL") or GAN / ".claude" / "skills" / "grill-me" / "SKILL.md"),
             example=Path(env.get("OVERSEER_EXAMPLE") or GAN / "harness" / "specs" / "iaa-margin" / "spec.md"),
-            writer=command("OVERSEER_WRITER", ["claude", "-p"]),
+            writer=writer,
+            pruner=command("OVERSEER_PRUNER", writer),
             gan=command("OVERSEER_GAN", [bash, (GAN / "harness" / "gan.sh").as_posix()]),
             spec_check=command("OVERSEER_SPEC_CHECK", [py, str(GAN / "harness" / "spec_check.py")]),
             target_check=command("OVERSEER_TARGET_CHECK", [py, str(GAN / "harness" / "target.py")]),
+            feedback=command("OVERSEER_FEEDBACK", [py, str(HERE / "feedback.py")]),
+            ping=command("OVERSEER_PING", toast) if env.get("OVERSEER_PING") else toast,
+            tries=tries,
         )
 
 
 # --- the card's log -------------------------------------------------------------------------
 
 class Log:
-    def __init__(self, folder: Path):
+    def __init__(self, folder: Path, new: bool = True):
         self.folder = folder
-        folder.mkdir(parents=True, exist_ok=False)
+        if new:
+            folder.mkdir(parents=True, exist_ok=False)
+            (folder / "log.md").write_text("", encoding="utf-8")
         self.path = folder / "log.md"
-        self.path.write_text("", encoding="utf-8")
+        self.n = len(list(folder.glob("[0-9][0-9]-*.out.txt")))
 
     def line(self, text: str) -> None:
-        stamp = dt.datetime.now().strftime("%H:%M:%S")
+        stamp = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         with self.path.open("a", encoding="utf-8") as f:
             f.write(f"- {stamp} {text}\n")
         print(text, flush=True)
@@ -130,47 +201,32 @@ class Log:
         p.write_text(text, encoding="utf-8")
         return p
 
+    def numbered(self, name: str) -> str:
+        self.n += 1
+        return f"{self.n:02d}-{name}"
 
-def call(cmd: list[str], log: Log, name: str, stdin_text: str | None = None,
-         cwd: Path | None = None) -> subprocess.CompletedProcess:
+
+def call(cmd: list[str], log: Log, name: str, stdin_text: str | None = None, cwd: Path | None = None,
+         env: dict | None = None, timeout: int | None = None) -> subprocess.CompletedProcess:
     """Run one outside command. With no stdin_text, stdin is empty and closed, so
     any yes/no prompt reads no answer, which every GAN_ecc prompt treats as no."""
-    log.line(f"run: {' '.join(cmd)}" + ("  (stdin: the prompt)" if stdin_text is not None else "  (stdin: empty)"))
+    tag = log.numbered(name)
+    if stdin_text is not None:
+        log.save(f"{tag}.prompt.md", stdin_text)
+    log.line(f"run: {' '.join(cmd[:4])}{' ...' if len(cmd) > 4 else ''}"
+             + ("  (stdin: the prompt)" if stdin_text is not None else "  (stdin: empty)"))
     exe = shutil.which(cmd[0]) or cmd[0]      # on Windows this finds claude.cmd and the like
     try:
         r = subprocess.run([exe] + cmd[1:], input=stdin_text if stdin_text is not None else "", capture_output=True,
-                           text=True, encoding="utf-8", errors="replace", cwd=cwd)
+                           text=True, encoding="utf-8", errors="replace", cwd=cwd, env=env, timeout=timeout)
     except FileNotFoundError as e:
         r = subprocess.CompletedProcess(cmd, 127, "", f"could not start: {e}")
-    log.save(f"{name}.out.txt", r.stdout)
-    log.save(f"{name}.err.txt", r.stderr)
-    log.line(f"exit {r.returncode}; output in {name}.out.txt / {name}.err.txt")
+    except subprocess.TimeoutExpired:
+        r = subprocess.CompletedProcess(cmd, 124, "", f"timed out after {timeout} s")
+    log.save(f"{tag}.out.txt", r.stdout)
+    log.save(f"{tag}.err.txt", r.stderr)
+    log.line(f"exit {r.returncode}; output in {tag}.out.txt / {tag}.err.txt")
     return r
-
-
-# --- the board ------------------------------------------------------------------------------
-
-def load_coverage(s: Settings) -> dict:
-    return B.load_coverage(s.coverage)
-
-
-def find(board: B.Board, column: str, project: str, text: str) -> B.Card:
-    for c in board.cards:
-        if c.column == column and c.project == project and c.text == text:
-            return c
-    raise B.BoardError(f"the card `{project}: {text}` is no longer in {column}; nothing written")
-
-
-def board_move(s: Settings, cov: dict, column: str, card: B.Card, to: str, status: str) -> None:
-    b, raw = B.read_board(s.board, cov, s.base)
-    c = find(b, column, card.project, card.text)
-    B.write_board(s.board, raw, B.plan_move(b, c.line, to, status=status))
-
-
-def board_status(s: Settings, cov: dict, column: str, card: B.Card, status: str) -> None:
-    b, raw = B.read_board(s.board, cov, s.base)
-    c = find(b, column, card.project, card.text)
-    B.write_board(s.board, raw, B.plan_status(b, c.line, status))
 
 
 def one_line(text: str, limit: int = 300) -> str:
@@ -178,12 +234,102 @@ def one_line(text: str, limit: int = 300) -> str:
     return t if len(t) <= limit else t[: limit - 3] + "..."
 
 
-# --- the spec -------------------------------------------------------------------------------
+def tail(text: str, n: int = 3) -> str:
+    return one_line(" / ".join(x.strip() for x in text.strip().splitlines()[-n:]), 240)
 
-def writer_prompt(s: Settings, card: B.Card, codebase: str, plan_rel: str) -> str:
+
+# --- one card's job -------------------------------------------------------------------------
+
+@dataclass
+class Outcome:
+    row: str
+    why: str
+    branch: str = ""
+    names: list[str] = field(default_factory=list)
+
+
+class Job:
+    """One card: where it is on the board, its log, and its state (state.json)."""
+
+    def __init__(self, s: Settings, cov: dict, card: B.Card, column: str, log: Log, state: dict):
+        self.s, self.cov, self.card, self.column, self.log, self.state = s, cov, card, column, log, state
+
+    def save(self) -> None:
+        self.log.save("state.json", json.dumps(self.state, indent=2) + "\n")
+
+    @property
+    def rel_log(self) -> str:
+        return self.log.folder.as_posix()
+
+    @property
+    def root(self) -> Path:
+        return Path(self.state["root"])
+
+    def spec_dir(self) -> Path | None:
+        return Path(self.state["spec"]) if self.state.get("spec") else None
+
+    # board writes: only moves and status lines (board.py's guard checks every one)
+    def _find(self) -> B.Card:
+        b, _ = B.read_board(self.s.board, self.cov, self.s.base)
+        for c in b.cards:
+            if c.column == self.column and c.project == self.card.project and c.text == self.card.text:
+                return c
+        raise B.BoardError(f"the card `{self.card.project}: {self.card.text}` is no longer in {self.column}; "
+                           f"nothing written")
+
+    def move(self, to: str, status: str) -> None:
+        b, raw = B.read_board(self.s.board, self.cov, self.s.base)
+        c = self._find()
+        B.write_board(self.s.board, raw, B.plan_move(b, c.line, to, status=status))
+        self.column = to
+
+    def status(self, text: str) -> None:
+        b, raw = B.read_board(self.s.board, self.cov, self.s.base)
+        c = self._find()
+        B.write_board(self.s.board, raw, B.plan_status(b, c.line, text))
+
+    def line_now(self) -> int:
+        return self._find().line
+
+
+# --- the plan, the spec, the run ------------------------------------------------------------
+
+def make_plan(job: Job) -> Outcome | None:
+    s, log = job.s, job.log
+    r = call(s.gan + [job.state["codebase"], "--scan"], log, "plan", cwd=s.base)
+    if "[y/N]" in r.stdout:
+        log.line("the install step asked yes/no; it was answered no (nothing on stdin), as the DoD says")
+    plans = re.findall(r"^plan: (.+?)\s*$", r.stdout, re.M)
+    if r.returncode != 0 or not plans:
+        return Outcome("NO-PLAN", f"gan.sh {job.state['codebase']} --scan made no plan (exit {r.returncode}): "
+                                  f"{tail(r.stdout + chr(10) + r.stderr)}")
+    plan = Path(plans[-1])
+    try:
+        job.state["plan"] = plan.resolve().relative_to(s.base.resolve()).as_posix()
+    except ValueError:
+        job.state["plan"] = plan.as_posix()
+    log.line(f"plan: {job.state['plan']}")
+    job.save()
+    return None
+
+
+def writer_prompt(job: Job, note: str = "") -> str:
+    s, card, codebase, plan_rel = job.s, job.card, job.state["codebase"], job.state["plan"]
     skill = s.skill.read_text(encoding="utf-8")
     example = s.example.read_text(encoding="utf-8")
     notes = "\n".join(card.notes) or "(none)"
+    again = ""
+    if note:
+        current = (job.spec_dir() / "spec.md").read_text(encoding="utf-8") if job.spec_dir() else "(none yet)"
+        again = f"""
+THIS IS A SECOND GO. Write the whole spec again, changing only what this asks for:
+{note}
+
+The spec as it stands:
+-----
+{current}
+-----
+"""
     return f"""You are the overseer's spec writer. Andrew is not here and nobody can answer.
 
 Follow the Grill-Me rules below to turn ONE card into ONE GAN_ecc spec, with these
@@ -211,7 +357,7 @@ overrides, which come from the Overseer Definition of Done Andrew signed:
 <the intake: the card, every question with its assumption, every requirement with
  "approved by the overseer on assumption", anything you could not decide>
 ===END===
-
+{again}
 THE CARD (Andrew's words; do not change what it asks for):
 {card.project}: {card.text}
 Notes under it:
@@ -232,10 +378,9 @@ THE GRILL-ME RULES:
 def parse_writer(out: str) -> tuple[str, str, str]:
     """-> (name, spec, intake). Raises ValueError with the reason."""
     parts = BLOCK_RE.split(out)
-    # split gives: [before, 'SPEC NAME', body, 'SPEC', body, 'INTAKE', body, 'END', after]
     found = {parts[i]: parts[i + 1] for i in range(1, len(parts) - 1, 2)}
     for k in ("SPEC NAME", "SPEC", "INTAKE", "END"):
-        if k not in found and not (k == "END" and "END" in parts):
+        if k not in found:
             raise ValueError(f"the writer's output has no ==={k}=== block")
     name = found["SPEC NAME"].strip()
     spec = found["SPEC"].strip("\n") + "\n"
@@ -264,7 +409,7 @@ def target_problem(spec: str, codebase: str, root: Path, plan_rel: str) -> str |
         return f"the ## Target path `{t['path']}` is outside {codebase}"
     if dest.exists():
         return (f"the ## Target path `{t['path']}` already exists in {codebase}; the loop would replace the "
-                f"whole file (gan.py:464), so a card that edits an existing file cannot go through it")
+                f"whole file (gan.py:464); use a new file")
     return None
 
 
@@ -277,104 +422,370 @@ def free_name(specs: Path, name: str) -> str:
     return f"{name}-{n}"
 
 
-# --- one card -------------------------------------------------------------------------------
+def write_spec(job: Job, note: str = "") -> Outcome | None:
+    s, log, card = job.s, job.log, job.card
+    r = call(s.writer, log, "writer", stdin_text=writer_prompt(job, note), cwd=s.base)
+    if r.returncode != 0:
+        return Outcome("WRITER-FAILED", f"the spec writer failed (exit {r.returncode}): {tail(r.stderr)}")
+    try:
+        name, spec, intake = parse_writer(r.stdout)
+    except ValueError as e:
+        return Outcome("WRITER-FAILED", f"the spec writer's output was refused: {e}")
+    problem = target_problem(spec, job.state["codebase"], job.root, job.state["plan"])
+    if problem:
+        return Outcome("SPEC-REFUSED", problem)
+    folder = job.spec_dir()
+    if folder is None:
+        folder = s.specs / free_name(s.specs, name)
+        folder.mkdir(parents=True)
+        job.state["spec"] = folder.as_posix()
+        head = (f"<!-- Written by the overseer with no one to ask (Overseer DoD box 1). Card: "
+                f"{card.project}: {card.text}. Log: {job.rel_log} -->\n\n")
+        (folder / "intake.md").write_bytes((head + intake).encode("utf-8"))
+    else:
+        with (folder / "intake.md").open("a", encoding="utf-8") as f:
+            f.write(f"\n## Written again by the overseer ({dt.datetime.now():%Y-%m-%d %H:%M})\n\n"
+                    f"Because: {note}\n\n{intake}")
+    (folder / "spec.md").write_bytes(spec.encode("utf-8"))
+    job.state["branch"] = ""
+    job.save()
+    log.line(f"spec written: {folder.as_posix()}/spec.md (+ intake.md)")
+    job.status(f"spec written: {folder.as_posix()}")
+    for label, cmd in (("spec_check", s.spec_check), ("target_check", s.target_check)):
+        r = call(cmd + ["--spec", str(folder / "spec.md")], log, label, cwd=s.base)
+        if r.returncode != 0:
+            return Outcome("SPEC-REFUSED", f"{label.replace('_check', '')} check refused the spec "
+                                           f"(exit {r.returncode}): {tail(r.stdout + chr(10) + r.stderr)}")
+    return None
+
+
+def classify(rc: int, out: str, err: str, rounds: dict | None) -> Outcome:
+    m = re.findall(r"(PASSED|STOPPED): branch (\S+)", out)
+    verdict, branch = m[-1] if m else ("", "")
+    if rc == 0 and verdict == "PASSED":
+        return Outcome("PASSED", f"branch {branch} ready, not merged", branch)
+    if rc == 2:
+        return Outcome("GAN-REFUSED", f"gan.sh refused the run: {tail(err or out)}", branch)
+    if rounds is None:
+        return Outcome("FIX-ROUND-FAILED", f"the run stopped before its spec ran: {tail(out)}", branch)
+    v, reason = rounds.get("verdict", ""), rounds.get("reason", "")
+    history = rounds.get("rounds") or []
+    last = history[-1] if history else {}
+    failing = last.get("failing") or {}
+    if v == "PASS":
+        return Outcome("GATE-FAILED", f"the spec passed but the gate failed on {branch}: {tail(out)}", branch)
+    if v == "STOPPED":
+        if last.get("round") == 1 and set(failing) == {"behaviour"} and not last.get("ifc_blocked"):
+            return Outcome("STOPPED-wrong-test", reason, branch, list(failing["behaviour"]))
+        return Outcome("STOPPED", reason, branch)
+    if v == "HALT":
+        if reason.startswith("spec-fault"):
+            return Outcome("HALT-spec-fault", reason, branch)
+        if reason.startswith("Andrew's answer"):
+            return Outcome("HALT-answer", reason, branch, list(failing.get("behaviour", [])))
+        return Outcome("HALT", reason, branch)
+    if v in ("AGENT", "STALL", "CAP"):
+        return Outcome(v, reason, branch)
+    return Outcome("HALT", f"unknown verdict {v!r}: {reason}", branch)
+
+
+def run_gan(job: Job, resume: bool = False, answers: str = "") -> Outcome:
+    s, log, folder = job.s, job.log, job.spec_dir()
+    assert folder is not None
+    cmd = s.gan + [job.state["codebase"], folder.as_posix()]
+    if resume:
+        cmd += ["--resume", job.state["branch"]]
+        log.line(f"resume {job.state['branch']} with the answer: {answers.strip() or '(none)'}")
+    started = time.time()
+    r = call(cmd, log, "gan", stdin_text=answers if resume else None, cwd=s.base)
+    rj = folder / "run" / "rounds.json"
+    rounds = json.loads(rj.read_text(encoding="utf-8")) if rj.is_file() and rj.stat().st_mtime >= started - 1 else None
+    out = classify(r.returncode, r.stdout, r.stderr, rounds)
+    if out.branch:
+        job.state["branch"] = out.branch
+    job.save()
+    return out
+
+
+def attempt(job: Job, action: str, answers: str = "", note: str = "") -> Outcome:
+    if action == "resume" and job.state.get("branch"):
+        return run_gan(job, resume=True, answers=answers or "y\n")
+    if action == "again" and job.spec_dir():
+        return run_gan(job)
+    if action == "respec" and job.state.get("plan"):
+        return write_spec(job, note) or run_gan(job)
+    # fresh: the plan, the spec, the run. A spec written before names the old plan, so it is written again.
+    if job.spec_dir() and not note:
+        note = "a new plan was made; put its path in ## Steward"
+    return make_plan(job) or write_spec(job, note) or run_gan(job)
+
+
+# --- Needs you, the ping, the split ---------------------------------------------------------
+
+def ping(job: Job, text: str) -> None:
+    if not job.s.ping:
+        job.log.line("no Windows ping on this system (not Windows, and OVERSEER_PING is not set)")
+        return
+    r = call(job.s.ping, job.log, "ping", env=dict(os.environ, OVERSEER_PING_TEXT=text), timeout=60)
+    if r.returncode != 0:
+        job.log.line("the Windows ping failed; the question is still on the card and in the log")
+
+
+def ask(job: Job, kind: str, out: Outcome) -> int:
+    s, log, card = job.s, job.log, job.card
+    folder = job.spec_dir()
+    if kind == "ask-tests":
+        r = call(s.feedback + [folder.as_posix()], log, "feedback", cwd=s.base)
+        try:
+            fb = [f for f in json.loads(r.stdout or "[]") if f.get("name") in out.names]
+        except json.JSONDecodeError:
+            fb = []
+        by = {f["name"]: f for f in fb}
+        lines = []
+        for n in out.names:
+            f = by.get(n, {})
+            msg = f' — "{f["message"]}"' if f.get("message") else " — (no hand-written message)"
+            lines.append(f"  - {n} — {f.get('type', '?')}{msg}")
+        review = (folder / "run" / "tests" / "test_feature.py").as_posix()
+        lead = ("Your answer named tests that were not failing: " + one_line(out.why, 160) + ".\n"
+                if out.row == "HALT-answer" else "")
+        body = (f"{lead}Round 1 failed only on behaviour failures. In 8 real runs every such failure was a "
+                f"wrong test, so no fix round was started.\nFailing:\n" + "\n".join(lines) +
+                f"\nRead the tests yourself: {review}\n")
+        choices = ["code", f"test {' '.join(out.names)}", "park"]
+        job.state["waiting"] = {"kind": "tests", "names": out.names, "question": body}
+        short = f"maybe a wrong test: {', '.join(out.names)}"
+    else:
+        spec = (folder / "spec.md").read_text(encoding="utf-8")
+        prompt = (f"PROPOSE A SPEC EDIT.\nThe GAN_ecc loop halted on this spec: {out.why}\n"
+                  f"Propose the smallest edit to the spec that settles it, in one short paragraph of plain "
+                  f"words. Andrew decides; do not write the whole spec.\n\nThe spec:\n-----\n{spec}\n-----\n")
+        r = call(s.writer, log, "proposal", stdin_text=prompt, cwd=s.base)
+        proposal = one_line(r.stdout, 800) if r.returncode == 0 and r.stdout.strip() else "(no proposal: the writer failed)"
+        body = (f"The spec needs a technical decision: {one_line(out.why, 300)}\n"
+                f"Proposed edit: {proposal}\nSpec: {folder.as_posix()}/spec.md\n")
+        choices = ["yes", "edit <your decision>", "park"]
+        job.state["waiting"] = {"kind": "spec", "proposal": proposal, "question": body}
+        short = f"the spec needs a decision: {one_line(out.why, 120)}"
+    job.save()
+    job.move("Needs you", f"needs you: {short}; answer with overseer/run.sh answer <its line> "
+                          f"{' | '.join(choices)} (log {job.rel_log})")
+    line = job.line_now()
+    commands = "\n".join(f"  cd {GAN}\n  {BASH} overseer/run.sh answer {line} {c}" for c in choices)
+    question = (f"=== OVERSEER NEEDS YOU ===\nCard (Needs you, line {line}): {card.project}: {card.text}\n"
+                f"{body}Answer with one of:\n{commands}\n=== END ===")
+    log.save("question.md", question + "\n")
+    log.line("asked Andrew; question in question.md")
+    print(question, flush=True)
+    ping(job, f"{card.project}: {short}")
+    return 3
+
+
+def card_ok(text: str, job: Job) -> tuple[str, str] | None:
+    m = re.match(r"^\s*-\s+([^:\n]+?)\s*:\s*(.+?)\s*$", text)
+    if not m:
+        return None
+    project, want = m.group(1), m.group(2)
+    _, _, problem = B.map_project(project, job.cov, job.s.base)
+    return None if problem else (project, want)
+
+
+def propose_split(job: Job, out: Outcome) -> str:
+    s, log, card = job.s, job.log, job.card
+    prompt = (f"PROPOSE A SPLIT.\nThis card was too big for one GAN_ecc spec ({out.row}: {out.why}).\n"
+              f"Propose two to four smaller cards that together ask for exactly what it asks for, each one "
+              f"small enough for one spec that builds one NEW module. One per line, in this form only:\n"
+              f"- {card.project}: <what this piece is>\n\nTHE CARD:\n{card.project}: {card.text}\n"
+              + ("Notes under it:\n" + "\n".join(card.notes) + "\n" if card.notes else ""))
+    r = call(s.writer, log, "split", stdin_text=prompt, cwd=s.base)
+    if r.returncode != 0:
+        return f"no clean split found: the writer failed (exit {r.returncode})"
+    # the light prune, 1: code drops what the board would refuse, repeats and the card itself
+    pieces: list[tuple[str, str]] = []
+    seen = {" ".join(card.text.lower().split())}
+    dropped = []
+    for ln in r.stdout.splitlines():
+        if not ln.strip().startswith("-"):
+            continue
+        ok = card_ok(ln, job)
+        key = " ".join(ok[1].lower().split()) if ok else ""
+        if not ok:
+            dropped.append(f"not a card the board accepts: {one_line(ln, 80)}")
+        elif key in seen:
+            dropped.append(f"a repeat or the card itself: {one_line(ln, 80)}")
+        else:
+            seen.add(key)
+            pieces.append(ok)
+    pieces = pieces[:4]
+    for d in dropped:
+        log.line(f"prune (code) dropped: {d}")
+    if len(pieces) < 2:
+        return f"no clean split found: {len(pieces)} usable piece(s) after the code checks"
+    # the light prune, 2: a separate call keeps or drops each piece and says if they cover the card
+    listing = "\n".join(f"{i}. {p}: {w}" for i, (p, w) in enumerate(pieces, 1))
+    prompt = (f"PRUNE THE SPLIT.\nA card was split into smaller cards. Check the split; you did not write it.\n"
+              f"For each numbered piece answer one line: KEEP <n>, or DROP <n>: <why> (drop a piece that is not "
+              f"needed for the card, repeats another, or is still too big for one new module).\nThen one line: "
+              f"COVERS: yes, if the kept pieces together ask for everything the card asks for; otherwise "
+              f"COVERS: no: <what is missing>.\n\nTHE CARD:\n{card.project}: {card.text}\n\nTHE PIECES:\n{listing}\n")
+    r = call(s.pruner, log, "prune", stdin_text=prompt, cwd=s.base)
+    if r.returncode != 0:
+        return f"no clean split found: the prune check failed (exit {r.returncode})"
+    keep = {int(n) for n in re.findall(r"^\s*KEEP\s+(\d+)\s*$", r.stdout, re.M | re.I)}
+    drop = {int(n) for n in re.findall(r"^\s*DROP\s+(\d+)\b", r.stdout, re.M | re.I)}
+    covers = re.search(r"^\s*COVERS:\s*(yes|no)\b(.*)$", r.stdout, re.M | re.I)
+    kept = [p for i, p in enumerate(pieces, 1) if i in keep and i not in drop]
+    for i, p in enumerate(pieces, 1):
+        if p not in kept:
+            log.line(f"prune (check) dropped piece {i}: {p[0]}: {p[1]}")
+    if not covers or covers.group(1).lower() != "yes":
+        why = one_line(covers.group(2).strip(" :"), 120) if covers else "the check gave no COVERS line"
+        return f"no clean split found: the kept pieces do not cover the card ({why or 'no reason given'})"
+    if len(kept) < 2:
+        return f"no clean split found: {len(kept)} piece(s) kept by the prune check"
+    return "proposed split (pruned; add them yourself): " + " | ".join(f"{p}: {w}" for p, w in kept)
+
+
+# --- the table loop -------------------------------------------------------------------------
+
+def work(job: Job, action: str, answers: str = "", note: str = "") -> int:
+    """Try, look the outcome up in TABLE, act; until Done, Parked or Needs you."""
+    while True:
+        if job.state["tries"] >= job.s.tries:
+            reason = f"used {job.state['tries']} of {job.s.tries} tries; last: {job.state.get('last', '?')}"
+            job.log.line(f"PARKED: {reason}")
+            job.move("Parked", f"overseer parked it: {one_line(reason)} (log {job.rel_log})")
+            return 1
+        job.state["tries"] += 1
+        job.save()
+        n = job.state["tries"]
+        job.log.line(f"try {n} of {job.s.tries}: {action}")
+        out = attempt(job, action, answers, note)
+        answers, note = "", ""
+        do, words = TABLE[out.row]
+        job.state["last"] = f"{out.row}: {one_line(out.why, 200)}"
+        job.save()
+        job.log.line(f"try {n}: {out.row} -> {words}")
+        if do == "done":
+            job.move("Done", f"{out.why} (log {job.rel_log})")
+            return 0
+        job.status(f"try {n}: {out.row}: {one_line(out.why, 200)}")
+        if do == "park":
+            job.move("Parked", f"overseer parked it: {out.row}: {one_line(out.why, 200)} (log {job.rel_log})")
+            return 1
+        if do == "park-split":
+            split = propose_split(job, out)
+            job.log.line(split)
+            job.move("Parked", f"overseer parked it: {out.row}; {one_line(split, 600)} (log {job.rel_log})")
+            return 1
+        if do in ("ask-tests", "ask-spec"):
+            return ask(job, do, out)
+        action = do
+        note = out.why if do == "respec" else ""
+
+
+# --- the commands ---------------------------------------------------------------------------
 
 def slug(text: str) -> str:
     words = re.findall(r"[a-z0-9]+", text.lower())[:5]
     return "-".join(words) or "card"
 
 
-def take(s: Settings) -> int:
-    cov = load_coverage(s)
+def take(s: Settings) -> int | None:
+    """The top Inbox card, from start to Done, Parked or Needs you. None: nothing to take."""
+    cov = B.load_coverage(s.coverage)
     b, _ = B.read_board(s.board, cov, s.base)
-
-    # 0. refused cards at the top of Inbox go to Parked with their reason
     inbox = [c for c in b.cards if c.column == "Inbox"]
     while inbox and inbox[0].refused:
         bad = inbox.pop(0)
-        board_move(s, cov, "Inbox", bad, "Parked", f"refused before any work: {one_line(bad.reason or '')}")
+        b2, raw = B.read_board(s.board, cov, s.base)
+        c = next(x for x in b2.cards if x.column == "Inbox" and x.project == bad.project and x.text == bad.text)
+        B.write_board(s.board, raw, B.plan_move(b2, c.line, "Parked",
+                                                status=f"refused before any work: {one_line(bad.reason or '')}"))
         print(f"parked a refused card: {bad.project}: {bad.text} ({bad.reason})")
     if not inbox:
         print("Inbox has no card to take: nothing to do")
-        return 0
+        return None
     card = inbox[0]
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     log = Log(s.logs / f"{stamp}-{slug(card.text)}")
-    rel_log = log.folder.as_posix()
+    state = {"project": card.project, "text": card.text, "codebase": card.codebase or "",
+             "root": str(card.root or s.base.resolve()), "plan": "", "spec": "", "branch": "",
+             "tries": 0, "last": "", "waiting": None, "answers": []}
+    job = Job(s, cov, card, "Inbox", log, state)
+    job.save()
     log.line(f"card: {card.project}: {card.text}")
     log.save("card.md", f"- {card.project}: {card.text}\n" + "".join(n + "\n" for n in card.notes))
-
-    def stop(why: str) -> int:
-        log.line(f"STOPPED: {why}")
-        board_status(s, cov, "Doing", card, f"overseer stopped: {one_line(why)} (log {rel_log})")
-        return 1
-
-    # 1. to Doing
-    board_move(s, cov, "Inbox", card, "Doing", f"taken by the overseer; log {rel_log}")
+    job.move("Doing", f"taken by the overseer; log {job.rel_log}")
     log.line("moved to Doing")
-    codebase = card.codebase or ""
-    root = card.root or (s.base / ".").resolve()
-
-    # 2. the plan, with the install step answered no
-    r = call(s.gan + [codebase, "--scan"], log, "plan", cwd=s.base)
-    if "[y/N]" in r.stdout:
-        log.line("the install step asked yes/no; it was answered no (nothing on stdin), as the DoD says")
-    plans = re.findall(r"^plan: (.+?)\s*$", r.stdout, re.M)
-    if r.returncode != 0 or not plans:
-        return stop(f"gan.sh {codebase} --scan made no plan (exit {r.returncode})")
-    plan = Path(plans[-1])
-    try:
-        plan_rel = plan.resolve().relative_to(s.base.resolve()).as_posix()
-    except ValueError:
-        plan_rel = plan.as_posix()
-    log.line(f"plan: {plan_rel}")
-
-    # 3. the spec, with no one to ask
-    prompt = writer_prompt(s, card, codebase, plan_rel)
-    log.save("writer.prompt.md", prompt)
-    r = call(s.writer, log, "writer", stdin_text=prompt, cwd=s.base)
-    if r.returncode != 0:
-        return stop(f"the spec writer failed (exit {r.returncode})")
-    try:
-        name, spec, intake = parse_writer(r.stdout)
-    except ValueError as e:
-        return stop(f"the spec writer's output was refused: {e}")
-    problem = target_problem(spec, codebase, root, plan_rel)
-    if problem:
-        return stop(problem)
-    name = free_name(s.specs, name)
-    folder = s.specs / name
-    folder.mkdir(parents=True)
-    (folder / "spec.md").write_bytes(spec.encode("utf-8"))
-    head = (f"<!-- Written by the overseer with no one to ask (Overseer DoD box 1). Card: "
-            f"{card.project}: {card.text}. Log: {rel_log} -->\n\n")
-    (folder / "intake.md").write_bytes((head + intake).encode("utf-8"))
-    log.line(f"spec written: {folder.as_posix()}/spec.md (+ intake.md)")
-    board_status(s, cov, "Doing", card, f"spec written: {folder.as_posix()}")
-
-    # 4. the checks
-    for label, cmd in (("spec_check", s.spec_check), ("target_check", s.target_check)):
-        r = call(cmd + ["--spec", str(folder / "spec.md")], log, label, cwd=s.base)
-        if r.returncode != 0:
-            return stop(f"{label.replace('_check', '')} check refused the spec (exit {r.returncode}): "
-                        f"{one_line(r.stdout + ' ' + r.stderr, 200)}")
-
-    # 5. the run, sign-offs answered no
-    r = call(s.gan + [codebase, folder.as_posix()], log, "gan", cwd=s.base)
-    m = re.findall(r"(PASSED|STOPPED): branch (\S+)", r.stdout)
-    verdict, branch = m[-1] if m else ("", "")
-    if r.returncode == 0 and verdict == "PASSED":
-        log.line(f"PASSED: branch {branch}")
-        board_move(s, cov, "Doing", card, "Done", f"branch {branch} ready, not merged (log {rel_log})")
-        return 0
-    where = f"{verdict}: branch {branch}" if verdict else "no branch reported"
-    return stop(f"gan.sh exit {r.returncode}, {where}")
+    return work(job, "fresh")
 
 
-def main() -> int:
+def answer(s: Settings, line: int, words: list[str]) -> int:
+    cov = B.load_coverage(s.coverage)
+    b, _ = B.read_board(s.board, cov, s.base)
+    card = next((c for c in b.cards if c.line == line), None)
+    if card is None or card.column != "Needs you":
+        raise B.BoardError(f"line {line} is not a card in Needs you; nothing changed")
+    logs = [m.group(1) for n in card.notes if (m := LOG_RE.search(n))]
+    if not logs or not (Path(logs[0]) / "state.json").is_file():
+        raise B.BoardError(f"the card on line {line} has no overseer log; nothing changed")
+    log = Log(Path(logs[0]), new=False)
+    state = json.loads((log.folder / "state.json").read_text(encoding="utf-8"))
+    waiting = state.get("waiting") or {}
+    reply = " ".join(words).strip()
+    kind = waiting.get("kind")
+    if kind == "tests":
+        names = reply.split()[1:]
+        if reply == "code":
+            action, answers, note = "resume", "y\n", ""
+        elif reply.split()[:1] == ["test"] and names and set(names) <= set(waiting.get("names", [])):
+            action, answers, note = "resume", f"test {' '.join(names)}\n", ""
+        elif reply == "park":
+            action, answers, note = "park", "", ""
+        else:
+            raise B.BoardError(f"answer `code`, `test <names>` (from: {', '.join(waiting.get('names', []))}) "
+                               f"or `park`; nothing changed")
+    elif kind == "spec":
+        if reply == "yes":
+            action, answers, note = "respec", "", f"Andrew's decision on the spec: {waiting.get('proposal', '')}"
+        elif reply.split()[:1] == ["edit"] and len(reply.split()) > 1:
+            action, answers, note = "respec", "", f"Andrew's decision on the spec: {reply[len('edit'):].strip()}"
+        elif reply == "park":
+            action, answers, note = "park", "", ""
+        else:
+            raise B.BoardError("answer `yes`, `edit <your decision>` or `park`; nothing changed")
+    else:
+        raise B.BoardError(f"the card on line {line} is not waiting for an answer; nothing changed")
+    job = Job(s, cov, card, "Needs you", log, state)
+    state["answers"].append({"at": dt.datetime.now().isoformat(timespec="seconds"), "answer": reply})
+    state["waiting"] = None
+    job.save()
+    log.line(f"Andrew answered: {reply}")
+    if action == "park":
+        job.move("Parked", f"Andrew: park (log {job.rel_log})")
+        return 1
+    job.move("Doing", f"Andrew answered: {reply}")
+    return work(job, action, answers, note)
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     try:
         s = Settings.from_env()
-        return take(s)
+        if argv[:1] == ["answer"]:
+            if len(argv) < 3 or not argv[1].isdigit():
+                raise B.BoardError("usage: run.sh answer <line> <answer...>")
+            return answer(s, int(argv[1]), argv[2:])
+        if argv[:1] == ["--all"]:
+            while True:
+                r = take(s)
+                if r is None:
+                    return 0
+        if argv:
+            raise B.BoardError(f"unknown arguments: {' '.join(argv)}")
+        r = take(s)
+        return 0 if r is None else r
     except B.BoardError as e:
         print(f"run.py: {e}", file=sys.stderr)
         return 2

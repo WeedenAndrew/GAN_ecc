@@ -1,14 +1,16 @@
-"""Overseer box 1 drills: run.py takes the top Inbox card to a branch. Stubs only:
-no model, no gan.sh, no network. Everything is written inside a temporary folder.
+"""Overseer drills, boxes 1 and 2: run.py takes Inbox cards to branches and handles every way
+a run ends. Stubs only: no model, no gan.sh, no network, no real ping. Everything is
+written inside a temporary folder.
 
-    a good card goes Inbox -> Doing -> plan -> spec -> checks -> gan.sh -> Done    test_card_to_branch
-    both yes/no prompts read an empty stdin (answered no), and nothing pushes      test_card_to_branch, test_never_pushes
-    every place it can stop leaves the card in Doing with the reason               test_stops_*
+    box 1  a card goes Inbox -> Doing -> plan -> spec -> checks -> gan.sh -> Done     test_card_to_branch ...
+    box 2  every row of overseer/TABLE.md, the tries limit, Needs you with the
+           question and the ping, each answer, the pruned split, and --all             test_row_* test_answer_* ...
 """
 from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -18,9 +20,11 @@ import pytest
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import board as B  # noqa: E402
+import run as R  # noqa: E402
 
 STUBS = HERE / "stubs"
 PLAN_REL = "harness/plans/GAN_ecc/20261027-000000/plan.json"
+GOOD = "add a helper that counts words"
 
 BOARD = """# Features
 
@@ -40,8 +44,6 @@ BOARD = """# Features
 ## Parked
 """
 
-GOOD = "add a helper that counts words"
-
 
 @pytest.fixture
 def world(tmp_path: Path) -> dict:
@@ -58,24 +60,28 @@ def world(tmp_path: Path) -> dict:
     rec = tmp_path / "rec"
     rec.mkdir()
     py = sys.executable
+    stub = lambda name, *a: json.dumps([py, str(STUBS / name), *a])  # noqa: E731
     env = dict(os.environ,
                GAN_BOARD=str(tmp_path / "board.md"), OVERSEER_COVERAGE=str(tmp_path / "coverage.toml"),
                OVERSEER_BASE=str(base), OVERSEER_SPECS=str(base / "harness" / "specs"),
                OVERSEER_LOGS=str(tmp_path / "logs"), OVERSEER_SKILL=str(tmp_path / "skill.md"),
                OVERSEER_EXAMPLE=str(tmp_path / "example.md"),
-               OVERSEER_WRITER=json.dumps([py, str(STUBS / "writer_stub.py")]),
-               OVERSEER_GAN=json.dumps([py, str(STUBS / "gan_stub.py")]),
-               OVERSEER_SPEC_CHECK=json.dumps([py, str(STUBS / "check_stub.py"), "spec_check"]),
-               OVERSEER_TARGET_CHECK=json.dumps([py, str(STUBS / "check_stub.py"), "target_check"]),
+               OVERSEER_WRITER=stub("writer_stub.py"), OVERSEER_GAN=stub("gan_stub.py"),
+               OVERSEER_SPEC_CHECK=stub("check_stub.py", "spec_check"),
+               OVERSEER_TARGET_CHECK=stub("check_stub.py", "target_check"),
+               OVERSEER_FEEDBACK=stub("feedback_stub.py"), OVERSEER_PING=stub("ping_stub.py"),
                STUB_RECORD=str(rec), STUB_PLAN=str(plan))
-    for k in ("STUB_WRITER", "STUB_GAN_PLAN", "STUB_GAN_RUN", "STUB_CHECK_FAIL"):
-        env.pop(k, None)
+    for k in list(env):
+        if k.startswith("STUB_") and k not in ("STUB_RECORD", "STUB_PLAN"):
+            env.pop(k)
+    env.pop("OVERSEER_TRIES", None)
+    env.pop("OVERSEER_PRUNER", None)
     return {"tmp": tmp_path, "base": base, "rec": rec, "env": env, "board": tmp_path / "board.md"}
 
 
-def run(world: dict, **stub) -> subprocess.CompletedProcess:
+def run(world: dict, *args: str, **stub) -> subprocess.CompletedProcess:
     env = dict(world["env"], **stub)
-    return subprocess.run([sys.executable, str(HERE / "run.py")], env=env, capture_output=True,
+    return subprocess.run([sys.executable, str(HERE / "run.py"), *args], env=env, capture_output=True,
                           text=True, encoding="utf-8")
 
 
@@ -85,18 +91,41 @@ def cards(world: dict) -> dict[str, tuple[str, list[str]]]:
     return {c.text: (c.column, [n.strip() for n in c.notes]) for c in b.cards}
 
 
+def line_of(world: dict, text: str) -> int:
+    cov = B.load_coverage(world["tmp"] / "coverage.toml")
+    b, _ = B.read_board(world["board"], cov, world["base"])
+    return next(c.line for c in b.cards if c.text == text)
+
+
 def gan_calls(world: dict) -> list[dict]:
     p = world["rec"] / "gan-calls.jsonl"
     return [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()] if p.exists() else []
 
 
-def the_log(world: dict) -> Path:
-    logs = list((world["tmp"] / "logs").iterdir())
-    assert len(logs) == 1, "one log folder per card"
-    return logs[0]
+def writer_prompts(world: dict) -> list[str]:
+    files = sorted(world["rec"].glob("writer-prompt-*.md"), key=lambda p: int(p.stem.rsplit("-", 1)[1]))
+    return [p.read_text(encoding="utf-8") for p in files]
 
 
-# --- the whole way -------------------------------------------------------------------------
+def the_log(world: dict, card: str = GOOD) -> Path:
+    for d in (world["tmp"] / "logs").iterdir():
+        if json.loads((d / "state.json").read_text())["text"] == card:
+            return d
+    raise AssertionError(f"no log for {card}")
+
+
+def log_text(world: dict, card: str = GOOD) -> str:
+    return (the_log(world, card) / "log.md").read_text(encoding="utf-8")
+
+
+def status_words(notes: list[str]) -> list[str]:
+    return [n.split(": ", 1)[1] for n in notes if B.STATUS_RE.match("  " + n)]
+
+
+SPEC_DIR = lambda w, name="word-count-helper": (w["base"] / "harness" / "specs" / name).as_posix()  # noqa: E731
+
+
+# --- box 1: the whole way ------------------------------------------------------------------
 
 def test_card_to_branch(world):
     r = run(world)
@@ -108,41 +137,39 @@ def test_card_to_branch(world):
     col, notes = c[GOOD]
     assert col == "Done", "the good card ends in Done"
     assert notes[0] == "only plain ASCII", "Andrew's note is kept, first"
-    said = [n.split(": ", 1)[1] for n in notes[1:]]
-    starts = ["taken by the overseer; log ", "spec written: ", "branch gan/GAN_ecc-20261027-000000 ready, not merged"]
+    said = status_words(notes)
+    starts = ["taken by the overseer; log ", "spec written: ", "branch gan/GAN_ecc-20261027-000002 ready, not merged"]
     assert len(said) == 3 and all(x.startswith(w) for x, w in zip(said, starts)), \
         f"status lines: taken, spec written, branch ready; got {said}"
-    assert c["a second card that must stay in Inbox"] == ("Inbox", []), "only one card per run"
+    assert c["a second card that must stay in Inbox"] == ("Inbox", []), "without --all, one card per run"
 
     calls = gan_calls(world)
-    spec_dir = (world["base"] / "harness" / "specs" / "word-count-helper").as_posix()
-    assert [x["argv"] for x in calls] == [["GAN_ecc", "--scan"], ["GAN_ecc", spec_dir]], \
+    assert [x["argv"] for x in calls] == [["GAN_ecc", "--scan"], ["GAN_ecc", SPEC_DIR(world)]], \
         "gan.sh runs twice: the plan with a scan, then the spec"
     assert all(x["stdin"] == "" for x in calls), \
         "both yes/no prompts (install, sign-off) read an empty stdin: answered no"
 
-    prompt = (world["rec"] / "writer-prompt.md").read_text(encoding="utf-8")
+    prompt = writer_prompts(world)[0]
     for must in ("GAN_ecc: add a helper that counts words", "only plain ASCII", f"- plan `{PLAN_REL}`",
                  "GRILL-ME RULES MARKER", "REFERENCE SPEC MARKER", "Nobody answers questions",
                  "approved by the overseer on its stated assumptions"):
         assert must in prompt, f"the writer's prompt carries: {must}"
 
-    spec = (Path(spec_dir) / "spec.md").read_text(encoding="utf-8")
-    intake = (Path(spec_dir) / "intake.md").read_text(encoding="utf-8")
-    assert "- path `harness/wordcount_helper.py`" in spec and f"- plan `{PLAN_REL}`" in spec, \
-        "the spec is saved as written, with its Target and this run's plan"
+    spec = (Path(SPEC_DIR(world)) / "spec.md").read_text(encoding="utf-8")
+    intake = (Path(SPEC_DIR(world)) / "intake.md").read_text(encoding="utf-8")
+    assert "- path `harness/wordcount_helper.py`" in spec and f"- plan `{PLAN_REL}`" in spec
     assert intake.startswith("<!-- Written by the overseer with no one to ask") and \
         "approved by the overseer on assumption" in intake, "the intake says no one was asked"
 
     checks = (world["rec"] / "check-calls.txt").read_text(encoding="utf-8").splitlines()
-    assert checks == [f"spec_check --spec {Path(spec_dir) / 'spec.md'}",
-                      f"target_check --spec {Path(spec_dir) / 'spec.md'}"], "both checks run on the spec"
+    sp = Path(SPEC_DIR(world)) / "spec.md"
+    assert checks == [f"spec_check --spec {sp}", f"target_check --spec {sp}"], "both checks run on the spec"
 
     log = the_log(world)
     text = (log / "log.md").read_text(encoding="utf-8")
     assert "answered no (nothing on stdin)" in text, "the install step's no is logged"
-    assert "PASSED: branch gan/GAN_ecc-20261027-000000" in text
-    for f in ("card.md", "writer.prompt.md", "plan.out.txt", "writer.out.txt", "gan.out.txt"):
+    for f in ("card.md", "state.json", "01-plan.out.txt", "02-writer.prompt.md", "02-writer.out.txt",
+              "05-gan.out.txt"):
         assert (log / f).is_file(), f"the log keeps {f}"
 
 
@@ -156,7 +183,7 @@ def test_board_lines_outside_the_cards_never_change(world):
 
 
 def test_never_pushes(world):
-    assert run(world).returncode == 0
+    assert run(world, STUB_GAN_SEQ="stopped,passed").returncode == 0
     for x in gan_calls(world):
         assert not {"push", "checkout", "main", "merge"} & set(x["argv"]), "no push, checkout or merge is asked for"
     src = (HERE / "run.py").read_text(encoding="utf-8")
@@ -164,69 +191,289 @@ def test_never_pushes(world):
         assert word not in src, f"run.py never builds a git {word} command"
 
 
-# --- nothing to do ---------------------------------------------------------------------------
-
 def test_an_empty_inbox_does_nothing(world):
     world["board"].write_text(BOARD.replace(f"- GAN_ecc: {GOOD}\n  only plain ASCII\n", "")
                               .replace("- GAN_ecc: a second card that must stay in Inbox\n", ""), encoding="utf-8")
     r = run(world)
     assert r.returncode == 0 and "nothing to do" in r.stdout
-    assert cards(world)["a refused card at the top"][0] == "Parked", "the refused card is still parked"
-    assert gan_calls(world) == [], "gan.sh never runs"
-    assert not (world["tmp"] / "logs").exists(), "no card was taken, so no log"
-
-
-# --- every place it stops -------------------------------------------------------------------
-
-def stopped(world: dict, r: subprocess.CompletedProcess, why: str) -> None:
-    assert r.returncode == 1, r.stdout + r.stderr
-    col, notes = cards(world)[GOOD]
-    assert col == "Doing", "a stopped card stays in Doing"
-    assert notes[-1].split(": ", 1)[1].startswith("overseer stopped:") and why in notes[-1], \
-        f"its last status line says why: {why}"
-    assert why in (the_log(world) / "log.md").read_text(encoding="utf-8"), "the log says why too"
-
-
-def test_stops_when_no_plan_is_made(world):
-    stopped(world, run(world, STUB_GAN_PLAN="fail"), "made no plan")
-    assert len(gan_calls(world)) == 1, "no run without a plan"
-
-
-def test_stops_when_the_writer_fails(world):
-    stopped(world, run(world, STUB_WRITER="fail"), "the spec writer failed (exit 3)")
-
-
-def test_stops_when_the_writer_command_is_missing(world):
-    r = run(world, OVERSEER_WRITER=json.dumps(["no-such-model-cli-xyz"]))
-    stopped(world, r, "the spec writer failed (exit 127)")
-
-
-def test_stops_on_writer_output_without_blocks(world):
-    stopped(world, run(world, STUB_WRITER="noblocks"), "has no ===SPEC NAME=== block")
-
-
-def test_stops_when_the_target_path_already_exists(world):
-    stopped(world, run(world, STUB_WRITER="existing"), "already exists in GAN_ecc")
-    assert not (world["base"] / "harness" / "specs").exists(), "no spec is saved"
-    assert len(gan_calls(world)) == 1, "gan.sh never runs the spec"
-
-
-def test_stops_when_the_spec_names_another_plan(world):
-    stopped(world, run(world, STUB_WRITER="wrongplan"), "is not this run's plan")
-
-
-@pytest.mark.parametrize("which", ["spec_check", "target_check"])
-def test_stops_when_a_check_refuses(world, which):
-    stopped(world, run(world, STUB_CHECK_FAIL=which), f"{which.replace('_check', '')} check refused the spec")
-    assert len(gan_calls(world)) == 1, "gan.sh never runs a refused spec"
-
-
-def test_stops_when_the_run_stops(world):
-    stopped(world, run(world, STUB_GAN_RUN="stopped"), "STOPPED: branch gan/GAN_ecc-20261027-000000")
+    assert gan_calls(world) == [] and not (world["tmp"] / "logs").exists()
 
 
 def test_a_used_spec_name_gets_a_suffix(world):
     (world["base"] / "harness" / "specs" / "word-count-helper").mkdir(parents=True)
     assert run(world).returncode == 0
-    assert (world["base"] / "harness" / "specs" / "word-count-helper-2" / "spec.md").is_file(), \
-        "an existing spec folder is never overwritten"
+    assert (world["base"] / "harness" / "specs" / "word-count-helper-2" / "spec.md").is_file()
+
+
+# --- box 2: the table itself ---------------------------------------------------------------
+
+def test_the_written_table_and_the_code_have_the_same_rows():
+    written = set(re.findall(r"^\|[^|]+\| `([A-Za-z-]+)` \|", (HERE / "TABLE.md").read_text(encoding="utf-8"), re.M))
+    assert written == set(R.TABLE), f"TABLE.md and run.py differ: {written ^ set(R.TABLE)}"
+
+
+ROWS_SEEN: set[str] = set()
+
+
+def rows_in_log(world: dict, card: str = GOOD) -> list[str]:
+    rows = re.findall(r"try \d+: ([A-Za-z-]+) ->", log_text(world, card))
+    ROWS_SEEN.update(rows)
+    return rows
+
+
+# --- box 2: rows it handles on its own -----------------------------------------------------
+
+def test_row_agent_runs_again_on_a_new_branch(world):
+    assert run(world, STUB_GAN_SEQ="agent,passed").returncode == 0
+    assert rows_in_log(world) == ["AGENT", "PASSED"]
+    runs = [x["argv"] for x in gan_calls(world)]
+    assert runs == [["GAN_ecc", "--scan"], ["GAN_ecc", SPEC_DIR(world)], ["GAN_ecc", SPEC_DIR(world)]], \
+        "the spec runs again, fresh; the plan is not remade"
+    assert cards(world)[GOOD][0] == "Done"
+
+
+def test_row_stopped_continues_the_run_with_y(world):
+    assert run(world, STUB_GAN_SEQ="stopped,passed").returncode == 0
+    assert rows_in_log(world) == ["STOPPED", "PASSED"]
+    last = gan_calls(world)[-1]
+    assert last["argv"] == ["GAN_ecc", SPEC_DIR(world), "--resume", "gan/GAN_ecc-20261027-000002"] and \
+        last["stdin"] == "y\n", "the stopped run is resumed on its own branch, answered y"
+
+
+def test_row_stopped_after_round_1_with_more_than_behaviour_is_not_a_wrong_test(world):
+    assert run(world, STUB_GAN_SEQ="stopped1,passed").returncode == 0
+    assert rows_in_log(world) == ["STOPPED", "PASSED"], "a builder contract failure is the code's to fix"
+
+
+def test_row_spec_refused_writes_the_spec_again_with_the_reason(world):
+    r = run(world, STUB_CHECK_FAIL="spec_check", STUB_CHECK_FAIL_TIMES="1")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert rows_in_log(world) == ["SPEC-REFUSED", "PASSED"]
+    second = writer_prompts(world)[1]
+    assert "THIS IS A SECOND GO" in second and "## Errors section is missing" in second, \
+        "the writer is told why the spec was refused"
+    assert "Written again by the overseer" in (Path(SPEC_DIR(world)) / "intake.md").read_text(encoding="utf-8")
+
+
+def test_row_spec_refused_for_an_existing_target_path(world):
+    assert run(world, STUB_WRITER_SEQ="existing,good").returncode == 0
+    assert rows_in_log(world) == ["SPEC-REFUSED", "PASSED"]
+    assert "already exists in GAN_ecc" in writer_prompts(world)[1], "the second go is told to use a new file"
+
+
+def test_row_writer_failed_asks_again(world):
+    assert run(world, STUB_WRITER_SEQ="fail,good").returncode == 0
+    assert rows_in_log(world) == ["WRITER-FAILED", "PASSED"]
+
+
+def test_row_writer_without_blocks_asks_again(world):
+    assert run(world, STUB_WRITER_SEQ="noblocks,good").returncode == 0
+    assert rows_in_log(world) == ["WRITER-FAILED", "PASSED"]
+
+
+def test_row_wrong_plan_in_the_spec_is_refused(world):
+    assert run(world, STUB_WRITER_SEQ="wrongplan,good").returncode == 0
+    assert rows_in_log(world) == ["SPEC-REFUSED", "PASSED"]
+
+
+def test_row_no_plan_makes_the_plan_again(world):
+    assert run(world, STUB_PLAN_SEQ="fail,ok").returncode == 0
+    assert rows_in_log(world) == ["NO-PLAN", "PASSED"]
+    assert [x["argv"][1] for x in gan_calls(world)][:2] == ["--scan", "--scan"]
+
+
+@pytest.mark.parametrize("mode,row", [("halt", "HALT"), ("refused", "GAN-REFUSED"),
+                                      ("fixround", "FIX-ROUND-FAILED"), ("gate", "GATE-FAILED")])
+def test_rows_that_park_with_the_reason(world, mode, row):
+    r = run(world, STUB_GAN_SEQ=mode)
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert rows_in_log(world) == [row]
+    col, notes = cards(world)[GOOD]
+    assert col == "Parked" and notes[-1].split(": ", 1)[1].startswith(f"overseer parked it: {row}: ")
+
+
+def test_three_tries_then_parked(world):
+    r = run(world, STUB_GAN_SEQ="agent,agent,agent,passed")
+    assert r.returncode == 1
+    assert rows_in_log(world) == ["AGENT", "AGENT", "AGENT"], "the fourth try never happens"
+    col, notes = cards(world)[GOOD]
+    assert col == "Parked" and "used 3 of 3 tries; last: AGENT" in notes[-1]
+
+
+def test_the_tries_limit_is_a_setting(world):
+    assert run(world, STUB_GAN_SEQ="agent,passed", OVERSEER_TRIES="1").returncode == 1
+    assert "used 1 of 1 tries" in cards(world)[GOOD][1][-1]
+
+
+# --- box 2: the split and its light prune --------------------------------------------------
+
+@pytest.mark.parametrize("mode,row", [("cap", "CAP"), ("stall", "STALL")])
+def test_too_big_is_parked_with_a_pruned_split(world, mode, row):
+    assert run(world, STUB_GAN_SEQ=mode).returncode == 1
+    assert rows_in_log(world) == [row]
+    col, notes = cards(world)[GOOD]
+    assert col == "Parked"
+    assert notes[-1].endswith(")") and ("proposed split (pruned; add them yourself): GAN_ecc: count the words in "
+                                        "one line | GAN_ecc: read the lines of a file one by one") in notes[-1]
+    text = log_text(world)
+    assert "prune (code) dropped: a repeat or the card itself: - GAN_ecc: count the words in one line" in text
+    assert "prune (code) dropped: not a card the board accepts: - network_Basilisk" in text
+    assert "prune (code) dropped: a repeat or the card itself: - GAN_ecc: add a helper that counts words" in text
+    prune = writer_prompts(world)[-1]
+    assert prune.startswith("PRUNE THE SPLIT") and "you did not write it" in prune and \
+        "network_Basilisk" not in prune, "the check sees only what the code kept"
+    assert cards(world)["a second card that must stay in Inbox"] == ("Inbox", []), \
+        "no card is written: Andrew adds the split himself (Feature-Board box 3)"
+
+
+def test_a_prune_that_drops_too_much_finds_no_clean_split(world):
+    assert run(world, STUB_GAN_SEQ="cap", STUB_PRUNE="KEEP 1\\nDROP 2: not needed\\nCOVERS: yes").returncode == 1
+    assert "no clean split found: 1 piece(s) kept by the prune check" in cards(world)[GOOD][1][-1]
+
+
+def test_a_split_that_does_not_cover_the_card_is_not_proposed(world):
+    assert run(world, STUB_GAN_SEQ="cap", STUB_PRUNE="KEEP 1\\nKEEP 2\\nCOVERS: no: nothing reads a file").returncode == 1
+    assert "no clean split found: the kept pieces do not cover the card (nothing reads a file)" in \
+        cards(world)[GOOD][1][-1]
+
+
+def test_the_pruner_is_a_separate_command(world):
+    pruner = json.dumps([sys.executable, "-c", "print('KEEP 1'); print('KEEP 2'); print('COVERS: yes')"])
+    assert run(world, STUB_GAN_SEQ="cap", OVERSEER_PRUNER=pruner).returncode == 1
+    assert not any(p.startswith("PRUNE THE SPLIT") for p in writer_prompts(world)), "the writer never pruned"
+    assert "proposed split (pruned" in cards(world)[GOOD][1][-1]
+
+
+# --- box 2: Needs you ----------------------------------------------------------------------
+
+def test_wrong_test_goes_to_needs_you_with_the_question_and_a_ping(world):
+    r = run(world, STUB_GAN_SEQ="wrong")
+    assert r.returncode == 3, r.stdout + r.stderr
+    assert rows_in_log(world) == ["STOPPED-wrong-test"]
+    col, notes = cards(world)[GOOD]
+    assert col == "Needs you" and "needs you: maybe a wrong test: test_two_words" in notes[-1]
+    line = line_of(world, GOOD)
+    start = r.stdout.index("=== OVERSEER NEEDS YOU ===")
+    q = r.stdout[start:r.stdout.index("=== END ===", start) + len("=== END ===")]
+    for must in ("test_two_words — AssertionError — \"each distinct word is counted\"",
+                 f"{SPEC_DIR(world)}/run/tests/test_feature.py", "no fix round was started",
+                 f"overseer/run.sh answer {line} code", f"overseer/run.sh answer {line} test test_two_words",
+                 f"overseer/run.sh answer {line} park"):
+        assert must in q, f"the question carries: {must}"
+    assert q.strip() == (the_log(world) / "question.md").read_text(encoding="utf-8").strip(), "saved in the log"
+    assert (world["rec"] / "pings.txt").read_text(encoding="utf-8") == \
+        "GAN_ecc: maybe a wrong test: test_two_words\n", "one Windows ping"
+    assert (world["rec"] / "feedback-calls.txt").read_text().strip() == SPEC_DIR(world), \
+        "names, types and messages come from feedback.py, not from the tests"
+    assert len(gan_calls(world)) == 2, "no fix round was started"
+
+
+def test_a_failed_ping_does_not_block_the_question(world):
+    assert run(world, STUB_GAN_SEQ="wrong", STUB_PING_FAIL="1").returncode == 3
+    assert cards(world)[GOOD][0] == "Needs you"
+    assert "the Windows ping failed; the question is still on the card and in the log" in log_text(world)
+
+
+def test_answer_code_runs_the_fix_round(world):
+    run(world, STUB_GAN_SEQ="wrong,passed")
+    r = run(world, "answer", str(line_of(world, GOOD)), "code", STUB_GAN_SEQ="wrong,passed")
+    assert r.returncode == 0, r.stdout + r.stderr
+    last = gan_calls(world)[-1]
+    assert last["argv"][-2:] == ["--resume", "gan/GAN_ecc-20261027-000002"] and last["stdin"] == "y\n"
+    col, notes = cards(world)[GOOD]
+    assert col == "Done" and any(n.endswith("Andrew answered: code") for n in notes)
+    assert "Andrew answered: code" in log_text(world)
+
+
+def test_answer_test_names_rewrites_those_tests(world):
+    run(world, STUB_GAN_SEQ="wrong,passed")
+    assert run(world, "answer", str(line_of(world, GOOD)), "test", "test_two_words",
+               STUB_GAN_SEQ="wrong,passed").returncode == 0
+    assert gan_calls(world)[-1]["stdin"] == "test test_two_words\n", "the loop gets Andrew's answer as he gave it"
+    assert json.loads((the_log(world) / "state.json").read_text())["answers"][-1]["answer"] == "test test_two_words"
+
+
+def test_answer_park(world):
+    run(world, STUB_GAN_SEQ="wrong")
+    assert run(world, "answer", str(line_of(world, GOOD)), "park").returncode == 1
+    col, notes = cards(world)[GOOD]
+    assert col == "Parked" and notes[-1].split(": ", 1)[1].startswith("Andrew: park")
+
+
+@pytest.mark.parametrize("words", [["yes"], ["test", "test_other"], ["test"], ["maybe"]])
+def test_a_wrong_answer_changes_nothing(world, words):
+    run(world, STUB_GAN_SEQ="wrong")
+    before = world["board"].read_bytes()
+    r = run(world, "answer", str(line_of(world, GOOD)), *words)
+    assert r.returncode == 2 and "nothing changed" in r.stderr
+    assert world["board"].read_bytes() == before
+
+
+def test_answer_only_a_card_in_needs_you(world):
+    run(world, STUB_GAN_SEQ="wrong")
+    r = run(world, "answer", str(line_of(world, "a second card that must stay in Inbox")), "code")
+    assert r.returncode == 2 and "is not a card in Needs you" in r.stderr
+
+
+def test_row_halt_answer_asks_again(world):
+    run(world, STUB_GAN_SEQ="wrong,badanswer")
+    r = run(world, "answer", str(line_of(world, GOOD)), "test", "test_two_words", STUB_GAN_SEQ="wrong,badanswer")
+    assert r.returncode == 3
+    assert rows_in_log(world) == ["STOPPED-wrong-test", "HALT-answer"]
+    assert "Your answer named tests that were not failing" in r.stdout
+    assert cards(world)[GOOD][0] == "Needs you"
+
+
+def test_row_spec_fault_asks_with_a_proposed_edit_and_yes_applies_it(world):
+    r = run(world, STUB_GAN_SEQ="specfault,passed")
+    assert r.returncode == 3
+    assert rows_in_log(world) == ["HALT-spec-fault"]
+    assert "Proposed edit: Say that an empty string returns an empty dict." in r.stdout
+    assert "the spec needs a decision: spec-fault contract failure" in cards(world)[GOOD][1][-1]
+    spec_before = (Path(SPEC_DIR(world)) / "spec.md").read_text()
+    assert writer_prompts(world)[-1].startswith("PROPOSE A SPEC EDIT")
+    r = run(world, "answer", str(line_of(world, GOOD)), "yes", STUB_GAN_SEQ="specfault,passed")
+    assert r.returncode == 0, r.stdout + r.stderr
+    again = writer_prompts(world)[-1]
+    assert "THIS IS A SECOND GO" in again and \
+        "Andrew's decision on the spec: Say that an empty string returns an empty dict." in again
+    assert spec_before in again, "the writer gets the spec as it stood"
+    assert gan_calls(world)[-1]["argv"] == ["GAN_ecc", SPEC_DIR(world)], "a changed spec runs fresh, not resumed"
+    assert cards(world)[GOOD][0] == "Done"
+
+
+def test_answer_edit_gives_andrews_own_decision(world):
+    run(world, STUB_GAN_SEQ="specfault,passed")
+    assert run(world, "answer", str(line_of(world, GOOD)), "edit", "an", "empty", "string", "raises", "ValueError",
+               STUB_GAN_SEQ="specfault,passed").returncode == 0
+    assert "Andrew's decision on the spec: an empty string raises ValueError" in writer_prompts(world)[-1]
+
+
+def test_all_moves_on_while_a_card_waits(world):
+    world["board"].write_text(BOARD.replace("- network_Basilisk: a refused card at the top\n", "")
+                              + "", encoding="utf-8")
+    text = world["board"].read_text().replace("## Doing", "- GAN_ecc: a third card\n\n## Doing")
+    world["board"].write_text(text, encoding="utf-8")
+    r = run(world, "--all", STUB_GAN_SEQ="wrong,passed,passed")
+    assert r.returncode == 0, r.stdout + r.stderr
+    c = cards(world)
+    assert c[GOOD][0] == "Needs you", "the first card waits for Andrew"
+    assert c["a second card that must stay in Inbox"][0] == "Done" and c["a third card"][0] == "Done", \
+        "the next cards start meanwhile"
+
+
+def test_feedback_gives_only_names_types_and_messages():
+    """feedback.py on a real stopped round (stubs/stopped-run, kept from the loop): the builder's
+    budget and nothing more. The overseer reads only this, never the test file."""
+    r = subprocess.run([sys.executable, str(HERE / "feedback.py"), str(STUBS / "stopped-run")],
+                       capture_output=True, text=True, encoding="utf-8")
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == [{"name": "test_two_words", "type": "AssertionError",
+                                     "message": "each distinct word is counted"}]
+    for leak in ('count_words("a b")', '"b": 2', "assert ", "{'a': 1"):
+        assert leak not in r.stdout, f"feedback.py let test text through: {leak}"
+
+
+def test_every_row_was_drilled():
+    """Runs last in this file: every row of the table was seen in some drill above."""
+    assert ROWS_SEEN == set(R.TABLE), f"rows never drilled: {set(R.TABLE) - ROWS_SEEN}"

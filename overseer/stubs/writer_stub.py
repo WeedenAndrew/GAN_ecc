@@ -1,18 +1,43 @@
-"""A stub spec writer for the run.py drills: reads the prompt on stdin, prints canned blocks.
+"""A stub spec writer (and split proposer, prune checker, spec-edit proposer) for the run.py drills.
 
-STUB_WRITER picks the reply: good (default) | existing | noblocks | wrongplan | fail.
-STUB_RECORD is a folder; the prompt is saved there as writer-prompt.md.
+Reads the prompt on stdin. By its first line:
+  PROPOSE A SPLIT     prints STUB_SPLIT, or five canned pieces, three of which the code prune must drop
+  PRUNE THE SPLIT     prints STUB_PRUNE, or "KEEP 1 / KEEP 2 / COVERS: yes"
+  PROPOSE A SPEC EDIT prints one canned sentence
+  anything else       a spec: STUB_WRITER_SEQ gives one reply per call (default good):
+                      good | existing | noblocks | wrongplan | fail
+Every prompt is saved as STUB_RECORD/writer-prompt-<n>.md.
 """
 import os
 import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _seq import nth  # noqa: E402
+
 prompt = sys.stdin.read()
-rec = os.environ.get("STUB_RECORD")
-if rec:
-    Path(rec, "writer-prompt.md").write_text(prompt, encoding="utf-8")
-mode = os.environ.get("STUB_WRITER", "good")
+rec = Path(os.environ["STUB_RECORD"])
+n = len(list(rec.glob("writer-prompt-*.md"))) + 1
+(rec / f"writer-prompt-{n}.md").write_text(prompt, encoding="utf-8")
+
+if prompt.startswith("PROPOSE A SPLIT"):
+    print(os.environ.get("STUB_SPLIT") or "\n".join([
+        "Here is a split:",
+        "- GAN_ecc: count the words in one line",
+        "- GAN_ecc: count the words in one line",
+        "- network_Basilisk: something the board refuses",
+        "- GAN_ecc: read the lines of a file one by one",
+        "- GAN_ecc: add a helper that counts words"]))
+    sys.exit(0)
+if prompt.startswith("PRUNE THE SPLIT"):
+    print((os.environ.get("STUB_PRUNE") or "KEEP 1\nKEEP 2\nCOVERS: yes").replace("\\n", "\n"))
+    sys.exit(0)
+if prompt.startswith("PROPOSE A SPEC EDIT"):
+    print("Say that an empty string returns an empty dict.")
+    sys.exit(0)
+
+mode = nth("writer", "STUB_WRITER_SEQ", "good")
 if mode == "fail":
     print("the model is unavailable", file=sys.stderr)
     sys.exit(3)
