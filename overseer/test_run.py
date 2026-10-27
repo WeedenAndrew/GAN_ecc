@@ -8,6 +8,7 @@ written inside a temporary folder.
 """
 from __future__ import annotations
 
+import ast
 import json
 import os
 import re
@@ -283,22 +284,96 @@ def test_row_spec_refused_for_a_module_that_is_not_feature(world):
     assert "The Contract's Module is always `feature`" in writer_prompts(world)[0], "the writer is told up front"
 
 
-def test_model_calls_run_with_tools_off_in_an_empty_folder(world, monkeypatch):
-    """Found on the first real run: `claude -p`, started in the repo, tried to open the run folder.
-    Every model call now starts in an empty temporary folder, and the default writer has no tools."""
+def test_the_writer_reads_a_copy_without_anything_that_tests_a_spec(world, monkeypatch):
+    """First real run: `claude -p`, started in the repo, tried to open the run folder. Andrew,
+    2026-10-27 11:05: give the writer tools, and refuse guessing. So the writer (and the proposal
+    and split calls) start in a read-only copy of the codebase without tests of earlier runs,
+    evidence, drills, stubs, runs, specs, plans or logs; the prune check still sees no files."""
+    base = world["base"]
+    for rel in ("evidence/word-count-helper-1/test_a.py", "harness/drills/x/test_b.py",
+                "harness/specs/old/stub/test_c.py", "harness/specs/old/run/tests/test_d.py",
+                "overseer/logs/x/log.md", ".claude/settings.json", "harness/.venv-rounds/lib/x.py",
+                "overseer/stubs/stopped-run/run/tests/test_feature.py"):
+        (base / rel).parent.mkdir(parents=True, exist_ok=True)
+        (base / rel).write_text("FORBIDDEN\n", encoding="utf-8")
+    (base / "harness" / "rounds.py").write_text("x = 1\n", encoding="utf-8")
     assert run(world, STUB_GAN_SEQ="specfault,passed").returncode == 3      # writer, then proposal
     calls = (world["rec"] / "writer-cwd.txt").read_text(encoding="utf-8").splitlines()
     assert len(calls) == 2
     for c in calls:
         where, listing = c.split("|")
-        assert listing == "[]", f"a model call started in a folder with files in it: {c}"
-        assert Path(where).resolve() != world["base"].resolve()
+        files = ast.literal_eval(listing)
+        assert "harness/ratchet.py" in files and "harness/rounds.py" in files, "the writer can read the code"
+        for f in files:
+            assert not any(part in f for part in ("evidence/", "drills/", "stub", "specs/", "run/", "logs/",
+                                                   ".claude", ".venv", "plans/")), f"the copy holds {f}"
+        assert Path(where).resolve() != base.resolve() and base.resolve() not in Path(where).resolve().parents
+    assert "a copy of" in log_text(world) and "file(s) of the codebase to read" in log_text(world)
     monkeypatch.delenv("OVERSEER_WRITER", raising=False)
     monkeypatch.delenv("OVERSEER_PRUNER", raising=False)
     s = R.Settings.from_env()
-    assert s.writer == ["claude", "-p", "--tools", ""] and s.pruner == s.writer, \
-        "the default writer and pruner run with every tool off"
+    assert s.writer == ["claude", "-p", "--restricted", "--tools", "Read,Grep,Glob", "--permission-prompts", "none"], \
+        "the default writer may only read, inside its folder"
+    assert s.pruner == ["claude", "-p", "--tools", ""], "the prune check runs with every tool off"
 
+
+def test_the_writer_is_told_never_to_guess(world):
+    assert run(world).returncode == 0
+    prompt = writer_prompts(world)[0]
+    for must in ("NEVER GUESS A FACT", "===SOURCES===", "===CANNOT===", "<path in the copy>:<line number>: "
+                 "<the exact text of that line>"):
+        assert must in prompt
+    intake = (Path(SPEC_DIR(world)) / "intake.md").read_text(encoding="utf-8")
+    assert "## Sources (each line checked against the file by the overseer)" in intake and \
+        "harness/ratchet.py:1: # an existing file" in intake, "the checked sources are kept with the spec"
+
+
+def test_a_source_that_misquotes_its_file_refuses_the_spec(world):
+    assert run(world, STUB_WRITER_SEQ="badsource,good").returncode == 0
+    assert rows_in_log(world) == ["SPEC-REFUSED", "PASSED"]
+    assert "the source `harness/ratchet.py:1` does not match its file: it reads `# an existing file`" in \
+        writer_prompts(world)[1], "the second go is told which citation was wrong"
+
+
+def test_a_file_named_without_a_source_refuses_the_spec(world):
+    """Box 5's branch: the writer guessed what rounds.json holds. Naming it now needs a source."""
+    assert run(world, STUB_WRITER_SEQ="uncited,good").returncode == 0
+    assert rows_in_log(world) == ["SPEC-REFUSED", "PASSED"]
+    assert "the spec names `rounds.json` with no source line for it" in writer_prompts(world)[1]
+
+
+def test_no_sources_block_is_refused(world):
+    assert run(world, STUB_WRITER_SEQ="nosources,good").returncode == 0
+    assert rows_in_log(world) == ["WRITER-FAILED", "PASSED"]
+
+
+@pytest.mark.parametrize("bad, why", [
+    ("harness/ratchet.py:2: # an existing file", "does not match its file"),
+    ("harness/nothere.py:1: x", "is not a file in the copy"),
+    ("../outside.py:1: x", "is not a file in the copy"),
+    ("evidence/word-count-helper-1/test_a.py:1: FORBIDDEN", "is not a file in the copy"),
+    ("harness/ratchet.py: # an existing file", "is not `<path>:<line>: <exact text>`"),
+])
+def test_source_lines_are_checked_exactly(world, bad, why):
+    (world["base"] / "evidence" / "word-count-helper-1").mkdir(parents=True)
+    (world["base"] / "evidence" / "word-count-helper-1" / "test_a.py").write_text("FORBIDDEN\n")
+    (world["tmp"] / "outside.py").write_text("x\n")
+    assert why in (R.source_problem(bad, "", "", world["base"], set()) or "")
+    assert R.source_problem("- `harness/ratchet.py:1: # an existing file`", "uses `ratchet.py`", "",
+                            world["base"], set()) is None
+
+
+def test_row_writer_cannot_asks_and_an_answer_gives_the_facts(world):
+    r = run(world, STUB_WRITER_SEQ="cannot,good")
+    assert r.returncode == 3, r.stdout + r.stderr
+    assert rows_in_log(world) == ["WRITER-CANNOT"]
+    assert "The spec writer would not guess" in r.stdout and \
+        "Where is rounds.json written, and which fields does it hold?" in r.stdout
+    assert cards(world)[GOOD][0] == "Needs you" and not (Path(SPEC_DIR(world))).exists(), "no spec on a guess"
+    r = run(world, "answer", str(line_of(world, GOOD)), "edit", "rounds.py", "writes", "it", STUB_WRITER_SEQ="cannot,good")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "Andrew's answer to what the writer could not find: rounds.py writes it" in writer_prompts(world)[-1]
+    assert cards(world)[GOOD][0] == "Done"
 
 def test_row_writer_failed_asks_again(world):
     assert run(world, STUB_WRITER_SEQ="fail,good").returncode == 0

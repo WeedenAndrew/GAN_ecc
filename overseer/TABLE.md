@@ -16,7 +16,8 @@ the next card starts. A question for Andrew does not use a try.
 | any other `HALT` (a harness fault, or a tester fault a human must decide) | `HALT` | Parked, with the reason. |
 | the same behaviour failure survived builder rounds (`STALL`) | `STALL` | Parked, with a proposed split into smaller cards on a status line, after a light prune (below). The overseer never writes cards itself ([[Feature-Board]] box 3); Andrew adds them. |
 | the round limit (`CAP`) | `CAP` | Parked, with a pruned split, as for `STALL`. |
-| `spec_check.py` or `target.py` refused the spec, or the writer's spec broke the overseer's own rules | `SPEC-REFUSED` | Write the spec again, with the reasons. |
+| `spec_check.py` or `target.py` refused the spec, or the writer's spec broke the overseer's own rules (a source line that does not match its file, or a file named with no source) | `SPEC-REFUSED` | Write the spec again, with the reasons. |
+| the writer could not find a fact the card needs in the codebase, and would not guess (`===CANNOT===`) | `WRITER-CANNOT` | Needs you, with the writer's questions. He answers `edit <the facts>` or `park`. |
 | the spec writer failed or printed no spec | `WRITER-FAILED` | Ask the writer again. |
 | `gan.sh <codebase> --scan` made no plan | `NO-PLAN` | Make the plan again. |
 | `gan.sh` refused the run before starting (exit 2) | `GAN-REFUSED` | Parked, with gan.sh's reason. |

@@ -6,8 +6,10 @@ Reads the prompt on stdin. By its first line:
   PROPOSE A SPEC EDIT prints one canned sentence
   anything else       a spec: STUB_WRITER_SEQ gives one reply per call (default good):
                       good | existing | noblocks | wrongplan | module | fail
-Each call's working folder is appended to STUB_RECORD/writer-cwd.txt, and whether a
-.git folder or a harness folder is visible from it.
+                      | cannot (===CANNOT===) | badsource (a source line that misquotes its file)
+                      | uncited (names rounds.json, sources none) | nosources (no ===SOURCES===)
+Each call's working folder is appended to STUB_RECORD/writer-cwd.txt, with every file in it
+(relative paths, recursively).
 Every prompt is saved as STUB_RECORD/writer-prompt-<n>.md.
 """
 import os
@@ -24,7 +26,7 @@ n = len(list(rec.glob("writer-prompt-*.md"))) + 1
 (rec / f"writer-prompt-{n}.md").write_text(prompt, encoding="utf-8")
 with (rec / "writer-cwd.txt").open("a", encoding="utf-8") as f:
     here = Path.cwd()
-    f.write(f"{here}|{sorted(p.name for p in here.iterdir())}\n")
+    f.write(f"{here}|{sorted(p.relative_to(here).as_posix() for p in here.rglob('*') if p.is_file())}\n")
 if os.environ.get("STUB_HANG") == f"writer:{n}":          # box 4: hang so a drill can kill the overseer
     import time
     (rec / "hanging.txt").write_text(f"writer call {n}")
@@ -53,12 +55,17 @@ if mode == "fail":
 if mode == "noblocks":
     print("Here is your spec! It counts words.")
     sys.exit(0)
+if mode == "cannot":
+    print("I looked.\n===CANNOT===\n- Where is rounds.json written, and which fields does it hold?\n===END===")
+    sys.exit(0)
 
 plan = re.search(r"^\s*- plan `([^`]+)`", prompt, re.M).group(1)
 codebase = re.search(r"^\s*- codebase `([^`]+)`", prompt, re.M).group(1)
 if mode == "wrongplan":
     plan = "harness/plans/GAN_ecc/19990101-000000/plan.json"
 path = "harness/ratchet.py" if mode == "existing" else "harness/wordcount_helper.py"
+sources = {"badsource": "harness/ratchet.py:1: # a line that is not there",
+           "uncited": "none"}.get(mode, "- `harness/ratchet.py:1: # an existing file`")
 
 print(f"""===SPEC NAME===
 word-count-helper
@@ -90,7 +97,7 @@ none — pure calculation; no infrastructure.
 - **Frozen:** yes (assumed)
 
 ## Do Not
-- Do not read files.
+- Do not read files.{chr(10) + "- Read the run's `rounds.json`." if mode == "uncited" else ""}
 
 ## Target
 - codebase `{codebase}`
@@ -102,4 +109,5 @@ none — pure calculation; no infrastructure.
 Card: GAN_ecc: add a helper that counts words
 Q1: what counts as a word? Assumed: whitespace-separated.
 R1: approved by the overseer on assumption, not by Andrew.
+{"" if mode == "nosources" else "===SOURCES===" + chr(10) + sources}
 ===END===""")

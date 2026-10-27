@@ -14,8 +14,12 @@ Box 1, one card:
      step's yes/no is answered no (install.py: no answer is a no). Logged.
   3. The spec: the spec writer (any model: a command that reads a prompt on
      stdin and prints text) gets the Grill-Me rules, the card, the plan path and
-     a reference spec. No one is asked: each question is answered by the
-     assumption it states, and every assumption goes into intake.md. A
+     a reference spec, and runs in a read-only copy of the codebase (no tests,
+     evidence, drills, stubs, runs, specs, plans or logs). A choice about the
+     new code is answered by the assumption it states, in intake.md; a fact
+     about existing code is never guessed: it is cited as path:line: exact
+     text, and the overseer checks every citation (Andrew, 2026-10-27 11:05),
+     or the writer asks under ===CANNOT=== and the card goes to Needs you. A
      ## Target path that already exists is refused: the loop copies its module
      over that path whole (gan.py:464).
   4. The checks: harness/spec_check.py and harness/target.py on the spec.
@@ -92,6 +96,18 @@ sys.path.insert(0, str(HERE))
 import board as B  # noqa: E402
 
 SPEC_NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+# The spec writer reads, and only reads (Andrew, 2026-10-27 11:05: "allow for tool usage ... and
+# reinforce the refusal of guessing"). --restricted confines Read, Grep and Glob to the working
+# folder and ignores the repo's settings; nothing can write or run. The folder is a copy of the
+# codebase without anything that tests a spec (SNAPSHOT_SKIP). The prune check needs no files.
+READ_ONLY = ["claude", "-p", "--restricted", "--tools", "Read,Grep,Glob", "--permission-prompts", "none"]
+NO_TOOLS = ["claude", "-p", "--tools", ""]                      # "" turns every tool off
+# folders left out of the writer's copy: tests of earlier runs and anything the loop's sides
+# must not share (harness/AGENTS.md rule 3; ratchet.prior_tests), and the overseer's own logs
+SNAPSHOT_SKIP = {".git", ".claude", "evidence", "drills", "stub", "stubs", "run", "specs", "logs", "plans",
+                 "node_modules", "__pycache__"}
+SOURCE_RE = re.compile(r"^`?([^`:\s][^`:]*?)`?:(\d+):[ \t]?(.*?)\s*$")
+FILE_RE = re.compile(r"(?<![\w/.-])([\w./-]*[\w-]\.(?:py|json|jsonl|toml|md|sh|txt|ya?ml|xml|csv|ini|cfg|ps1))\b")
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 # Box 3: of gan.sh's output the overseer keeps only these lines, which the harness writes itself:
 # banners, verdicts and branches, pass counts, failing test NAMES by kind, fix-round results, and
@@ -104,7 +120,7 @@ GAN_KEEP = re.compile(r"^\s*(?:== [^=].* ==|=+ (?:PASSED|STOPPED): branch \S+ =+
                       r"|Continue to the next round\? \[[^\]]*\] ?[\w ]*)$")
 GAN_KEEP_ERR = re.compile(r"^(?:REFUSED \S+: |cannot resume: |no plan for |the newest plan for |the plan does not "
                           r"|could not make the worktree|--resume needs )")
-BLOCK_RE = re.compile(r"^===(SPEC NAME|SPEC|INTAKE|END)===[ \t]*$", re.M)
+BLOCK_RE = re.compile(r"^===(SPEC NAME|SPEC|INTAKE|SOURCES|CANNOT|END)===[ \t]*$", re.M)
 LOG_RE = re.compile(r"taken by the overseer; log (.+?)\s*$")
 BASH = r'& "C:\Program Files\Git\bin\bash.exe"'
 
@@ -121,6 +137,7 @@ TABLE: dict[str, tuple[str, str]] = {
     "CAP": ("park-split", "Parked with a pruned split"),
     "SPEC-REFUSED": ("respec", "write the spec again with the reasons"),
     "WRITER-FAILED": ("respec", "ask the writer again"),
+    "WRITER-CANNOT": ("ask-facts", "Needs you: the writer could not find a fact and would not guess"),
     "NO-PLAN": ("fresh", "make the plan again"),
     "GAN-REFUSED": ("park", "Parked with gan.sh's reason"),
     "FIX-ROUND-FAILED": ("park", "Parked: the plan's own fix round failed"),
@@ -175,7 +192,7 @@ class Settings:
         env = os.environ
         py = sys.executable
         bash = env.get("OVERSEER_BASH") or "bash"
-        writer = command("OVERSEER_WRITER", ["claude", "-p", "--tools", ""])   # "" turns every tool off
+        writer = command("OVERSEER_WRITER", READ_ONLY)
         toast = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", TOAST] if os.name == "nt" else []
         try:
             tries = int(env.get("OVERSEER_TRIES") or 3)
@@ -192,7 +209,7 @@ class Settings:
             skill=Path(env.get("OVERSEER_SKILL") or GAN / ".claude" / "skills" / "grill-me" / "SKILL.md"),
             example=Path(env.get("OVERSEER_EXAMPLE") or GAN / "harness" / "specs" / "iaa-margin" / "spec.md"),
             writer=writer,
-            pruner=command("OVERSEER_PRUNER", writer),
+            pruner=command("OVERSEER_PRUNER", writer if env.get("OVERSEER_WRITER") else NO_TOOLS),
             gan=command("OVERSEER_GAN", [bash, (GAN / "harness" / "gan.sh").as_posix()]),
             spec_check=command("OVERSEER_SPEC_CHECK", [py, str(GAN / "harness" / "spec_check.py")]),
             target_check=command("OVERSEER_TARGET_CHECK", [py, str(GAN / "harness" / "target.py")]),
@@ -271,12 +288,44 @@ def call(cmd: list[str], log: Log, name: str, stdin_text: str | None = None, cwd
     return r
 
 
-def model_call(cmd: list[str], log: Log, name: str, prompt: str) -> subprocess.CompletedProcess:
-    """A model call (writer, proposal, split, prune): the prompt on stdin, run in an empty
-    temporary folder, as the loop runs its agents (harness/rounds.py:182), so even a CLI with
-    tools left on finds no repository, no tests and no code where it starts. Found on the first
-    real run (2026-10-27): `claude -p` started in the repo tried to open the run folder."""
+def skipped(rel: str) -> bool:
+    parts = rel.replace("\\", "/").split("/")
+    return any(p in SNAPSHOT_SKIP or p.startswith((".venv", "venv")) for p in parts[:-1]) or \
+        parts[-1].endswith((".pyc", ".bad"))
+
+
+def codebase_files(root: Path) -> list[str]:
+    """The codebase's files as the writer may read them: git's tracked files (so no venvs, no
+    untracked runs), or every file where git cannot say; without SNAPSHOT_SKIP."""
+    r = subprocess.run(["git", "-C", str(root), "ls-files", "-z"], capture_output=True)
+    if r.returncode == 0:
+        rels = [x for x in r.stdout.decode("utf-8", "replace").split("\0") if x]
+    else:
+        rels = [p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()]
+    return sorted(x for x in rels if not skipped(x) and (root / x).is_file())
+
+
+def snapshot(root: Path, into: Path) -> int:
+    n = 0
+    for rel in codebase_files(root):
+        dest = into / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(root / rel, dest)
+        n += 1
+    return n
+
+
+def model_call(cmd: list[str], log: Log, name: str, prompt: str, files: Path | None = None
+               ) -> subprocess.CompletedProcess:
+    """A model call (writer, proposal, split, prune): the prompt on stdin, run in a temporary
+    folder, as the loop runs its agents (harness/rounds.py:182). With `files` (the writer), the
+    folder holds a read-only copy of that codebase without its tests, evidence, drills, stubs,
+    runs, specs, plans and logs; otherwise it is empty. Found on the first real run
+    (2026-10-27): `claude -p` started in the repo tried to open the run folder."""
     with tempfile.TemporaryDirectory(prefix="overseer-call-") as box:
+        if files is not None:
+            log.line(f"{name}: a copy of {snapshot(files, Path(box))} file(s) of the codebase to read "
+                     f"(tests, evidence, drills, stubs, runs, specs, plans and logs left out)")
         return call(cmd, log, name, stdin_text=prompt, cwd=Path(box))
 
 
@@ -481,12 +530,29 @@ The spec as it stands:
 
 Follow the Grill-Me rules below to turn ONE card into ONE GAN_ecc spec, with these
 overrides, which come from the Overseer Definition of Done Andrew signed:
-- Nobody answers questions. Each question you would ask is answered by the
-  assumption it states. Write every such assumption into the intake.
+- Nobody answers questions about what the NEW code should do. Each such
+  question (a choice, not a fact) is answered by the assumption it states.
+  Write every such assumption into the intake.
+- NEVER GUESS A FACT. Your working folder is a read-only copy of `{codebase}`
+  (its tests of earlier runs, evidence, drills, stubs, run folders, specs,
+  plans and logs are left out). Read it with Read, Grep and Glob. Anything
+  the spec or intake says about what ALREADY EXISTS (a file, a function, a
+  format, a field, a value, a command) must come from a file you read there,
+  and each such fact is listed under ===SOURCES=== as one line:
+      <path in the copy>:<line number>: <the exact text of that line>
+  The overseer checks every source line against the file: one that does not
+  match, a path that is not in the copy, or a file the spec names without a
+  source line naming it refuses the spec. Write `none` under ===SOURCES===
+  only if the spec says nothing about anything that already exists.
+- If the card needs a fact you cannot find in the copy, do NOT write a spec
+  and do NOT assume it. Output only:
+===CANNOT===
+<each fact you could not find, as a question for Andrew, one per line>
+===END===
 - Each requirement counts as approved by the overseer on its stated assumptions,
   never by Andrew. Say exactly that in the intake for each requirement.
-- You cannot run commands or read files. Everything you need is in this prompt.
-  Do not show commands for Andrew; the overseer runs the checks itself.
+- You cannot run commands or change files. Do not show commands for Andrew;
+  the overseer runs the checks itself.
 - The spec builds into the covered codebase `{codebase}`. Write:
     ## Target
     - codebase `{codebase}`
@@ -506,6 +572,8 @@ overrides, which come from the Overseer Definition of Done Andrew signed:
 ===INTAKE===
 <the intake: the card, every question with its assumption, every requirement with
  "approved by the overseer on assumption", anything you could not decide>
+===SOURCES===
+<one line per fact about what already exists, as above; or none>
 ===END===
 {again}
 THE CARD (Andrew's words; do not change what it asks for):
@@ -525,11 +593,15 @@ THE GRILL-ME RULES:
 """
 
 
-def parse_writer(out: str) -> tuple[str, str, str]:
-    """-> (name, spec, intake). Raises ValueError with the reason."""
+def writer_blocks(out: str) -> dict[str, str]:
     parts = BLOCK_RE.split(out)
-    found = {parts[i]: parts[i + 1] for i in range(1, len(parts) - 1, 2)}
-    for k in ("SPEC NAME", "SPEC", "INTAKE", "END"):
+    return {parts[i]: parts[i + 1] for i in range(1, len(parts) - 1, 2)}
+
+
+def parse_writer(out: str) -> tuple[str, str, str, str]:
+    """-> (name, spec, intake, sources). Raises ValueError with the reason."""
+    found = writer_blocks(out)
+    for k in ("SPEC NAME", "SPEC", "INTAKE", "SOURCES", "END"):
         if k not in found:
             raise ValueError(f"the writer's output has no ==={k}=== block")
     name = found["SPEC NAME"].strip()
@@ -539,7 +611,51 @@ def parse_writer(out: str) -> tuple[str, str, str]:
         raise ValueError(f"the spec name {name!r} is not lowercase-hyphenated")
     if not spec.strip():
         raise ValueError("the spec is empty")
-    return name, spec, intake
+    sources = found["SOURCES"].strip()
+    if not sources:
+        raise ValueError("the ===SOURCES=== block is empty; write `none` if the spec states no existing fact")
+    return name, spec, intake, sources
+
+
+def source_problem(sources: str, spec: str, intake: str, root: Path, exempt: set[str]) -> str | None:
+    """Andrew, 2026-10-27 11:05: refuse guessing. Every source line must quote its file exactly,
+    from the copy the writer could read; every file the spec or intake names must have a source
+    line naming it (its path or its text), except the spec's own new names in `exempt`."""
+    cited: list[tuple[str, str]] = []
+    if sources.lower().strip(" .`") != "none":
+        for ln in sources.splitlines():
+            if not ln.strip():
+                continue
+            t = ln.strip()
+            if t.startswith("- "):
+                t = t[2:].strip()
+            if len(t) >= 2 and t[0] == t[-1] == "`":
+                t = t[1:-1]
+            m = SOURCE_RE.match(t)
+            if not m:
+                return f"the source line `{one_line(ln, 120)}` is not `<path>:<line>: <exact text>`"
+            rel, num, quoted = m.group(1).strip(), int(m.group(2)), m.group(3).strip()
+            if len(quoted) >= 2 and quoted[0] == quoted[-1] and quoted[0] in "`\"'":
+                quoted = quoted[1:-1].strip()
+            rel = rel.replace("\\", "/")
+            while rel.startswith("./"):
+                rel = rel[2:]
+            f = (root / rel).resolve()
+            if root.resolve() not in f.parents or skipped(rel) or not f.is_file():
+                return f"the source `{rel}` is not a file in the copy the writer could read"
+            lines = f.read_text(encoding="utf-8", errors="replace").splitlines()
+            if not quoted or not 1 <= num <= len(lines) or " ".join(lines[num - 1].split()) != " ".join(quoted.split()):
+                have = one_line(lines[num - 1], 120) if 1 <= num <= len(lines) else f"(it has {len(lines)} lines)"
+                return f"the source `{rel}:{num}` does not match its file: it reads `{have}`, not `{one_line(quoted, 120)}`"
+            cited.append((rel, quoted))
+    for name in sorted(set(FILE_RE.findall(spec + "\n" + intake))):
+        base = name.rsplit("/", 1)[-1]
+        if name in exempt or base in exempt:
+            continue
+        if not any(name in rel or base == rel.rsplit("/", 1)[-1] or name in q for rel, q in cited):
+            return (f"the spec names `{name}` with no source line for it: read where it is defined or written "
+                    f"and cite that line, or ask under ===CANNOT===")
+    return None
 
 
 def target_problem(spec: str, codebase: str, root: Path, plan_rel: str) -> str | None:
@@ -579,16 +695,32 @@ def free_name(specs: Path, name: str) -> str:
 
 def write_spec(job: Job, note: str = "") -> Outcome | None:
     s, log, card = job.s, job.log, job.card
-    r = model_call(s.writer, log, "writer", writer_prompt(job, note))
+    r = model_call(s.writer, log, "writer", writer_prompt(job, note), files=job.root)
     if r.returncode != 0:
         return Outcome("WRITER-FAILED", f"the spec writer failed (exit {r.returncode}): {tail(r.stderr)}")
+    blocks = writer_blocks(r.stdout)
+    if "CANNOT" in blocks and "END" in blocks and "SPEC" not in blocks:
+        asks = [x.strip(" -\t") for x in blocks["CANNOT"].splitlines() if x.strip(" -\t")]
+        if asks:
+            job.state["cannot"] = asks
+            job.save()
+            return Outcome("WRITER-CANNOT", "the writer could not find: " + " | ".join(asks))
     try:
-        name, spec, intake = parse_writer(r.stdout)
+        name, spec, intake, sources = parse_writer(r.stdout)
     except ValueError as e:
         return Outcome("WRITER-FAILED", f"the spec writer's output was refused: {e}")
     problem = target_problem(spec, job.state["codebase"], job.root, job.state["plan"])
     if problem:
         return Outcome("SPEC-REFUSED", problem)
+    sys.path.insert(0, str(GAN / "harness"))
+    import target as T  # noqa: E402
+    tgt = (T.target_of(spec) or {}).get("path") or ""
+    exempt = {tgt, tgt.rsplit("/", 1)[-1], job.state["plan"], "feature.py", "test_feature.py", "spec.md", "intake.md"}
+    problem = source_problem(sources, spec, intake, job.root, exempt)
+    if problem:
+        return Outcome("SPEC-REFUSED", problem)
+    intake = intake + "\n## Sources (each line checked against the file by the overseer)\n\n" + \
+        ("".join(f"- {x.strip()}\n" for x in sources.splitlines() if x.strip()))
     folder = job.spec_dir()
     if folder is None:
         folder = s.specs / free_name(s.specs, name)
@@ -753,12 +885,20 @@ def ask(job: Job, kind: str, out: Outcome) -> int:
         choices = ["code", f"test {' '.join(out.names)}", "park"]
         job.state["waiting"] = {"kind": "tests", "names": out.names, "question": body}
         short = f"maybe a wrong test: {', '.join(out.names)}"
+    elif kind == "ask-facts":
+        asks = job.state.get("cannot") or [out.why]
+        body = ("The spec writer would not guess. It read the codebase and could not find:\n" +
+                "".join(f"  - {one_line(a, 300)}\n" for a in asks) +
+                "Give the facts (where they are, or what they are), or park the card.\n")
+        choices = ["edit <the facts>", "park"]
+        job.state["waiting"] = {"kind": "facts", "asks": asks, "question": body}
+        short = f"the writer could not find a fact: {one_line(asks[0], 120)}"
     else:
         spec = (folder / "spec.md").read_text(encoding="utf-8")
         prompt = (f"PROPOSE A SPEC EDIT.\nThe GAN_ecc loop halted on this spec: {out.why}\n"
                   f"Propose the smallest edit to the spec that settles it, in one short paragraph of plain "
                   f"words. Andrew decides; do not write the whole spec.\n\nThe spec:\n-----\n{spec}\n-----\n")
-        r = model_call(s.writer, log, "proposal", prompt)
+        r = model_call(s.writer, log, "proposal", prompt, files=job.root)
         proposal = one_line(r.stdout, 800) if r.returncode == 0 and r.stdout.strip() else "(no proposal: the writer failed)"
         body = (f"The spec needs a technical decision: {one_line(out.why, 300)}\n"
                 f"Proposed edit: {proposal}\nSpec: {folder.as_posix()}/spec.md\n")
@@ -795,7 +935,7 @@ def propose_split(job: Job, out: Outcome) -> str:
               f"small enough for one spec that builds one NEW module. One per line, in this form only:\n"
               f"- {card.project}: <what this piece is>\n\nTHE CARD:\n{card.project}: {card.text}\n"
               + ("Notes under it:\n" + "\n".join(andrews_notes(card)) + "\n" if andrews_notes(card) else ""))
-    r = model_call(s.writer, log, "split", prompt)
+    r = model_call(s.writer, log, "split", prompt, files=job.root)
     if r.returncode != 0:
         return f"no clean split found: the writer failed (exit {r.returncode})"
     # the light prune, 1: code drops what the board would refuse, repeats and the card itself
@@ -878,7 +1018,7 @@ def work(job: Job, action: str, answers: str = "", note: str = "") -> int:
             job.log.line(split)
             job.move("Parked", f"overseer parked it: {out.row}; {one_line(split, 600)} (log {job.rel_log})")
             return 1
-        if do in ("ask-tests", "ask-spec"):
+        if do in ("ask-tests", "ask-spec", "ask-facts"):
             return ask(job, do, out)
         action = do
         note = out.why if do == "respec" else ""
@@ -1001,13 +1141,20 @@ def answer(s: Settings, line: int, words: list[str]) -> int:
             action, answers, note = "park", "", ""
         else:
             raise B.BoardError("answer `yes`, `edit <your decision>` or `park`; nothing changed")
+    elif kind == "facts":
+        if reply.split()[:1] == ["edit"] and len(reply.split()) > 1:
+            action, answers, note = "respec", "", f"Andrew's answer to what the writer could not find: {reply[len('edit'):].strip()}"
+        elif reply == "park":
+            action, answers, note = "park", "", ""
+        else:
+            raise B.BoardError("answer `edit <the facts>` or `park`; nothing changed")
     else:
         raise B.BoardError(f"the card on line {line} is not waiting for an answer; nothing changed")
     job = Job(s, cov, card, "Needs you", log, state)
     state["answers"].append({"at": dt.datetime.now().isoformat(timespec="seconds"), "answer": reply})
     state["waiting"] = None
-    if kind == "spec" and action == "respec":
-        state.setdefault("decisions", []).append(note[len("Andrew's decision on the spec: "):])
+    if kind in ("spec", "facts") and action == "respec":
+        state.setdefault("decisions", []).append(note.split(": ", 1)[1])
     job.save()
     log.line(f"Andrew answered: {reply}")
     if action == "park":
