@@ -426,6 +426,8 @@ def test_a_made_up_path_listed_as_a_fixture_needs_no_source(world):
     assert run(world, STUB_WRITER_SEQ="nofixture,fixture").returncode == 0
     assert rows_in_log(world) == ["SPEC-REFUSED", "PASSED"]
     assert "the spec names `evidence/a/b/run.txt` with no source line for it" in writer_prompts(world)[1]
+    # the third real run (13:25, 13:27): a pattern path `F/run.txt` was refused twice; the refusal now says how
+    assert "list it as `fixture: evidence/a/b/run.txt`" in writer_prompts(world)[1]
     assert "fixture: <the path>" in writer_prompts(world)[0], "the writer is told how to list one"
 
 

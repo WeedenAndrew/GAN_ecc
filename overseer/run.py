@@ -715,7 +715,8 @@ def source_problem(sources: str, spec: str, intake: str, root: Path, exempt: set
         if not any((rel != "andrew:" or not in_copy) and
                    (name in rel or base == rel.rsplit("/", 1)[-1] or name in q or named.search(q)) for rel, q in cited):
             return (f"the spec names `{name}` with no source line for it: read where it is defined or written "
-                    f"and cite that line, or ask under ===CANNOT===")
+                    f"and cite that line; if the spec made the path up (an example or a pattern), list it as "
+                    f"`fixture: {name}`; or ask under ===CANNOT===")
     return None
 
 
