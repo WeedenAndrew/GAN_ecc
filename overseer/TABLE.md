@@ -23,6 +23,8 @@ the next card starts. A question for Andrew does not use a try.
 | `gan.sh` refused the run before starting (exit 2) | `GAN-REFUSED` | Parked, with gan.sh's reason. |
 | the plan's own deprecated-call fix round failed, before the spec ran | `FIX-ROUND-FAILED` | Parked, with the reason. |
 | the spec passed but the codebase's gate failed on the branch | `GATE-FAILED` | Parked, with the reason. |
+| the round passed but the code failed one of the spec's own `## Examples`, so gan.py did not place it (`ANCHOR`, [[Quest-Checks]] box 2) | `ANCHOR` | Run the spec again, on a new branch. |
+| the round passed but the tester's tests caught too few planted bugs, so gan.py did not place it (`WEAK-TESTS`, [[Quest-Checks]] box 3) | `WEAK-TESTS` | Run the spec again, on a new branch. |
 
 The code holds the same rows (`overseer/run.py`, `TABLE`), and a drill checks
 that this file and the code list the same rows, and runs every one.

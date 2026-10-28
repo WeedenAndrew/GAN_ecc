@@ -142,6 +142,8 @@ TABLE: dict[str, tuple[str, str]] = {
     "GAN-REFUSED": ("park", "Parked with gan.sh's reason"),
     "FIX-ROUND-FAILED": ("park", "Parked: the plan's own fix round failed"),
     "GATE-FAILED": ("park", "Parked: the gate failed on the branch"),
+    "ANCHOR": ("again", "run the spec again on a new branch: the code failed one of the spec's own examples"),
+    "WEAK-TESTS": ("again", "run the spec again on a new branch: the tests caught too few planted bugs"),
 }
 
 TOAST = r"""$ErrorActionPreference = 'Stop'
@@ -755,7 +757,18 @@ def write_spec(job: Job, note: str = "") -> Outcome | None:
     return None
 
 
-def classify(rc: int, out: str, err: str, rounds: dict | None) -> Outcome:
+def quest_of(qj: Path) -> dict:
+    """run/quest.json, cut to what the overseer may see (box 3): gan.py's verdict for the
+    spec's own examples (ANCHOR, with the failing examples, which are spec text) or the
+    mutation score (WEAK-TESTS, the score line only). Never run/mutation.json: its
+    surviving bugs are pieces of the builder's code."""
+    raw = json.loads(qj.read_text(encoding="utf-8"))
+    v = str(raw.get("verdict", ""))
+    why = raw.get("why", "") if v == "ANCHOR" else raw.get("mutation", "")
+    return {"verdict": v, "why": one_line(str(why), 400)}
+
+
+def classify(rc: int, out: str, err: str, rounds: dict | None, quest: dict | None = None) -> Outcome:
     m = re.findall(r"(PASSED|STOPPED): branch (\S+)", out)
     verdict, branch = m[-1] if m else ("", "")
     if rc == 0 and verdict == "PASSED":
@@ -768,6 +781,8 @@ def classify(rc: int, out: str, err: str, rounds: dict | None) -> Outcome:
     history = rounds.get("rounds") or []
     last = history[-1] if history else {}
     failing = last.get("failing") or {}
+    if v == "PASS" and quest and quest["verdict"] in ("ANCHOR", "WEAK-TESTS"):
+        return Outcome(quest["verdict"], quest["why"] or quest["verdict"], branch)      # Quest-Checks: not placed
     if v == "PASS":
         return Outcome("GATE-FAILED", f"the spec passed but the gate failed on {branch}: {tail(out)}", branch)
     if v == "STOPPED":
@@ -812,7 +827,9 @@ def run_gan(job: Job, resume: bool = False, answers: str = "") -> Outcome:
     job.state["branches_before"] = None
     rj = folder / "run" / "rounds.json"
     rounds = summary_of(rj) if rj.is_file() and rj.stat().st_mtime >= started - 1 else None
-    out = classify(r.returncode, r.stdout, r.stderr, rounds)
+    qj = folder / "run" / "quest.json"
+    quest = quest_of(qj) if qj.is_file() and qj.stat().st_mtime >= started - 1 else None
+    out = classify(r.returncode, r.stdout, r.stderr, rounds, quest)
     if out.branch:
         job.state["branch"] = out.branch
     job.save()

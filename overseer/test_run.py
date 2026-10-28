@@ -245,6 +245,45 @@ def test_row_agent_runs_again_on_a_new_branch(world):
     assert cards(world)[GOOD][0] == "Done"
 
 
+# --- Quest-Checks box 4: the two verdicts gan.py gives when it keeps a module off the branch ---
+
+@pytest.mark.parametrize("mode, row, says", [
+    ("anchor", "ANCHOR", 'line 41: `count("a b")` -> its expected value'),
+    ("weak", "WEAK-TESTS", "mutation score 0.40: 4 of 10 planted bugs caught (bar 0.60)"),
+])
+def test_row_quest_checks_run_the_spec_again(world, mode, row, says):
+    """The round passed, but gan.py's anchors or mutation score kept the module off the
+    branch: the spec runs again, fresh, on a new branch (not a GATE-FAILED park)."""
+    assert run(world, STUB_GAN_SEQ=f"{mode},passed").returncode == 0
+    assert rows_in_log(world) == [row, "PASSED"]
+    runs = [x["argv"] for x in gan_calls(world)]
+    assert runs == [["GAN_ecc", "--scan"], ["GAN_ecc", SPEC_DIR(world)], ["GAN_ecc", SPEC_DIR(world)]], \
+        "the spec runs again, fresh; the plan is not remade"
+    notes = cards(world)[GOOD][1]
+    assert any(f"try 1: {row}: {says}" in n for n in notes), notes
+    assert cards(world)[GOOD][0] == "Done"
+
+
+@pytest.mark.parametrize("mode, row", [("anchor", "ANCHOR"), ("weak", "WEAK-TESTS")])
+def test_quest_checks_park_when_the_tries_run_out(world, mode, row):
+    assert run(world, STUB_GAN_SEQ=f"{mode},{mode},{mode}").returncode == 1
+    assert rows_in_log(world) == [row, row, row]
+    col, notes = cards(world)[GOOD]
+    assert col == "Parked" and f"used 3 of 3 tries; last: {row}" in notes[-1]
+
+
+def test_the_overseer_never_reads_the_surviving_bugs(world):
+    """run/mutation.json lists the bugs the tests missed: pieces of the builder's code.
+    The overseer reads only the score line from run/quest.json (box 3's budget)."""
+    assert run(world, STUB_GAN_SEQ="weak,passed").returncode == 0
+    seen = world["board"].read_text(encoding="utf-8")
+    for f in the_log(world).rglob("*"):
+        if f.is_file():
+            seen += f.read_text(encoding="utf-8", errors="replace")
+    assert "STUB_SURVIVOR" not in seen, "a surviving bug reached the board or the overseer's log"
+    assert "mutation score 0.40" in seen
+
+
 def test_row_stopped_continues_the_run_with_y(world):
     assert run(world, STUB_GAN_SEQ="stopped,passed").returncode == 0
     assert rows_in_log(world) == ["STOPPED", "PASSED"]

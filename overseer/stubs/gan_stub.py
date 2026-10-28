@@ -15,7 +15,9 @@ holding the code marker. Everything it offered is also saved raw in STUB_RECORD/
 STUB_PLAN_SEQ: ok | fail per plan call (default ok).
 STUB_FRESH_PLAN=1 makes each plan call write a new plan at STUB_REPO's HEAD (fresh-<n>/plan.json).
 STUB_GAN_SEQ: one outcome per spec call (default passed): passed, wrong, stopped, stopped1, agent,
-  specfault, badanswer, halt, stall, cap, refused, fixround, gate.
+  specfault, badanswer, halt, stall, cap, refused, fixround, gate, anchor, weak.
+  anchor / weak: the round passes, then gan.py's spec anchors or mutation score keep the module
+  off the branch (run/quest.json, as gan.py writes it; weak also leaves run/mutation.json).
 Each call appends one JSON line to STUB_RECORD/gan-calls.jsonl.
 Box 4: STUB_GIT=1 makes a spec call do what gan.py does in git (in the repo STUB_REPO): a new
 branch and worktree in the system temp folder (or, with --resume, a worktree on the given branch,
@@ -141,7 +143,9 @@ done = {"passed": ("PASS", "every test green in round 1", r1({})),
         "halt": ("HALT", "harness bug: frozen tests changed: ['test_a']", r2),
         "stall": ("STALL", "survived 2 consecutive builder rounds: test_x", r2),
         "cap": ("CAP", "5 rounds without a pass", r2),
-        "gate": ("PASS", "every test green in round 1", r1({}))}
+        "gate": ("PASS", "every test green in round 1", r1({})),
+        "anchor": ("PASS", "every test green in round 1", r1({})),
+        "weak": ("PASS", "every test green in round 1", r1({}))}
 if mode == "refused":
     print("REFUSED wc: its ## Steward plan is not this run's plan", file=sys.stderr)
     sys.exit(2)
@@ -152,6 +156,19 @@ if mode == "fixround":
 verdict, reason, history = done[mode]
 leak()
 rounds(verdict, reason, history)
+if mode in ("anchor", "weak"):
+    run = spec / "run"
+    if mode == "anchor":
+        q = {"verdict": "ANCHOR", "anchors": "anchors: 2 of 3 passed",
+             "why": 'line 41: `count("a b")` -> its expected value'}
+        banner(f"ANCHOR  {spec.name}: anchors: 2 of 3 passed; not placed")
+    else:
+        q = {"verdict": "WEAK-TESTS", "mutation": "mutation score 0.40: 4 of 10 planted bugs caught (bar 0.60)"}
+        (run / "mutation.json").write_text(json.dumps({"score": 0.4, "survivors": ["line 3: STUB_SURVIVOR Lt -> LtE"]}))
+        banner(f"WEAK-TESTS  {spec.name}: {q['mutation']}; not placed")
+    (run / "quest.json").write_text(json.dumps(q))
+    banner(f"STOPPED: branch {branch}")
+    sys.exit(1)
 if mode == "passed":
     banner(f"PASSED: branch {branch}")
     say("run record: C:/x/harness/plans/GAN_ecc/1/run-1.md")
