@@ -714,6 +714,11 @@ def source_problem(sources: str, spec: str, intake: str, root: Path, exempt: set
                 continue
             cited.append((rel, quoted))
     missing: list[str] = []
+    # "in the copy" means the files the writer was given, not the whole folder: the fifth real run's
+    # spec named run.txt, which exists only under evidence/ (never copied), so Andrew's words were the
+    # only source the writer had, and they were refused.
+    copied = set(codebase_files(root))
+    copied_bases = {f.rsplit("/", 1)[-1] for f in copied}
     for name in sorted(set(FILE_RE.findall(spec + "\n" + intake))):
         base = name.rsplit("/", 1)[-1]
         if name in exempt or base in exempt or name in fixtures:
@@ -721,7 +726,7 @@ def source_problem(sources: str, spec: str, intake: str, root: Path, exempt: set
         # cited when a source line is that file, or its text names the file: code builds paths in
         # pieces, as `run / "rounds.json"` (Quest-Checks box 5's run: the writer cited that line)
         named = re.compile(rf"(?<![\w.-]){re.escape(base)}(?![\w-])")
-        in_copy = (root / name).is_file() or any(True for _ in root.rglob(base))
+        in_copy = name in copied or base in copied_bases
         if not any((rel != "andrew:" or not in_copy) and
                    (name in rel or base == rel.rsplit("/", 1)[-1] or name in q or named.search(q)) for rel, q in cited):
             missing.append(name)

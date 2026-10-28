@@ -446,6 +446,18 @@ def test_a_note_only_andrew_names_is_cited_with_his_exact_words(world):
     assert "andrew: <his exact words>" in p[0]
 
 
+def test_andrews_words_cover_a_file_the_writer_was_never_given(world):
+    """Wrong-Tests box 5's fifth real run: run.txt exists in the codebase only under evidence/,
+    which the writer's copy leaves out, so Andrew's words are its only source."""
+    ev = world["base"] / "harness" / "evidence" / "lean-x"
+    ev.mkdir(parents=True)
+    (ev / "run.txt").write_text("tests specs/x/run/tests\n", encoding="utf-8")
+    note = "  only plain ASCII\n  each folder names its spec in run.txt"
+    world["board"].write_text(BOARD.replace("  only plain ASCII", note), encoding="utf-8")
+    assert run(world, STUB_WRITER_SEQ="andrewrun").returncode == 0
+    assert rows_in_log(world) == ["PASSED"]
+
+
 def test_andrews_words_never_stand_in_for_a_file_of_the_copy(world):
     world["board"].write_text(BOARD.replace("  only plain ASCII", VAULT_NOTE), encoding="utf-8")
     assert run(world, STUB_WRITER_SEQ="andrewcode,good").returncode == 0

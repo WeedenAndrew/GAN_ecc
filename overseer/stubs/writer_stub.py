@@ -14,7 +14,8 @@ Reads the prompt on stdin. By its first line:
                       | realfixture (calls a real file of the copy a fixture)
                       | andrew / noandrew / fakeandrew / andrewcode (the intake names Vault-Note.md from the
                         card's note: cited as Andrew's words, not cited, misquoted, or his words standing in
-                        for harness/ratchet.py)
+                        for harness/ratchet.py) | andrewrun (names run.txt, a file only under evidence/,
+                        from Andrew's words)
 Each call's working folder is appended to STUB_RECORD/writer-cwd.txt, with every file in it
 (relative paths, recursively).
 Every prompt is saved as STUB_RECORD/writer-prompt-<n>.md.
@@ -80,6 +81,7 @@ sources = {"badsource": "harness/ratchet.py:1: # a line that is not there",
            "andrew": "- `harness/ratchet.py:1: # an existing file`\n- andrew: from Vault-Note.md:12 (known gaps)",
            "noandrew": "- `harness/ratchet.py:1: # an existing file`",
            "fakeandrew": "- `harness/ratchet.py:1: # an existing file`\n- andrew: from Vault-Note.md:99",
+           "andrewrun": "- `harness/ratchet.py:1: # an existing file`\n- andrew: each folder names its spec in run.txt",
            "andrewcode": "- andrew: from Vault-Note.md:12 (known gaps); the check is harness/ratchet.py:1"}.get(mode, "- `harness/ratchet.py:1: # an existing file`")
 
 print(f"""===SPEC NAME===
@@ -127,7 +129,7 @@ none — pure calculation; no infrastructure.
 ===INTAKE===
 Card: GAN_ecc: add a helper that counts words
 Q1: what counts as a word? Assumed: whitespace-separated.
-R1: approved by the overseer on assumption, not by Andrew.{chr(10) + "The card comes from Vault-Note.md, line 12." if mode in ("andrew", "noandrew", "fakeandrew", "andrewcode") else ""}{" The check it means is in harness/ratchet.py." if mode == "andrewcode" else ""}
+R1: approved by the overseer on assumption, not by Andrew.{chr(10) + "The card comes from Vault-Note.md, line 12." if mode in ("andrew", "noandrew", "fakeandrew", "andrewcode") else ""}{" The check it means is in harness/ratchet.py." if mode == "andrewcode" else ""}{chr(10) + "Each evidence folder names its spec in run.txt." if mode == "andrewrun" else ""}
 {"- `spec_check.py` was not run here. The overseer runs it." if mode == "metaremark" else ""}
 {"" if mode == "nosources" else "===SOURCES===" + chr(10) + sources}
 ===END===""")
