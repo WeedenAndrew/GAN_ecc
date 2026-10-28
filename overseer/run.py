@@ -678,7 +678,10 @@ def source_problem(sources: str, spec: str, intake: str, root: Path, exempt: set
         base = name.rsplit("/", 1)[-1]
         if name in exempt or base in exempt:
             continue
-        if not any(name in rel or base == rel.rsplit("/", 1)[-1] or name in q for rel, q in cited):
+        # cited when a source line is that file, or its text names the file: code builds paths in
+        # pieces, as `run / "rounds.json"` (Quest-Checks box 5's run: the writer cited that line)
+        named = re.compile(rf"(?<![\w.-]){re.escape(base)}(?![\w-])")
+        if not any(name in rel or base == rel.rsplit("/", 1)[-1] or name in q or named.search(q) for rel, q in cited):
             return (f"the spec names `{name}` with no source line for it: read where it is defined or written "
                     f"and cite that line, or ask under ===CANNOT===")
     return None

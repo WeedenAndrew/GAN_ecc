@@ -400,6 +400,18 @@ def test_a_file_named_only_by_the_card_still_needs_a_source(world):
         cards(world)[GOOD + " from rounds.json"][1][-1]
 
 
+def test_a_file_built_from_pieces_counts_as_cited(world):
+    """Quest-Checks box 5's run: the spec named `run/rounds.json`, and the writer cited the line
+    that writes it, `(run / "rounds.json").write_text(...)`; it was refused on all three tries."""
+    f = world["base"] / "harness" / "rounds.py"
+    f.write_text('def finish(run):\n    (run / "rounds.json").write_text("{}")\n', encoding="utf-8")
+    src = '- harness/rounds.py:2:     (run / "rounds.json").write_text("{}")'
+    assert R.source_problem(src, "Reads `run/rounds.json`.", "", world["base"], set()) is None
+    assert "no source line" in R.source_problem(src, "Reads `run/rounds.jsonl`.", "", world["base"], set()), \
+        "a different file name is not covered"
+    assert "no source line" in R.source_problem("none", "Reads `run/rounds.json`.", "", world["base"], set())
+
+
 def test_given_names_leave_out_the_card_and_the_second_go():
     prompt = ("rules: spec_check.py and harness/rounds.py:232\n===END===\n"
               "\nTHIS IS A SECOND GO. the spec names `secret.json` with no source line\n"
