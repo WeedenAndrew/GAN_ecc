@@ -15,15 +15,15 @@
 #                          those, and makes no infrastructure by hand (ifc_check.py)
 #   2b run verdict         report.xml exists, has tests, classify.py says clean
 #   3  spec anchors        the spec's ## Examples, run as fixed tests on the code (anchors.py)
-#   4  mutation score      NOT BUILT (stack idea 3)
+#   4  mutation score      planted bugs the tester's tests must catch, at or above the bar (mutation.py)
 #   5  publish             evidence -> commit on quest/<spec>-<stamp> -> push
 #
 # Where it pushes: a branch, never main. main and the working tree are never
 # touched — the commit is built in a temporary index. A human merges. That is
 # the last grader, and 24-Project-Index's rule survives in that form.
 #
-# Step 4 is not built. Step 3 grades the code against the spec's own examples,
-# which neither agent wrote; wrong code that no example catches still gets through.
+# Step 3 grades the code against the spec's own examples, which neither agent
+# wrote. Step 4 grades the tests: bugs planted in the code must be caught.
 set -uo pipefail
 # PowerShell's `bash` is WSL: it hands /mnt/c/... paths to Windows python, which
 # cannot open them. Stop with the right command instead of a confusing error.
@@ -118,7 +118,11 @@ say "2b run verdict" "clean ($P passed)"
 ANC="$("$PYBIN" "$HERE/anchors.py" --spec "$SPEC" --impl "$RUN_DIR/impl/feature.py" 2>&1)"; ANC_RC=$?
 [[ $ANC_RC -eq 0 ]] || fail "3 spec anchors" "$(printf '%s\n' "$ANC" | grep -E '^(REFUSED|ANCHOR FAILED): ' | sed -E 's/^(REFUSED|ANCHOR FAILED): //' | paste -sd';' -)$( [[ $ANC_RC -eq 1 ]] && printf ' (%s)' "$(printf '%s\n' "$ANC" | tail -1)")"
 say "3 spec anchors" "$(printf '%s\n' "$ANC" | tail -1 | sed 's/^anchors: //')"
-say "4 mutation score" "not built — does not count as a pass"
+# --- 4 mutation score (Quest-Checks box 3) -----------------------------------
+MUT="$("$PYBIN" "$HERE/mutation.py" --spec "$SPEC" --run-dir "$RUN_DIR" 2>&1)"; MUT_RC=$?
+MUT_LINE="$(printf '%s\n' "$MUT" | grep -E '^(mutation score|REFUSED: )' | tail -1 | sed 's/^REFUSED: //')"
+[[ $MUT_RC -eq 0 ]] || fail "4 mutation score" "${MUT_LINE:-$(printf '%s\n' "$MUT" | tail -1)}"
+say "4 mutation score" "${MUT_LINE#mutation score }"
 
 # --- 5 publish --------------------------------------------------------------
 if [[ $PUBLISH -eq 0 ]]; then
@@ -151,7 +155,8 @@ cp "$RUN_DIR/impl/feature.py" "$STAGE/$EV/impl/"; cp "$RUN_DIR/tests/test_featur
 for f in impl/.err tests/.err; do [[ -f "$RUN_DIR/$f" ]] && cp "$RUN_DIR/$f" "$STAGE/$EV/$f"; done
 printf '%s\n' "$CLS" > "$STAGE/$EV/classify.txt"
 printf '%s\n' "$ANC" > "$STAGE/$EV/anchors.txt"
-printf 'Published by quest.sh (Gated Quest) from %s at %s.\nSteps passed: 1 self-check, 2a infra gate, 2b verdict clean, 3 spec anchors.\nStep NOT built: 4 mutation. The code passed the tester'"'"'s tests and the spec'"'"'s own examples, nothing more.\n' "$SHA" "$STAMP" > "$STAGE/$EV/QUEST.txt"
+cp "$RUN_DIR/mutation.json" "$STAGE/$EV/mutation.json"
+printf 'Published by quest.sh (Gated Quest) from %s at %s.\nSteps passed: 1 self-check, 2a infra gate, 2b verdict clean, 3 spec anchors, 4 mutation score.\n%s\n' "$SHA" "$STAMP" "$MUT_LINE" > "$STAGE/$EV/QUEST.txt"
 
 IDX="$(mktemp)"; rm -f "$IDX"
 export GIT_INDEX_FILE="$IDX"
@@ -160,8 +165,8 @@ git --work-tree="$STAGE" add -f -- "$EV" "$SPEC_REL" || fail "5 publish" "cannot
 TREE="$(git write-tree)"; unset GIT_INDEX_FILE; rm -f "$IDX"; rm -rf "$STAGE"
 MSG="Quest pass: $NAME ($P passed)
 
-Steps passed: harness self-check, infra gate (rule 29), clean verdict, spec anchors.
-Not built: mutation score.
+Steps passed: harness self-check, infra gate (rule 29), clean verdict, spec anchors,
+mutation score ($MUT_LINE).
 Evidence: $EV"
 COMMIT="$(git commit-tree "$TREE" -p HEAD -m "$MSG")" || fail "5 publish" "commit-tree failed"
 git update-ref "refs/heads/$BRANCH" "$COMMIT" || fail "5 publish" "cannot create $BRANCH"

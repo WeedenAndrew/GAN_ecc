@@ -144,7 +144,7 @@ bash quest.sh specs/<name>               # publish it, if it earned it
 | 1 | the guard tests pass, and the wordcount stub gives exactly 4 / 1 / 2 |
 | 2 | the run's verdict is clean |
 | 3 | spec anchors: the spec's `## Examples` pass as fixed tests on the code (`anchors.py`) |
-| 4 | mutation score — **not built** |
+| 4 | mutation score: bugs planted in the code must be caught by the tests, at or above 0.60 (`mutation.py`) |
 | 5 | evidence committed to a `quest/<spec>-<time>` branch, then pushed |
 
 It never touches `main` or the working tree; a human merges the branch. It
@@ -153,9 +153,9 @@ uncommitted code cannot be reproduced.
 
 **The drill's hole, closed by step 3.** Weak tests plus wrong code graded
 clean and passed the quest (`drill.sh`'s weak-tests-broken-builder case). The
-spec's exact-half example now blocks it. Wrong code that no example catches
-still passes until step 4 (the mutation score) exists. `gan.py` runs the same
-anchors before it places a module on its branch.
+spec's exact-half example now blocks it. Step 4 grades the tests themselves:
+the same weak tests against correct code are blocked because they catch too few
+planted bugs. `gan.py` runs both checks before it places a module on its branch.
 
 ## Infrastructure from code — rule 29
 
@@ -211,7 +211,6 @@ loop → the Gated Quest, from "what do I want" to a pushed branch.
 - **The reviewer.** Designed and its model pinned; not yet run by any script.
 - **More than one round.** There is no feedback loop yet. The design is in
   `BUILD-V1.md`.
-- **Quest step 4** (the mutation score).
 - **Container isolation.** The ranked options are in the author's notes.
 
 ## Repository map

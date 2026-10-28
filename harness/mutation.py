@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""mutation.py — Quest step 4: grade the tester's tests by planting bugs (Quest-Checks box 3).
+
+    python harness/mutation.py --spec specs/<name>/spec.md --run-dir specs/<name>/run
+
+overhead/mutate.py plants up to 80 single bugs in the accepted run/impl/feature.py
+(a comparison one step off, an operator swapped, a constant changed, a return
+emptied). The tester's run/tests/test_feature.py runs against each; a bug is caught
+when any test fails (or the code hangs). Tests that already fail against the accepted
+code are wrong tests: they are left out, as mutate.py does. A spec with resources is
+graded inside one `nitric start` (nitric_pytest.py --mutants), like its round.
+
+The score is caught / planted. With one suite, a planted bug that changes nothing
+cannot be told from a missed one, so every survivor counts as missed: the score is
+strict, and the survivors are listed for a human to read. The bar is 0.60
+(GAN_MUTATION_BAR to change it; docs/archive/README-plan-2026-09-03.md:264).
+
+The score and the survivors go to --save (default <run-dir>/mutation.json), which a
+fresh run wipes before any agent starts (rounds.py), so neither agent sees them.
+Exit 0: at or above the bar. Exit 1: below it. Exit 2: it could not be measured.
+No model is called.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE / "overhead")]
+import anchors  # noqa: E402  (the loop's runner choice)
+import mutate as M  # noqa: E402
+
+BAR = 0.60
+LIMIT = 80
+
+
+def bar() -> float:
+    try:
+        return float(os.environ.get("GAN_MUTATION_BAR") or BAR)
+    except ValueError:
+        return BAR
+
+
+@dataclass
+class Result:
+    planted: int = 0
+    killed: int = 0
+    tests: int = 0
+    wrong_tests: int = 0
+    survivors: list[str] = field(default_factory=list)
+    problem: str = ""
+
+    @property
+    def score(self) -> float:
+        return self.killed / self.planted if self.planted else 0.0
+
+    def summary(self, threshold: float) -> str:
+        return (f"mutation score {self.score:.2f}: {self.killed} of {self.planted} planted bugs caught "
+                f"(bar {threshold:.2f})")
+
+
+def kills_in_nitric(tests: str, original: str, sources: list[str]) -> dict:
+    with tempfile.TemporaryDirectory(prefix="gan-mutants-") as d:
+        rd = Path(d)
+        (rd / "impl").mkdir()
+        (rd / "tests").mkdir()
+        (rd / "impl" / "feature.py").write_text(original, encoding="utf-8")
+        (rd / "tests" / "test_feature.py").write_text(tests, encoding="utf-8")
+        for n, src in enumerate(sources):
+            (rd / "mutants" / f"m{n:03d}").mkdir(parents=True)
+            (rd / "mutants" / f"m{n:03d}" / "feature.py").write_text(src, encoding="utf-8")
+        p = subprocess.run([sys.executable, str(HERE / "nitric_pytest.py"), "--run-dir", ".", "--mutants"], cwd=rd,
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+        out = rd / "mutants.json"
+        if not out.is_file():
+            raise RuntimeError("the planted bugs could not be graded inside nitric start: "
+                               + " / ".join((p.stdout + p.stderr).strip().splitlines()[-3:])[:300])
+        res = json.loads(out.read_text(encoding="utf-8"))
+        if "error" in res or len(res.get("kills", [])) != len(sources):
+            raise RuntimeError("the planted bugs could not be graded inside nitric start: "
+                               + str(res.get("error", "a result is missing"))[-300:])
+        return res
+
+
+def measure(spec: Path, run_dir: Path, limit: int = LIMIT) -> Result:
+    impl, tests = run_dir / "impl" / "feature.py", run_dir / "tests" / "test_feature.py"
+    for f, what in ((impl, "accepted code"), (tests, "tester's tests")):
+        if not f.is_file():
+            return Result(problem=f"no {what} at {f}")
+    original, suite = impl.read_text(encoding="utf-8"), tests.read_text(encoding="utf-8")
+    try:
+        planted = M.mutants(original, limit)
+    except SyntaxError as exc:
+        return Result(problem=f"the accepted code does not parse: {exc}")
+    if not planted:
+        return Result(problem="the accepted code has no place to plant a bug, so its tests cannot be graded")
+    sources = [m["source"] for m in planted]
+    try:
+        k = (kills_in_nitric(suite, original, sources) if anchors.runner(spec) == "nitric"
+             else M.kills(suite, original, sources))
+    except RuntimeError as exc:
+        return Result(planted=len(planted), problem=str(exc))
+    if k["tests"] == 0:
+        return Result(planted=len(planted), problem="no test ran against the accepted code")
+    ks = k["kills"]
+    return Result(planted=len(planted), killed=sum(1 for x in ks if x), tests=k["tests"],
+                  wrong_tests=k["wrong_tests"], survivors=[m["what"] for m, x in zip(planted, ks) if not x])
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--spec", type=Path, required=True)
+    ap.add_argument("--run-dir", type=Path, required=True)
+    ap.add_argument("--save", type=Path, default=None)
+    a = ap.parse_args(argv)
+    threshold = bar()
+    r = measure(a.spec, a.run_dir)
+    save = a.save or a.run_dir / "mutation.json"
+    record = {"score": round(r.score, 4), "bar": threshold, "planted": r.planted, "caught": r.killed,
+              "tests": r.tests, "wrong_tests": r.wrong_tests, "survivors": r.survivors, "problem": r.problem}
+    try:
+        save.parent.mkdir(parents=True, exist_ok=True)
+        save.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+    if r.problem:
+        print(f"REFUSED: {r.problem}")
+        return 2
+    if r.wrong_tests:
+        print(f"note: {r.wrong_tests} of {r.tests} test(s) fail against the accepted code and were left out")
+    print(r.summary(threshold))
+    return 0 if r.score >= threshold else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

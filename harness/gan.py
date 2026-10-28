@@ -526,6 +526,20 @@ def run(target: str, specs: list[Path], coverage: dict, base: Path = GAN, plans:
                 ok = False
                 raise Stop
             say(f"anchors {s.name}: {last.removeprefix('anchors: ')}")
+            # Quest-Checks box 3: bugs planted in the accepted code must be caught by the tester's tests
+            m = subprocess.run([sys.executable, str(HERE / "mutation.py"), "--spec", str(s / "spec.md"),
+                                "--run-dir", str(s / "run")],
+                               env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
+            mline = next((x.removeprefix("REFUSED: ") for x in reversed(m.stdout.splitlines())
+                          if x.startswith(("mutation score", "REFUSED: "))), "(no output)")
+            log.append(f"  {mline} (exit {m.returncode})")
+            if m.returncode != 0:
+                (s / "run" / "quest.json").write_text(json.dumps({"verdict": "WEAK-TESTS", "mutation": mline}),
+                                                      encoding="utf-8")
+                banner(f"WEAK-TESTS  {s.name}: {mline}; not placed")
+                ok = False
+                raise Stop
+            say(f"{s.name}: {mline}")
             dest = tree / t["path"]
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(s / "run" / "impl" / "feature.py", dest)

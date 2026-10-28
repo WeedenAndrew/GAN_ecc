@@ -250,3 +250,39 @@ def test_examples_nobody_can_grade_are_refused_before_any_agent(world, capsys, e
     assert why in capsys.readouterr().err
     assert not world["log"].exists() or "tester round 1" not in world["log"].read_text(), "no agent ran"
     assert git(world["repo"], "branch", "--list", "gan/drill-*") == "", "no branch was made"
+
+
+# --- Quest-Checks box 3: the tester's tests must catch planted bugs ---------------------------
+
+def test_weak_tests_place_nothing(world, monkeypatch, capsys):
+    """The code is right and passes every anchor, but the tester wrote one test: too few
+    planted bugs are caught, so the module is not placed."""
+    p = make_plan(world)
+    agents = world["tmp"] / "weakagents"
+    shutil.copytree(AGENTS, agents)
+    (agents / "tester_1.py").write_text("from feature import count_words\n\n\ndef test_empty():\n"
+                                        "    assert count_words(\"\") == {}, \"empty string returns an empty dict\"\n")
+    env = dict(world["env"], GAN_TESTER_CMD=world["env"]["GAN_TESTER_CMD"].replace(str(AGENTS), str(agents)))
+    spec = spec_for(world, p)
+    capsys.readouterr()
+    rc = gan.run("drill", [spec], world["coverage"], base=Path("/"), plans=world["plans"], env=env)
+    out = capsys.readouterr().out
+    record = sorted(p.parent.glob("run-*.md"))[-1].read_text()
+    assert rc == 1, record
+    branch = git(world["repo"], "branch", "--list", "gan/drill-*").strip(" *")
+    assert "gan: wc -> wordcount.py" not in git(world["repo"], "log", "--format=%s", f"main..{branch}")
+    assert "anchors: 4 of 4 passed (exit 0)" in record, "the code itself was right"
+    assert "== WEAK-TESTS  wc: mutation score" in out and "; not placed ==" in out
+    q = json.loads((spec / "run" / "quest.json").read_text())
+    assert q["verdict"] == "WEAK-TESTS" and q["mutation"].startswith("mutation score")
+    m = json.loads((spec / "run" / "mutation.json").read_text())
+    assert m["score"] < m["bar"] and m["survivors"], "the survivors are saved with the run"
+    assert not any(sv in out for sv in m["survivors"]), "the survivors are never printed"
+
+
+def test_the_mutation_score_is_recorded_when_it_passes(world):
+    p = make_plan(world)
+    spec = spec_for(world, p)
+    assert gan.run("drill", [spec], world["coverage"], base=Path("/"), plans=world["plans"], env=world["env"]) == 0
+    record = sorted(p.parent.glob("run-*.md"))[-1].read_text()
+    assert "mutation score" in record and "(exit 0)" in record.split("mutation score", 1)[1].splitlines()[0]

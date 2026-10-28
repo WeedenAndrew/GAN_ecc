@@ -1,0 +1,1 @@
+The weak tests (every worked example except the exact-half rule) against the CORRECT builder. It grades clean and passes the anchors; the mutation score blocks it: the tests catch too few planted bugs (Quest step 4).

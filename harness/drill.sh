@@ -76,5 +76,6 @@ done
 echo
 echo "BLAME none on a behaviour failure means the classifier cannot say whether"
 echo "the code or the test is wrong. Quest step 3 (spec anchors) blocks wrong code"
-echo "that a spec example catches; saying who was wrong is Wrong-Tests' work."
+echo "that a spec example catches, and step 4 (mutation score) blocks tests that catch"
+echo "too few planted bugs; saying who was wrong is Wrong-Tests' work."
 echo "$surprises surprise(s). Read each case's 'why' for what was broken."
