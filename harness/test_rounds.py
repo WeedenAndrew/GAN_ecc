@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -187,6 +188,28 @@ def test_tester_fault_rewrites_one_test_only(tmp_path):
     t2 = prompts(log, "tester")[1]
     assert "`test_normalise`, used the name `normalise_word`" in t2
     assert "AssertionError" not in t2 and "ImportError" not in t2    # no failure text
+    assert len(prompts(log, "builder")) == 1                          # the code was not touched
+
+
+def test_own_code_fault_rewrites_that_test_from_the_spec(tmp_path):
+    """Wrong-Tests box 1: the test file's own helper was called wrongly (the
+    2026-10-28 rnd() case). That test is the tester's: rewritten from the spec
+    alone, told only that it could not run. Not a spec halt; no fix round."""
+    p, run, log = run_case(tmp_path, "own-code")
+    assert p.returncode == 0, p.stdout + p.stderr
+    summary = json.loads((run / "rounds.json").read_text())
+    assert summary["verdict"] == "PASS"
+    final = (run / "tests" / "test_feature.py").read_text()
+    original = (DRILLS / "own-code" / "tester_1.py").read_text()
+    import ratchet
+    a, b = ratchet.unit_hashes(original), ratchet.unit_hashes(final)
+    assert {u for u in a if a[u] != b.get(u)} == {"test_one_word"}
+    t2 = prompts(log, "tester")[1]
+    assert "One of your tests, `test_one_word`, could not run.\n" in t2
+    for leak in ("TypeError", "multiple values", "keyword argument", "Contract does not declare", "own code"):
+        assert leak not in t2, leak                                   # no cause and no failure text
+    assert not re.search(r"(?<!\w)words\b", t2)                       # nor the helper's name
+    assert len(prompts(log, "tester")) == 2                           # one rewrite for the unit, not one per case
     assert len(prompts(log, "builder")) == 1                          # the code was not touched
 
 

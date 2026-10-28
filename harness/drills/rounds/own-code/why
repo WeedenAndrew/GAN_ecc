@@ -1,0 +1,1 @@
+the test file's own helper was called wrongly (the 2026-10-28 rnd() case): that test is the tester's, rewritten from the spec; not a spec gap, and the builder is not called again

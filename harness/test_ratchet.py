@@ -163,3 +163,84 @@ def test_prior_tests_are_found(tmp_path):
     (spec / "stub" / "test_stub.py").write_text("x")
     found = ratchet.prior_tests(spec, h)
     assert len(found) == 3 and not any("other-" in f for f in found)
+
+
+# --- Wrong-Tests box 1: an error raised by the test file's own code -----------------------
+
+import classify  # noqa: E402
+
+# The real failure, from harness/specs/rounds-summary-line/run/report.xml (2026-10-28):
+# the tester's own helper rnd() was given `round` twice. The run halted as a spec gap.
+REAL_RND = (
+    "TypeError: test_feature.rnd() got multiple values for keyword argument 'round'\n"
+    "key = 'round', val = True\n\n"
+    "    def test_round_bad_int(key, val):\n"
+    ">           summary_line(base(rounds=[rnd(), rnd(round=2, **{key: val})]))\n"
+    "E           TypeError: test_feature.rnd() got multiple values for keyword argument 'round'\n\n"
+    "tests\\test_feature.py:206: TypeError")
+REAL_DECLARED = {"dict", "feature", "str", "summary", "summary_line"}
+
+
+def test_the_real_rnd_case_is_the_testers():
+    who, why = classify.attribute_contract(REAL_RND, REAL_DECLARED)
+    assert who == "tester" and why.startswith(classify.OWN_CODE) and "`rnd()`" in why
+    assert classify.attribute_contract(REAL_RND, None)[0] == "tester"      # no spec needed for this one
+
+
+def test_older_python_names_the_function_bare():
+    bare = REAL_RND.replace("test_feature.rnd()", "rnd()")
+    assert classify.attribute_contract(bare, REAL_DECLARED)[0] == "spec"                  # unknown: not presumed
+    assert classify.attribute_contract(bare, REAL_DECLARED, ({"test_feature"}, {"rnd"}))[0] == "tester"
+    # a bare name the Contract declares could be either side's: left as it was
+    assert classify.attribute_contract(bare.replace("rnd()", "summary_line()"), REAL_DECLARED,
+                                       ({"test_feature"}, {"summary_line"}))[0] == "spec"
+
+
+@pytest.mark.parametrize("detail", [
+    "TypeError: feature.summary_line() got an unexpected keyword argument 'x'\n\ntests/test_feature.py:3: TypeError",
+    "TypeError: summary_line() takes 1 positional argument but 2 were given\n\ntests/test_feature.py:3: TypeError",
+    "NameError: name 'helper' is not defined\n\nimpl/feature.py:9: NameError",
+    "AttributeError: 'dict' object has no attribute 'rounds'\n\ntests/test_feature.py:4: AttributeError",
+])
+def test_not_the_test_files_own_code(detail):
+    """A call into the code under test, an error raised inside it, or a wrong
+    attribute on a value it returned: none is presumed the tester's."""
+    assert classify.own_code_fault(detail, REAL_DECLARED, ({"test_feature"}, {"rnd"})) is None
+
+
+OWN = textwrap.dedent('''
+    import pytest
+    from feature import count_words
+
+    def words(text="a", **extra):
+        return count_words(text, **extra)
+
+    @pytest.mark.parametrize("t", ["a", "b"])
+    def test_helper_misused(t):
+        assert words(text=t, **{"text": "x"}) == {"x": 1}, "one word"
+
+    def test_unbound():
+        assert count_wrds("a") == {"a": 1}, "one word"
+
+    def test_feature_misused():
+        assert count_words("a", "b") == {"a": 1}, "one word"
+
+    def test_fine():
+        assert words("a") == {"a": 1}, "one word"
+''')
+
+
+def test_own_code_on_a_real_report(tmp_path):
+    d = tmp_path
+    (d / "tests").mkdir(); (d / "impl").mkdir()
+    (d / "tests" / "test_feature.py").write_text(OWN)
+    (d / "impl" / "feature.py").write_text(IMPL)
+    subprocess.run([sys.executable, "-m", "pytest", "tests", "-q", "--junit-xml=report.xml", "-p", "no:cacheprovider"],
+                   cwd=d, env=dict(os.environ, PYTHONPATH=str(d / "impl")), capture_output=True, text=True)
+    got = {o.test_id.split("::")[1]: o for o in ratchet.outcomes(str(d / "report.xml"), str(SPEC))}
+    assert got["test_helper_misused[a]"].kind == "contract-tester" and ratchet.own_code(got["test_helper_misused[a]"])
+    assert got["test_unbound"].kind == "contract-tester" and "`count_wrds`" in got["test_unbound"].why
+    assert got["test_feature_misused"].kind == "contract-spec"          # a call into the code: unchanged
+    assert got["test_fine"].kind == "pass"
+    invented = ratchet.Outcome("m::t", "t", "contract-tester", "", "", "Contract never declares `x`")
+    assert not ratchet.own_code(invented)                              # the old tester fault keeps its prompt

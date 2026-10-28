@@ -131,6 +131,18 @@ def rewrite_prompt(house: str, spec: str, rnd: int, unit: str, invented: str) ->
             f"Print ONLY that one function.")
 
 
+def own_code_prompt(house: str, spec: str, rnd: int, unit: str) -> str:
+    """The test file's own code raised the error (Wrong-Tests box 1). The tester
+    is told only that the test could not run: no cause, no failure text, no
+    helper name, so the information budget (AGENTS.md rule 3) is unchanged."""
+    return (f"{tests_prompt(house, spec)}\n\n--- Round {rnd} ---\n"
+            f"One of your tests, `{unit}`, could not run.\n"
+            f"Write a replacement for `{unit}` only: one pytest function with exactly that name, testing what "
+            f"its name says, from the spec alone, using only names the Contract declares. Put any imports and "
+            f"any helper it needs inside the function body.\n"
+            f"Print ONLY that one function.")
+
+
 def judged_prompt(house: str, spec: str, rnd: int, unit: str) -> str:
     """Andrew read this test and judged it wrong. The tester gets that fact and the
     spec, nothing about how the test failed or what the code did."""
@@ -162,6 +174,12 @@ def whole_file_prompt(house: str, spec: str, rnd: int, invented: str) -> str:
     return (f"{tests_prompt(house, spec)}\n\n--- Round {rnd} ---\n"
             f"Your test file used the name `{invented}`, which the Contract does not declare, so none of it ran.\n"
             f"Write the whole test file again, using only names the Contract declares.")
+
+
+def own_code_file_prompt(house: str, spec: str, rnd: int) -> str:
+    return (f"{tests_prompt(house, spec)}\n\n--- Round {rnd} ---\n"
+            f"Your test file could not run.\n"
+            f"Write the whole test file again, from the spec alone, using only names the Contract declares.")
 
 
 def invented_name(o: ratchet.Outcome) -> str:
@@ -426,8 +444,9 @@ def loop(ctx: dict) -> dict:
         tester_faults = [o for o in results if o.kind == "contract-tester"]
         whole = [o for o in tester_faults if o.unit == ""]
         if whole:
-            t = call_agent("tester", whole_file_prompt(house, spec, rnd, invented_name(whole[0])), rnd,
-                           "whole_file", house, spec).result()
+            prompt = (own_code_file_prompt(house, spec, rnd) if ratchet.own_code(whole[0])
+                      else whole_file_prompt(house, spec, rnd, invented_name(whole[0])))
+            t = call_agent("tester", prompt, rnd, "whole_file", house, spec).result()
             s["logs"].append({"round": rnd, "role": "tester", "n": 1, "err": t["err"]})
             s.setdefault("ledger", []).append(t["ledger"])
             if t["rc"] != 0:
@@ -436,8 +455,9 @@ def loop(ctx: dict) -> dict:
         else:
             for unit in sorted({o.unit for o in tester_faults}):
                 o = next(x for x in tester_faults if x.unit == unit)
-                t = call_agent("tester", rewrite_prompt(house, spec, rnd, unit, invented_name(o)), rnd,
-                               "rewrite", house, spec).result()
+                prompt = (own_code_prompt(house, spec, rnd, unit) if ratchet.own_code(o)
+                          else rewrite_prompt(house, spec, rnd, unit, invented_name(o)))
+                t = call_agent("tester", prompt, rnd, "rewrite", house, spec).result()
                 s["logs"].append({"round": rnd, "role": "tester", "n": len(s["logs"]) + 1, "err": t["err"]})
                 s.setdefault("ledger", []).append(t["ledger"])
                 if t["rc"] != 0:

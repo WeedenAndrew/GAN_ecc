@@ -113,7 +113,81 @@ def declared_names(spec_path: str | None) -> set[str] | None:
     return names or None
 
 
-def attribute_contract(detail: str, declared: set[str] | None) -> tuple[str, str]:
+# The start of `why` for a failure raised by the test file's own code. rounds.py
+# reads it to pick the rewrite prompt, so it is a constant, not prose to edit.
+OWN_CODE = "raised by the test file's own code"
+
+# A call that did not fit its signature: `rnd() got multiple values for keyword
+# argument 'round'`. Python 3.13 names the defining module (`test_feature.rnd()`);
+# older versions give the bare name.
+_CALLED = re.compile(r"(?<![\w.])([A-Za-z_][\w.]*)\(\) (?:got |missing |takes )")
+_NOT_DEFINED = re.compile(r"\bname ['\"]([A-Za-z_]\w*)['\"] is not defined")
+# pytest ends each traceback entry with `path:line: ...`; the last is where the
+# exception was raised.
+_LOCATION = re.compile(r"^(\S[^\n]*?\.py):\d+: \w+\s*$", re.M)
+_TEST_MODULE = re.compile(r"^(?:test_\w*|\w+_test)$")
+
+
+def test_file_defs(tests_dir: str | Path | None) -> tuple[set[str], set[str]]:
+    """(module names, function and class names) of the test files in tests_dir.
+    Empty when the folder is missing or a file does not parse."""
+    modules: set[str] = set()
+    names: set[str] = set()
+    folder = Path(tests_dir) if tests_dir else None
+    if not folder or not folder.is_dir():
+        return modules, names
+    import ast
+    for f in sorted(folder.glob("*.py")):
+        modules.add(f.stem)
+        try:
+            tree = ast.parse(f.read_text(encoding="utf-8", errors="ignore"))
+        except SyntaxError:
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                names.add(node.name)
+    return modules, names
+
+
+def _raised_in_tests(detail: str) -> bool:
+    locs = _LOCATION.findall(detail)
+    return bool(locs) and "tests" in re.split(r"[\\/]", locs[-1])[:-1]
+
+
+def own_code_fault(detail: str, declared: set[str] | None,
+                   tests: tuple[set[str], set[str]] | None = None) -> str | None:
+    """The `why` when the test file's own code raised this contract failure, else None.
+
+    Two cases, and only these, because only these cannot be the builder's:
+      - a call to a function the test file defines did not fit that function's
+        own signature (the real case, 2026-10-28: the helper `rnd()` was given
+        `round` twice). The builder cannot call a function in the test file.
+      - the test file used a name it never defined or imported (NameError, last
+        frame in tests/). A name the builder fails to export is an ImportError
+        or a module AttributeError, which the rules below already handle.
+    A wrong attribute on a value is NOT counted: the value may come from the
+    code under test, so that stays with the old presumption.
+    """
+    modules, names = tests or (set(), set())
+    m = _CALLED.search(detail)
+    if m and "TypeError" in detail:
+        mod, _, func = m.group(1).rpartition(".")
+        if mod:
+            base = mod.rsplit(".", 1)[-1]
+            own = base in modules or bool(_TEST_MODULE.match(base))
+        else:
+            own = func in names and func not in (declared or set())
+        if own:
+            return (f"{OWN_CODE}: `{func}()` is defined by the test file, "
+                    f"and the test called it in a way its own definition does not accept")
+    n = _NOT_DEFINED.search(detail)
+    if n and "NameError" in detail and _raised_in_tests(detail):
+        return f"{OWN_CODE}: it uses `{n.group(1)}`, which the test file never defines or imports"
+    return None
+
+
+def attribute_contract(detail: str, declared: set[str] | None,
+                       tests: tuple[set[str], set[str]] | None = None) -> tuple[str, str]:
     """Whose fault is this contract failure?
 
     classify.py originally reported every contract failure as spec ambiguity.
@@ -121,7 +195,13 @@ def attribute_contract(detail: str, declared: set[str] | None) -> tuple[str, str
     a name the Contract never declared and AGENTS.md explicitly forbids
     inventing. That is not a vague spec — that is an agent ignoring a rule it
     was given, and the remedies are opposite.
+
+    `tests` is test_file_defs() of the run's tests folder. Without it, the
+    3.13 module prefix still identifies a test-file function.
     """
+    own = own_code_fault(detail, declared, tests)
+    if own:
+        return "tester", own
     if declared is None:
         return "spec", "no spec supplied - cannot attribute"
 
@@ -238,6 +318,8 @@ def attribution_report(xml_path: str, spec_path: str | None) -> str:
              "-" * 62,
              f"    Contract declares: {', '.join(sorted(declared))}"]
 
+    # The tests sit beside the report, as rounds.py and quest.sh lay a run out.
+    tests = test_file_defs(Path(xml_path).parent / "tests")
     tree = ET.parse(xml_path)
     found = False
     for case in tree.iter("testcase"):
@@ -252,13 +334,16 @@ def attribution_report(xml_path: str, spec_path: str | None) -> str:
         # the generic "collection failure"; the name is in the traceback text.
         if node.tag != "error" and not _is_contract_failure(_first_line(detail)):
             continue
-        who, why = attribute_contract(detail, declared)
+        who, why = attribute_contract(detail, declared, tests)
         if who == "spec":
             continue
         found = True
         name = f"{case.get('classname', '')}::{case.get('name', '')}".lstrip(":")
         lines += [f"", f"    {who.upper()}: {name}", f"      {why}"]
-        if who == "tester":
+        if who == "tester" and why.startswith(OWN_CODE):
+            lines.append("      The test is rewritten from the spec alone.")
+            lines.append("      This one SHOULD count against the tester.")
+        elif who == "tester":
             lines.append("      AGENTS.md: 'if the Contract does not name it, it does not exist'")
             lines.append("      This one SHOULD count against the tester.")
 

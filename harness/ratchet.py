@@ -66,6 +66,7 @@ def exc_type(raw: str) -> str:
 
 def outcomes(report_xml: str, spec_path: str) -> list[Outcome]:
     declared = classify.declared_names(spec_path)
+    tests = classify.test_file_defs(Path(report_xml).parent / "tests")   # the run's own test files
     out: list[Outcome] = []
     for case in ET.parse(report_xml).iter("testcase"):
         classname, name = case.get("classname", ""), case.get("name", "")
@@ -84,10 +85,15 @@ def outcomes(report_xml: str, spec_path: str) -> list[Outcome]:
         if not contract:
             out.append(Outcome(test_id, unit, "behaviour", exc_type(first), raw))
             continue
-        who, why = classify.attribute_contract(raw, declared)
+        who, why = classify.attribute_contract(raw, declared, tests)
         etype = exc_type(first) if node.tag != "error" else "ImportError"
         out.append(Outcome(test_id, unit, f"contract-{who}", etype, raw, why))
     return out
+
+
+def own_code(o: Outcome) -> bool:
+    """A tester fault raised by the test file's own code (not an invented name)."""
+    return o.kind == "contract-tester" and o.why.startswith(classify.OWN_CODE)
 
 
 # --- what may cross to the builder ---------------------------------------------

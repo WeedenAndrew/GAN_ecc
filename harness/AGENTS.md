@@ -69,7 +69,12 @@ assertion error means it ran and disagreed.
 
 Only a **tester-fault** contract failure regenerates a test, and only that one
 test, from `spec.md` alone (besides Andrew's `test <names>`, above). A **spec-fault** contract failure halts — a human
-edits the spec.
+edits the spec. An error raised by the **test file's own code** is a tester
+fault: a call to a function the test file defines that does not fit its own
+definition, or a name the test file uses but never defines or imports
+(`classify.own_code_fault`). The tester is told only that the test could not
+run. A wrong attribute on a returned value is not counted: the value may come
+from the code under test.
 
 Round 1 is still a v0 run. Record its result before any feedback flows: that is
 the spec-quality number, and it is gone once the sides stop being independent.
