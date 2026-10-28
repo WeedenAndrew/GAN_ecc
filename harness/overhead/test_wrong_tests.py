@@ -41,6 +41,7 @@ def setup(tmp_path: Path) -> tuple[Path, dict]:
                WT_STUB=str(HARNESS / "stub_agent.py"), WT_CASE=str(CASE), WT_SEEN=str(tmp_path / "seen.txt"),
                WT_ROUNDS_PY=str(HARNESS / "rounds.py"), TESTER_EFFORT="medium",
                GAN_BASH=os.environ.get("GAN_BASH", "bash"), GAN_STATE_DIR=str(tmp_path / "state"))
+    env.pop("GAN_READER_CMD", None)          # the drill's agents only, never the shell's
     return specs, env
 
 

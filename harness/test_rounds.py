@@ -56,6 +56,11 @@ def setup(tmp_path: Path, case: str) -> tuple[Path, dict]:
                GAN_BUILDER_CMD=f'{stub} builder "{DRILLS / case}"',
                GAN_BASH=os.environ.get("GAN_BASH", "bash"), STUB_LOG=str(log),
                GAN_STATE_DIR=str(tmp_path / "state"), TMPDIR=str(systmp), TEMP=str(systmp), TMP=str(systmp))
+    # The drill's agents are its own: nothing from the shell that started it. Inside gan.sh (the
+    # codebase gate, 2026-10-28) rounds.sh had exported GAN_TESTER_TICKET=lean, and every drill
+    # that checks a wrong test's ticket failed on the branch.
+    for var in ("GAN_TESTER_TICKET", "GAN_READER_CMD"):
+        env.pop(var, None)
     return spec_dir, env
 
 

@@ -63,6 +63,9 @@ def world(tmp_path, monkeypatch):
     stub = f'"{sys.executable}" "{HERE / "stub_agent.py"}"'
     env = dict(os.environ, GAN_TESTER_CMD=f'{stub} tester "{AGENTS}"', GAN_BUILDER_CMD=f'{stub} builder "{AGENTS}"',
                GAN_BASH=os.environ.get("GAN_BASH", "bash"), STUB_LOG=str(log), GAN_STATE_DIR=str(tmp_path / "state"))
+    for var in ("GAN_TESTER_TICKET", "GAN_READER_CMD"):   # the drill's agents only, never the shell's
+        env.pop(var, None)
+        monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("GAN_BUILDER_CMD", env["GAN_BUILDER_CMD"])
     monkeypatch.setenv("GAN_BASH", env["GAN_BASH"])
     monkeypatch.setenv("STUB_LOG", str(log))
