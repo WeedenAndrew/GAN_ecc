@@ -103,7 +103,8 @@ def test_the_real_runs_get_the_tickets_not_a_given_command(monkeypatch):
         assert env["GAN_LEAN"] == lean and env["TESTER_EFFORT"] == "medium"
         assert "GAN_TESTER_CMD" not in env and "GAN_BUILDER_CMD" not in env
     cmd = W.rounds_cmd(Path("specs/x"))
-    assert cmd[1].endswith("rounds.sh") and cmd[-1] == "--allow-prior-tests"
+    assert cmd[1].endswith("/rounds.sh") and cmd[-1] == "--allow-prior-tests"
+    assert "\\" not in cmd[1] + cmd[2], "rounds.sh's dirname needs forward slashes"
 
 
 def test_lean_and_baseline_alternate_run_by_run(tmp_path):

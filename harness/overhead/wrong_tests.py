@@ -41,7 +41,10 @@ def rounds_cmd(spec_dir: Path) -> list[str]:
     given = os.environ.get("WT_ROUNDS")
     if given:
         return shlex.split(given) + [str(spec_dir)]
-    return [os.environ.get("GAN_BASH", "bash"), str(HARNESS / "rounds.sh"), str(spec_dir), "--allow-prior-tests"]
+    # Forward slashes: rounds.sh finds its own folder with `dirname`, which does not split on `\`
+    # (a Windows path would leave it in the wrong folder, without models.sh).
+    return [os.environ.get("GAN_BASH", "bash"), (HARNESS / "rounds.sh").as_posix(), Path(spec_dir).as_posix(),
+            "--allow-prior-tests"]
 
 
 def run_env(ticket: str) -> dict:
