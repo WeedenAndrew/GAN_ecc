@@ -1,0 +1,1 @@
+a wrong test beside a real bug: test_two_words is replaced, test_punct is confirmed, and test_only_punct's reading checks nothing, so it decides nothing; the builder is told only about the two real failures

@@ -75,6 +75,15 @@ def prompts(log: str, role: str) -> list[str]:
     return [p for p in parts if p.startswith(f"{role} round")]
 
 
+def readings(entries: list[str]) -> list[str]:
+    """The second-reading prompts among a role's prompts (Wrong-Tests box 2)."""
+    return [e for e in entries if "\nWrite the test `" in e]
+
+
+def not_readings(entries: list[str]) -> list[str]:
+    return [e for e in entries if "\nWrite the test `" not in e]
+
+
 def prompt_text(entry: str) -> str:
     """One prompts.log entry -> exactly the prompt the stub was given."""
     body = entry.split(" =====\n", 1)[1]
@@ -118,7 +127,7 @@ def test_case(tmp_path, case):
 
     # Round 1 was recorded on its own, before feedback could flow.
     v0 = json.loads((run / "round-1.v0.json").read_text())
-    assert v0 == summary["rounds"][0]
+    assert v0 == summary["rounds"][0].get("first_grading", summary["rounds"][0])   # before any second reading
 
     # No test text is left on disk between rounds: only the final artefacts.
     assert not list(run.glob("round-*/tests")), "a round's tests stayed on disk"
@@ -213,6 +222,75 @@ def test_own_code_fault_rewrites_that_test_from_the_spec(tmp_path):
     assert len(prompts(log, "builder")) == 1                          # the code was not touched
 
 
+def test_second_reading_replaces_a_wrong_test_with_no_fix_round(tmp_path):
+    """Wrong-Tests box 2, case 1: right code, a wrong test. The fresh reading
+    passes on the code, so the original is replaced and no builder hears of it."""
+    stub = f'"{sys.executable}" "{HERE / "stub_agent.py"}"'
+    p, run, log = run_case(tmp_path, "read-wrong",
+                           GAN_READER_CMD=f'STUB_TAG=reader {stub} tester "{DRILLS / "read-wrong"}"')
+    assert p.returncode == 0, p.stdout + p.stderr
+    tags = [e.split(" =====", 1)[0] for e in prompts(log, "tester")]
+    assert tags == ["tester round 1", "tester round 1 [reader]"], "the reading ran on the reader's command"
+    summary = json.loads((run / "rounds.json").read_text())
+    r1 = summary["rounds"][0]
+    assert r1["second_reading"] == {"replaced": ["test_two_words"], "confirmed": [], "undecided": []}
+    assert r1["first_grading"]["failing"] == {"behaviour": ["test_two_words"]}       # the honest round-1 number
+    assert r1["passed"] == r1["total"] and r1["failing"] == {}
+    assert len(summary["rounds"]) == 1 and len(prompts(log, "builder")) == 1          # no fix round
+    final = (run / "tests" / "test_feature.py").read_text()
+    assert '{"a": 1, "b": 1}' in final and '{"a": 1, "b": 2}' not in final
+    reading = prompt_text(readings(prompts(log, "tester"))[0])
+    assert "Write the test `test_two_words` again, from the spec alone" in reading
+    for leak in ("AssertionError", "'b': 2", "assert count_words", "out[w]", "judged wrong", "failed"):
+        assert leak not in reading, f"the second reading saw more than the spec and the name: {leak}"
+
+
+def test_second_reading_that_fails_too_leaves_it_to_the_builder(tmp_path):
+    """Case 2: wrong code, right tests. Both readings fail as well: the code is
+    wrong, the tests stay as written, and the builder gets its round as before."""
+    p, run, log = run_case(tmp_path, "read-confirms")
+    assert p.returncode == 0, p.stdout + p.stderr
+    summary = json.loads((run / "rounds.json").read_text())
+    assert summary["rounds"][0]["second_reading"] == {"replaced": [], "confirmed": ["test_only_punct", "test_punct"],
+                                                      "undecided": []}
+    final = (run / "tests" / "test_feature.py").read_text()
+    assert final == (DRILLS / "read-confirms" / "tester_1.py").read_text()            # nothing replaced
+    b2 = prompts(log, "builder")[1]
+    assert "- test_punct - AssertionError" in b2 and "- test_only_punct - AssertionError" in b2
+
+
+def test_second_reading_in_a_mixed_round(tmp_path):
+    """Case 3: a wrong test beside a real bug, and one reading with no answer.
+    Only the wrong test is replaced; the builder hears only of the real failures."""
+    p, run, log = run_case(tmp_path, "read-mixed")
+    assert p.returncode == 0, p.stdout + p.stderr
+    summary = json.loads((run / "rounds.json").read_text())
+    r1 = summary["rounds"][0]
+    assert r1["second_reading"] == {"replaced": ["test_two_words"], "confirmed": ["test_punct"],
+                                    "undecided": ["test_only_punct"]}      # its reading checks nothing
+    assert r1["failing"] == {"behaviour": ["test_punct", "test_only_punct"]}
+    # graded on exactly the tests kept: the confirmed reading's two cases are not counted
+    assert r1["total"] == r1["first_grading"]["total"] and r1["passed"] == r1["first_grading"]["passed"] + 1
+    b2 = prompts(log, "builder")[1]
+    assert "test_punct" in b2 and "test_only_punct" in b2 and "test_two_words" not in b2
+    assert len(readings(prompts(log, "tester"))) == 3                                 # each read once, in round 1
+    final = (run / "tests" / "test_feature.py").read_text()
+    import ratchet
+    a, b = ratchet.unit_hashes((DRILLS / "read-mixed" / "tester_1.py").read_text()), ratchet.unit_hashes(final)
+    assert {u for u in a if a[u] != b.get(u)} == {"test_two_words"}
+
+
+def test_the_reader_runs_at_medium_effort_or_higher(monkeypatch):
+    import rounds
+    monkeypatch.delenv("GAN_READER_CMD", raising=False)
+    monkeypatch.setenv("GAN_TESTER_CMD", "claude -p --model m --effort low --output-format json")
+    assert rounds.reader_cmd() == "claude -p --model m --effort medium --output-format json"
+    monkeypatch.setenv("GAN_TESTER_CMD", "claude -p --effort high")
+    assert rounds.reader_cmd() == "claude -p --effort high"
+    monkeypatch.setenv("GAN_READER_CMD", "my reader")
+    assert rounds.reader_cmd() == "my reader"
+
+
 def test_andrew_judged_tests_are_rewritten_from_the_spec_only(tmp_path):
     """Overseer box 2's rule-2 exception: `test <names>` at a sign-off rewrites only
     those failing behaviour tests, from the spec alone, and the builder is not fed them."""
@@ -222,7 +300,10 @@ def test_andrew_judged_tests_are_rewritten_from_the_spec_only(tmp_path):
     assert summary["decisions"] == [{"round": 2, "rewrite": ["test_two_words"], "by": "Andrew"}], \
         "Andrew's decision is in the record"
     assert len(prompts(log, "builder")) == 1, "the builder is not called for a test judged wrong"
-    tester = prompts(log, "tester")
+    # The second reading came first and had no answer (the stub has none), so it
+    # decided nothing and Andrew's sign-off stayed the fallback.
+    assert summary["rounds"][0]["second_reading"] == {"replaced": [], "confirmed": [], "undecided": ["test_two_words"]}
+    tester = not_readings(prompts(log, "tester"))
     assert len(tester) == 2, "round 1's tests, then one rewrite"
     rewrite = prompt_text(tester[1])
     assert "`test_two_words`, was read by Andrew against the spec and judged wrong" in rewrite
@@ -235,7 +316,7 @@ def test_a_judged_name_that_is_not_failing_halts(tmp_path):
     p, run, log = run_case(tmp_path, "judged-bad")
     summary = json.loads((run / "rounds.json").read_text())
     assert summary["verdict"] == "HALT" and "not failing behaviour tests in this round: test_nope" in summary["reason"]
-    assert len(prompts(log, "tester")) == 1 and len(prompts(log, "builder")) == 1, "nothing was rewritten"
+    assert len(not_readings(prompts(log, "tester"))) == 1 and len(prompts(log, "builder")) == 1, "nothing was rewritten"
 
 
 def test_stall_counts_builder_rounds(tmp_path):
@@ -243,6 +324,8 @@ def test_stall_counts_builder_rounds(tmp_path):
     summary = json.loads((run / "rounds.json").read_text())
     assert "test_case" in summary["reason"]
     assert len(prompts(log, "builder")) == 3
+    first = summary["rounds"][0]["second_reading"]["undecided"]
+    assert len(readings(prompts(log, "tester"))) == len(first) > 0, "each test is read once per run, not every round"
 
 
 def test_regression_in_frozen_test_is_the_builders(tmp_path):
@@ -252,7 +335,9 @@ def test_regression_in_frozen_test_is_the_builders(tmp_path):
     summary = json.loads((run / "rounds.json").read_text())
     assert summary["rounds"][2]["failing"] == {"behaviour": ["test_not_string"]}
     assert "test_not_string" in summary["frozen"]
-    assert len(prompts(log, "tester")) == 1
+    assert len(not_readings(prompts(log, "tester"))) == 1
+    assert "test_not_string" not in summary["rounds"][2].get("second_reading", {}).get("undecided", []), \
+        "a frozen test is not read again: its failure is the code's"
     assert "- test_not_string - Failed" in prompts(log, "builder")[3]
 
 
@@ -378,7 +463,9 @@ def test_kill_mid_round_then_resume_matches(tmp_path):
     a = json.loads((run / "rounds.json").read_text()); b = json.loads((run_whole / "rounds.json").read_text())
     assert a == b
     # round 2 was redone from its start: the builder was asked again, the tester never
-    assert len(prompts(log.read_text(), "builder")) == 3 and len(prompts(log.read_text(), "tester")) == 1
+    assert len(prompts(log.read_text(), "builder")) == 3 and len(not_readings(prompts(log.read_text(), "tester"))) == 1
+    # round 1's second readings ran once, before the save, and were not run again on resume
+    assert len(readings(prompts(log.read_text(), "tester"))) == len(b["rounds"][0]["second_reading"]["undecided"]) > 0
 
 
 def test_resume_refuses_with_nothing_saved(tmp_path):

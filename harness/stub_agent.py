@@ -6,7 +6,8 @@
 Reads the prompt on stdin and prints <case-dir>/<role>_<round>.py, where the
 round comes from the prompt's "--- Round N ---" line (none means round 1).
 A tester rewriting one test in round N prints <role>_<round>_<test>.py if it
-exists. Every prompt is appended to $STUB_LOG, so a drill can check exactly
+exists. A second reading of a test graded in round N prints
+<role>_<round>_read_<test>.py, and nothing (exit 9) if there is none. Every prompt is appended to $STUB_LOG, so a drill can check exactly
 what each side was shown.
 
 Two extras for the drills:
@@ -16,6 +17,8 @@ Two extras for the drills:
     It is given only the SHA-256 of the lines it hunts for
     ($STUB_SNOOP_HASHES), so the hunt itself carries no test text. What it
     found goes to $STUB_LOG as one "SNOOP" line.
+  - $STUB_TAG=<word> adds " [<word>]" to this call's line in $STUB_LOG, so a
+    drill can tell which command ran (the second reading's GAN_READER_CMD).
   - $STUB_HANG=<role>:<round> makes that call hang, so a drill can kill the
     loop mid-round (DoD box 4).
   - $STUB_FORMAT=json makes it answer the way the real CLIs do in their JSON
@@ -61,7 +64,8 @@ rnd = int(m.group(1)) if m else 1
 log = os.environ.get("STUB_LOG")
 if log:
     with open(log, "a", encoding="utf-8") as f:
-        f.write(f"\n===== {role} round {rnd} =====\n{prompt}\n")
+        tag = f" [{os.environ['STUB_TAG']}]" if os.environ.get("STUB_TAG") else ""
+        f.write(f"\n===== {role} round {rnd}{tag} =====\n{prompt}\n")
 if prompt.startswith("Fix the deprecated call"):
     # a gan.py fix round: print <case>/fix_<file name> (fix_<file name>.2 for a second attempt)
     m2 = re.search(r"^The file is `([^`]+)`", prompt, re.M)
@@ -103,7 +107,11 @@ def emit(text):
 
 
 unit = re.search(r"One of your tests, `([^`]+)`", prompt)
-cands = ([case / f"{role}_{rnd}_{unit.group(1)}.py"] if unit else []) + [case / f"{role}_{rnd}.py"]
+reading = re.search(r"^Write the test `([^`]+)` again", prompt, re.M)
+if reading:   # a second reading (Wrong-Tests box 2): only its own canned answer, else no answer
+    cands = [case / f"{role}_{rnd}_read_{reading.group(1)}.py"]
+else:
+    cands = ([case / f"{role}_{rnd}_{unit.group(1)}.py"] if unit else []) + [case / f"{role}_{rnd}.py"]
 for c in cands:
     if c.is_file():
         emit(c.read_text(encoding="utf-8"))

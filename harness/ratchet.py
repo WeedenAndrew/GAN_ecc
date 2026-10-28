@@ -214,6 +214,33 @@ def splice(test_source: str, unit: str, replacement: str) -> str:
     return "\n".join(out) + "\n"
 
 
+def asserts_something(replacement: str) -> bool:
+    """Does this test check anything: an assert, or a pytest.raises? A second
+    reading that checks nothing would pass on any code, so it decides nothing."""
+    try:
+        tree = ast.parse(replacement)
+    except SyntaxError:
+        return False
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Assert):
+            return True
+        if isinstance(n, ast.Attribute) and n.attr == "raises" and isinstance(n.value, ast.Name) and n.value.id == "pytest":
+            return True
+    return False
+
+
+def reading_verdict(unit: str, results: list[Outcome]) -> str:
+    """A second reading's test against the same code: 'replaced' when every case of
+    it passed (the original test was wrong), 'confirmed' when one failed on
+    behaviour (the code is wrong), 'undecided' otherwise (it could not run)."""
+    kinds = {o.kind for o in results if o.unit == unit}
+    if kinds == {"pass"}:
+        return "replaced"
+    if "behaviour" in kinds:
+        return "confirmed"
+    return "undecided"
+
+
 # --- deciding ---------------------------------------------------------------------------
 
 def decide(rnd: int, results: list[Outcome], ifc_blocked: bool, frozen_units: set[str],

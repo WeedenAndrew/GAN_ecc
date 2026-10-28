@@ -244,3 +244,28 @@ def test_own_code_on_a_real_report(tmp_path):
     assert got["test_fine"].kind == "pass"
     invented = ratchet.Outcome("m::t", "t", "contract-tester", "", "", "Contract never declares `x`")
     assert not ratchet.own_code(invented)                              # the old tester fault keeps its prompt
+
+
+# --- Wrong-Tests box 2: the second reading ---------------------------------------------
+
+@pytest.mark.parametrize("src,ok", [
+    ("def test_a():\n    assert 1 == 1, 'x'\n", True),
+    ("def test_a():\n    import pytest\n    with pytest.raises(ValueError):\n        int('x')\n", True),
+    ("def test_a():\n    pass\n", False),
+    ("def test_a():\n    print('looks busy')\n", False),
+    ("def test_a(:\n", False),
+])
+def test_a_reading_must_check_something(src, ok):
+    assert ratchet.asserts_something(src) is ok
+
+
+def test_reading_verdict():
+    def o(unit, kind):
+        return ratchet.Outcome(f"m::{unit}", unit, kind, "", "")
+    res = [o("test_a", "pass"), o("test_a", "pass"), o("test_b", "pass"), o("test_b", "behaviour"),
+           o("test_c", "contract-tester"), o("test_d", "behaviour")]
+    assert ratchet.reading_verdict("test_a", res) == "replaced"
+    assert ratchet.reading_verdict("test_b", res) == "confirmed"     # one case failing is enough
+    assert ratchet.reading_verdict("test_c", res) == "undecided"     # could not run: decides nothing
+    assert ratchet.reading_verdict("test_d", res) == "confirmed"
+    assert ratchet.reading_verdict("test_e", res) == "undecided"     # not in the report at all

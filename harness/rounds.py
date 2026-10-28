@@ -143,6 +143,27 @@ def own_code_prompt(house: str, spec: str, rnd: int, unit: str) -> str:
             f"Print ONLY that one function.")
 
 
+def reading_prompt(house: str, spec: str, rnd: int, unit: str) -> str:
+    """The second, independent reading (Wrong-Tests box 2): a fresh tester call
+    gets the spec and the test's name, as the human path does, and nothing about
+    the failure, the first test or the code."""
+    return (f"{tests_prompt(house, spec)}\n\n--- Round {rnd} ---\n"
+            f"Write the test `{unit}` again, from the spec alone: one pytest function with exactly that name, "
+            f"testing what its name says, using only names the Contract declares. Check every expected value "
+            f"against the spec. Put any imports and any helper it needs inside the function body.\n"
+            f"Print ONLY that one function.")
+
+
+def reader_cmd() -> str:
+    """The second reading's command: GAN_READER_CMD, or the tester's command at
+    medium effort or higher. 3 of the 4 hand-computed slips in the lean record
+    were at low effort (Lean-Agents.md:373-382), so a low effort is raised."""
+    explicit = os.environ.get("GAN_READER_CMD")
+    if explicit:
+        return explicit
+    return re.sub(r"--effort\s+(?:low|minimal)\b", "--effort medium", os.environ["GAN_TESTER_CMD"])
+
+
 def judged_prompt(house: str, spec: str, rnd: int, unit: str) -> str:
     """Andrew read this test and judged it wrong. The tester gets that fact and the
     spec, nothing about how the test failed or what the code did."""
@@ -190,12 +211,13 @@ def invented_name(o: ratchet.Outcome) -> str:
 # --- the tasks: the only places with side effects ------------------------------------------
 
 @task
-def call_agent(role: str, prompt: str, rnd: int, call: str, house: str, spec: str, prev_code: str = "") -> dict:
+def call_agent(role: str, prompt: str, rnd: int, call: str, house: str, spec: str, prev_code: str = "",
+               reader: bool = False) -> dict:
     """Run one agent's CLI in an empty directory. Prompt on stdin, code on stdout.
     Its environment has none of the loop's variables (sealed.agent_env).
     Returns, beside the output, one ledger row: the prompt's size by part, and
     the CLI's own token report when it gives one (ledger.py). Numbers only."""
-    cmd = os.environ["GAN_TESTER_CMD" if role == "tester" else "GAN_BUILDER_CMD"]
+    cmd = reader_cmd() if reader else os.environ["GAN_TESTER_CMD" if role == "tester" else "GAN_BUILDER_CMD"]
     shell = os.environ.get("GAN_BASH", "bash")
     box = tempfile.mkdtemp(prefix=f"gan-{role}-")
     try:
@@ -240,10 +262,10 @@ def clear_round(rdir: Path) -> list[str]:
 
 
 @task
-def grade(ctx: dict, rnd: int, tests: str, impl: str) -> dict:
+def grade(ctx: dict, rnd: int, tests: str, impl: str, what: str = "grading") -> dict:
     """Write the round to disk, gate it, grade it, read the report, then take
     everything but the code off the disk again. No agent runs meanwhile."""
-    banner(f"round {rnd}: IFC gate and grading (tooling only)")
+    banner(f"round {rnd}: IFC gate and {what} (tooling only)")
     run = Path(ctx["run_dir"]); rdir = run / f"round-{rnd}"
     (rdir / "tests").mkdir(parents=True, exist_ok=True); (rdir / "impl").mkdir(parents=True, exist_ok=True)
     (rdir / "tests" / "test_feature.py").write_text(tests, encoding="utf-8")
@@ -364,6 +386,65 @@ def loop(ctx: dict) -> dict:
                      "logs": s.get("logs", [])}).result()
         return summary
 
+    def read_again(rnd: int, results: list, g: dict) -> tuple[list, dict, dict | None, str | None]:
+        """Wrong-Tests box 2: before any fix round, every failing behaviour test is
+        written again by a fresh tester call that sees only the spec and its name.
+        The new test passes on the same code: the original was wrong, and is
+        replaced and sent to no builder. It fails too: the code is wrong, and the
+        builder gets its round as now. Anything else decides nothing.
+        Each test is read once per run. Not read: a frozen test (it passed before,
+        so a failure now is the code's), a method in a class (the loop cannot
+        splice one), and a round that halts anyway (a spec fault, an IFC block).
+        -> (results, grading, the record or None, a halt reason or None)."""
+        if g["ifc_blocked"] or any(o.kind == "contract-spec" for o in results):
+            return results, g, None, None
+        done = s.setdefault("read", [])
+        units = sorted({o.unit for o in results if o.kind == "behaviour" and o.unit and "." not in o.unit
+                        and o.unit not in s["frozen"] and o.unit not in done})
+        if not units:
+            return results, g, None, None
+        note(f"round {rnd}: second reading of {', '.join(units)}, from the spec alone").result()
+        rec: dict = {"replaced": [], "confirmed": [], "undecided": []}
+        candidate, new = s["tests"], {}
+        for unit in units:
+            done.append(unit)
+            t = call_agent("tester", reading_prompt(house, spec, rnd, unit), rnd, "second_reading",
+                           house, spec, reader=True).result()
+            s["logs"].append({"round": rnd, "role": "tester", "n": len(s["logs"]) + 1, "err": t["err"]})
+            s.setdefault("ledger", []).append(t["ledger"])
+            code = strip_fences(t["out"]) if t["rc"] == 0 else ""
+            try:
+                if not ratchet.asserts_something(code):
+                    raise ValueError("it checks nothing")
+                candidate = ratchet.splice(candidate, unit, code)
+                new[unit] = code
+            except (ValueError, SyntaxError, KeyError):
+                rec["undecided"].append(unit)
+        if not new:
+            return results, g, rec, None
+        g2 = grade(ctx, rnd, candidate, s["impl"], "the second reading's grading").result()
+        if g2["leftover"]:
+            return results, g, rec, f"harness: grading left files it could not remove: {g2['leftover']}"
+        res2 = [ratchet.Outcome(**o) for o in (g2["results"] or [])]
+        for unit in sorted(new):
+            v = ratchet.reading_verdict(unit, res2) if g2["results"] and not g2["ifc_blocked"] else "undecided"
+            rec[v].append(unit)
+        if not rec["replaced"]:
+            return results, g, rec, None
+        final = s["tests"]
+        for unit in rec["replaced"]:
+            final = ratchet.splice(final, unit, new[unit])
+        if final != candidate:         # some new tests were kept out: grade exactly what stays
+            g2 = grade(ctx, rnd, final, s["impl"], "grading with the replaced tests").result()
+            if g2["leftover"]:
+                return results, g, rec, f"harness: grading left files it could not remove: {g2['leftover']}"
+            if g2["results"] is None:
+                return results, g, rec, f"round {rnd} could not be graded after the second reading"
+        s["tests"] = final
+        note(f"round {rnd}: the second reading passed on the code, so these tests were wrong and are "
+             f"replaced: {', '.join(rec['replaced'])}").result()
+        return [ratchet.Outcome(**o) for o in g2["results"]], g2, rec, None
+
     if ctx.get("resume"):
         s = copy.deepcopy(ctx["resume"])
         note(f"resumed: round {s['rnd']} was the last one saved; its sign-off is asked again").result()
@@ -389,12 +470,19 @@ def loop(ctx: dict) -> dict:
             if g["results"] is None:
                 return stop("AGENT", f"round {s['rnd']} could not be graded:\n{g['classify']}", s, g)
             results = [ratchet.Outcome(**o) for o in g["results"]]
-            s["history"].append(summarise(s["rnd"], g, s.get("actions", [])))
-            s["actions"] = []
+            first = summarise(s["rnd"], g, s.get("actions", []))
             if s["rnd"] == 1:
                 # Recorded before any feedback flows: the spec-quality number (BUILD-V1.md).
                 s["round1_classify"] = g["classify"]
-                record(ctx, "round-1.v0.json", s["history"][0]).result()
+                record(ctx, "round-1.v0.json", first).result()
+            results, g, reading, halt = read_again(s["rnd"], results, g)
+            if halt:
+                return stop("HALT", halt, s, g)
+            entry = summarise(s["rnd"], g, s.get("actions", [])) if reading else first
+            if reading:
+                entry.update(first_grading=first, second_reading=reading)
+            s["history"].append(entry)
+            s["actions"] = []
             broken = ratchet.check_freeze(s["frozen"], s["tests"])
             if broken:   # the loop's own bug, never an agent's: stop loudly
                 return stop("HALT", f"harness bug: frozen tests changed: {broken}", s, g)

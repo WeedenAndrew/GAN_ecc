@@ -164,8 +164,12 @@ def test_a_stopped_spec_resumes_on_its_own_branch(world, monkeypatch):
     assert "(resumed)" in record and "## Gate: PASSED" in record
     prompts = world["log"].read_text()
     assert "--- Round 2 ---" in prompts, "the resumed run reached round 2's builder"
-    assert prompts.count("===== tester round 1 =====") == 1, \
+    tester1 = [e for e in prompts.split("\n===== ") if e.startswith("tester round 1 =====")]
+    readings = [e for e in tester1 if "\nWrite the test `" in e]     # Wrong-Tests box 2's second readings
+    assert len(tester1) - len(readings) == 1, \
         "round 1's tester ran once: the resume continued the run rather than starting over"
+    read = [e.split("\nWrite the test `", 1)[1].split("`", 1)[0] for e in readings]
+    assert read and len(read) == len(set(read)), "each failing test was read once, before the stop, not again on resume"
 
 
 def test_resume_refuses_what_it_cannot_continue(world, capsys):

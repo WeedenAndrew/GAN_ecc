@@ -31,6 +31,23 @@ code did. The builder is not fed their failures. The decision is recorded in
 exists because in eight real runs every round-1 failure was a wrong test
 (Lean-Agents).
 
+**The second exception: the second reading** (signed with Wrong-Tests' DoD,
+2026-10-28). Right after grading, before any fix round, each failing
+behaviour test is written again by a fresh tester call that gets only the
+spec and the test's name, at medium effort or higher (`reading_prompt`,
+`reader_cmd`). The new test is graded against the same code:
+- it passes: the original was wrong. It is replaced, recorded in
+  `rounds.json` (`second_reading`), and its failure reaches no builder;
+- it fails too: the code is wrong, and the builder gets its round as before;
+- anything else (no answer, a test that checks nothing, one that cannot run)
+  decides nothing, and the round goes on as before.
+Each test is read once per run. A frozen test is never read again: its
+failure is the code's. The risk it accepts: a reading kept because it passes
+could agree with wrong code. The reader never sees the code, so that takes the
+reader and the builder making the same mistake from the spec independently;
+and the spec anchors and the mutation score still grade the finished tests
+(Quest-Checks). Andrew's `test <names>` stays the fallback at the sign-off.
+
 **3. The information budget.**
 
 | Side | May see on a later round | Never sees |
