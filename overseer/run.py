@@ -832,7 +832,10 @@ def summary_of(rj: Path) -> dict:
                "ifc_blocked": h.get("ifc_blocked"),
                "failing": {str(k): [str(n) for n in v] for k, v in (h.get("failing") or {}).items()}}
               for h in raw.get("rounds") or []]
-    return {"verdict": str(raw.get("verdict", "")), "reason": reason, "rounds": rounds}
+    # Wrong-Tests box 3: the wrong tests the loop caught, as names and labels only.
+    wrong = [{k: str(w.get(k, "")) for k in ("name", "round", "how", "ticket", "effort")}
+             for w in raw.get("wrong_tests") or [] if isinstance(w, dict)]
+    return {"verdict": str(raw.get("verdict", "")), "reason": reason, "rounds": rounds, "wrong_tests": wrong}
 
 
 def run_gan(job: Job, resume: bool = False, answers: str = "") -> Outcome:
@@ -849,6 +852,10 @@ def run_gan(job: Job, resume: bool = False, answers: str = "") -> Outcome:
     job.state["branches_before"] = None
     rj = folder / "run" / "rounds.json"
     rounds = summary_of(rj) if rj.is_file() and rj.stat().st_mtime >= started - 1 else None
+    if rounds and rounds["wrong_tests"]:
+        log.line("wrong tests the loop caught: " + "; ".join(
+            f"{one_line(w['name'], 80)} ({w['how']}, round {w['round']}; tester {w['ticket']}, effort {w['effort']})"
+            for w in rounds["wrong_tests"]))
     qj = folder / "run" / "quest.json"
     quest = quest_of(qj) if qj.is_file() and qj.stat().st_mtime >= started - 1 else None
     out = classify(r.returncode, r.stdout, r.stderr, rounds, quest)

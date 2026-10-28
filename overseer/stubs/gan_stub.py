@@ -110,7 +110,11 @@ def rounds(verdict, reason, history):
         rep = (fixture / "report.xml").read_text(encoding="utf-8")
         (spec / "run" / "report.xml").write_text(rep.replace("'b': 2", f"'{MT}': 2"), encoding="utf-8")
         (spec / "run" / "impl" / "feature.py").write_text(f"def count_words(text):\n    return {{}}  # {MC}\n")
-    (spec / "run" / "rounds.json").write_text(json.dumps({"verdict": verdict, "reason": reason, "rounds": history}))
+    rj = {"verdict": verdict, "reason": reason, "rounds": history}
+    if mode == "caught":   # Wrong-Tests box 3: the loop caught a wrong test on its own (plus a field it never writes)
+        rj["wrong_tests"] = [{"name": "test_two_words", "round": 1, "how": "second reading", "ticket": "lean",
+                              "effort": "low", "source": f"assert count_words('a b') == 2  # {MT}"}]
+    (spec / "run" / "rounds.json").write_text(json.dumps(rj))
 
 
 def leak():
@@ -131,6 +135,7 @@ r1 = lambda failing: [{"round": 1, "ifc_blocked": False, "passed": 4, "total": 5
 r2 = [{"round": 1, "ifc_blocked": False, "passed": 4, "total": 5, "failing": {"behaviour": ["test_x"]}},
       {"round": 2, "ifc_blocked": False, "passed": 4, "total": 5, "failing": {"behaviour": ["test_x"]}}]
 done = {"passed": ("PASS", "every test green in round 1", r1({})),
+        "caught": ("PASS", "every test green in round 1", r1({})),
         "wrong": ("STOPPED", "Andrew stopped the run after round 1", r1({"behaviour": ["test_two_words"]})),
         "stopped": ("STOPPED", "Andrew stopped the run after round 2", r2),
         "stopped1": ("STOPPED", "Andrew stopped the run after round 1",
@@ -169,7 +174,7 @@ if mode in ("anchor", "weak"):
     (run / "quest.json").write_text(json.dumps(q))
     banner(f"STOPPED: branch {branch}")
     sys.exit(1)
-if mode == "passed":
+if mode in ("passed", "caught"):
     banner(f"PASSED: branch {branch}")
     say("run record: C:/x/harness/plans/GAN_ecc/1/run-1.md")
     sys.exit(0)

@@ -48,6 +48,13 @@ reader and the builder making the same mistake from the spec independently;
 and the spec anchors and the mutation score still grade the finished tests
 (Quest-Checks). Andrew's `test <names>` stays the fallback at the sign-off.
 
+**Every wrong test caught is recorded** (Wrong-Tests box 3) in `rounds.json`
+(`wrong_tests`): its name, the round it was wrong in, how it was caught
+(`test-file error`, `invented name`, `second reading` or `Andrew`), and the
+ticket and effort of the tester that wrote it (`GAN_TESTER_TICKET`, set by
+rounds.sh: `lean`, `baseline`, or `given` for a command passed in). Names and
+labels only, never a test's source. The overseer logs the list.
+
 **3. The information budget.**
 
 | Side | May see on a later round | Never sees |

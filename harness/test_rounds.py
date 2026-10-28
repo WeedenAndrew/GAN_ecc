@@ -157,6 +157,13 @@ def test_case(tmp_path, case):
             assert s not in tp, f"tester saw implementation: {s}"
 
     check_ledger(summary, run, log, test_lines | impl_lines)
+    # Wrong-Tests box 3: the wrong tests caught are names and labels only, never test text.
+    for w in summary["wrong_tests"]:
+        assert set(w) == {"name", "round", "how", "ticket", "effort"}, w
+        assert w["how"] in ("test-file error", "invented name", "second reading", "Andrew"), w
+    text = json.dumps(summary["wrong_tests"])
+    for line in test_lines:
+        assert line not in text, f"rounds.json's wrong_tests holds test text: {line}"
 
 
 def test_ledger_reads_the_clis_json_modes(tmp_path):
@@ -197,6 +204,9 @@ def test_tester_fault_rewrites_one_test_only(tmp_path):
     t2 = prompts(log, "tester")[1]
     assert "`test_normalise`, used the name `normalise_word`" in t2
     assert "AssertionError" not in t2 and "ImportError" not in t2    # no failure text
+    summary = json.loads((run / "rounds.json").read_text())
+    assert summary["wrong_tests"] == [{"name": "test_normalise", "round": 1, "how": "invented name",
+                                       "ticket": "given", "effort": "not set"}]
     assert len(prompts(log, "builder")) == 1                          # the code was not touched
 
 
@@ -219,6 +229,8 @@ def test_own_code_fault_rewrites_that_test_from_the_spec(tmp_path):
         assert leak not in t2, leak                                   # no cause and no failure text
     assert not re.search(r"(?<!\w)words\b", t2)                       # nor the helper's name
     assert len(prompts(log, "tester")) == 2                           # one rewrite for the unit, not one per case
+    assert summary["wrong_tests"] == [{"name": "test_one_word", "round": 1, "how": "test-file error",
+                                       "ticket": "given", "effort": "not set"}]
     assert len(prompts(log, "builder")) == 1                          # the code was not touched
 
 
@@ -237,6 +249,8 @@ def test_second_reading_replaces_a_wrong_test_with_no_fix_round(tmp_path):
     assert r1["first_grading"]["failing"] == {"behaviour": ["test_two_words"]}       # the honest round-1 number
     assert r1["passed"] == r1["total"] and r1["failing"] == {}
     assert len(summary["rounds"]) == 1 and len(prompts(log, "builder")) == 1          # no fix round
+    assert summary["wrong_tests"] == [{"name": "test_two_words", "round": 1, "how": "second reading",
+                                       "ticket": "given", "effort": "not set"}]
     final = (run / "tests" / "test_feature.py").read_text()
     assert '{"a": 1, "b": 1}' in final and '{"a": 1, "b": 2}' not in final
     reading = prompt_text(readings(prompts(log, "tester"))[0])
@@ -262,7 +276,9 @@ def test_second_reading_that_fails_too_leaves_it_to_the_builder(tmp_path):
 def test_second_reading_in_a_mixed_round(tmp_path):
     """Case 3: a wrong test beside a real bug, and one reading with no answer.
     Only the wrong test is replaced; the builder hears only of the real failures."""
-    p, run, log = run_case(tmp_path, "read-mixed")
+    stub = f'"{sys.executable}" "{HERE / "stub_agent.py"}"'
+    p, run, log = run_case(tmp_path, "read-mixed", GAN_TESTER_TICKET="lean",
+                           GAN_TESTER_CMD=f'{stub} tester "{DRILLS / "read-mixed"}" --effort low')
     assert p.returncode == 0, p.stdout + p.stderr
     summary = json.loads((run / "rounds.json").read_text())
     r1 = summary["rounds"][0]
@@ -274,10 +290,24 @@ def test_second_reading_in_a_mixed_round(tmp_path):
     b2 = prompts(log, "builder")[1]
     assert "test_punct" in b2 and "test_only_punct" in b2 and "test_two_words" not in b2
     assert len(readings(prompts(log, "tester"))) == 3                                 # each read once, in round 1
+    # Box 3: only the test the reading proved wrong is recorded, with the ticket and effort of the
+    # tester that wrote it (the reading itself ran at medium: --effort low is raised).
+    assert summary["wrong_tests"] == [{"name": "test_two_words", "round": 1, "how": "second reading",
+                                       "ticket": "lean", "effort": "low"}]
     final = (run / "tests" / "test_feature.py").read_text()
     import ratchet
     a, b = ratchet.unit_hashes((DRILLS / "read-mixed" / "tester_1.py").read_text()), ratchet.unit_hashes(final)
     assert {u for u in a if a[u] != b.get(u)} == {"test_two_words"}
+
+
+def test_the_tester_ticket_and_effort_come_from_the_run(monkeypatch):
+    import rounds
+    monkeypatch.setenv("GAN_TESTER_CMD", "claude -p --model m --effort low --output-format json")
+    monkeypatch.setenv("GAN_TESTER_TICKET", "lean")
+    assert rounds.tester_ticket() == {"ticket": "lean", "effort": "low"}
+    monkeypatch.delenv("GAN_TESTER_TICKET")
+    monkeypatch.setenv("GAN_TESTER_CMD", "python stub_agent.py tester case")
+    assert rounds.tester_ticket() == {"ticket": "given", "effort": "not set"}
 
 
 def test_the_reader_runs_at_medium_effort_or_higher(monkeypatch):
@@ -299,6 +329,8 @@ def test_andrew_judged_tests_are_rewritten_from_the_spec_only(tmp_path):
     summary = json.loads((run / "rounds.json").read_text())
     assert summary["decisions"] == [{"round": 2, "rewrite": ["test_two_words"], "by": "Andrew"}], \
         "Andrew's decision is in the record"
+    assert summary["wrong_tests"] == [{"name": "test_two_words", "round": 1, "how": "Andrew",
+                                       "ticket": "given", "effort": "not set"}]
     assert len(prompts(log, "builder")) == 1, "the builder is not called for a test judged wrong"
     # The second reading came first and had no answer (the stub has none), so it
     # decided nothing and Andrew's sign-off stayed the fallback.

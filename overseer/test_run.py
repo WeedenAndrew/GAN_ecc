@@ -284,6 +284,21 @@ def test_the_overseer_never_reads_the_surviving_bugs(world):
     assert "mutation score 0.40" in seen
 
 
+def test_the_overseer_reads_the_wrong_tests_the_loop_caught(world):
+    """Wrong-Tests box 3: rounds.json's wrong_tests reach the overseer's log as names and
+    labels; any other field (here a planted test line) does not."""
+    assert run(world, STUB_GAN_SEQ="caught", STUB_MARK_TESTS="STUB_WRONG_TEST_SOURCE").returncode == 0
+    assert rows_in_log(world) == ["PASSED"]
+    log = log_text(world)
+    assert ("wrong tests the loop caught: test_two_words (second reading, round 1; tester lean, effort low)"
+            in log), log
+    seen = world["board"].read_text(encoding="utf-8")
+    for f in the_log(world).rglob("*"):
+        if f.is_file():
+            seen += f.read_text(encoding="utf-8", errors="replace")
+    assert "STUB_WRONG_TEST_SOURCE" not in seen, "a test line reached the board or the overseer's log"
+
+
 def test_row_stopped_continues_the_run_with_y(world):
     assert run(world, STUB_GAN_SEQ="stopped,passed").returncode == 0
     assert rows_in_log(world) == ["STOPPED", "PASSED"]

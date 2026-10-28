@@ -164,6 +164,23 @@ def reader_cmd() -> str:
     return re.sub(r"--effort\s+(?:low|minimal)\b", "--effort medium", os.environ["GAN_TESTER_CMD"])
 
 
+def tester_ticket() -> dict:
+    """Which tester wrote the tests (Wrong-Tests box 3): its ticket, as rounds.sh set it
+    (lean, baseline, or given: a command passed in, as the drills do), and its effort,
+    read from its command. Recorded with every wrong test, for box 4's comparison."""
+    m = re.search(r"--effort\s+(\w+)", os.environ.get("GAN_TESTER_CMD", ""))
+    return {"ticket": os.environ.get("GAN_TESTER_TICKET", "given"), "effort": m.group(1) if m else "not set"}
+
+
+def caught(s: dict, rnd: int, names: list[str], how: str) -> None:
+    """Record wrong tests: the name, the round, how it was caught, and the tester's
+    ticket and effort. Names only, never a test's source (the information budget)."""
+    have = {(w["name"], w["round"]) for w in s.setdefault("wrong_tests", [])}
+    for name in names:
+        if (name, rnd) not in have:
+            s["wrong_tests"].append({"name": name, "round": rnd, "how": how, **tester_ticket()})
+
+
 def judged_prompt(house: str, spec: str, rnd: int, unit: str) -> str:
     """Andrew read this test and judged it wrong. The tester gets that fact and the
     spec, nothing about how the test failed or what the code did."""
@@ -380,7 +397,7 @@ def loop(ctx: dict) -> dict:
     def stop(verdict: str, reason: str, s: dict, g: dict | None) -> dict:
         summary = {"verdict": verdict, "reason": reason, "rounds": s.get("history", []),
                    "frozen": sorted(s.get("frozen", {})), "ledger": s.get("ledger", []),
-                   "decisions": s.get("decisions", [])}
+                   "decisions": s.get("decisions", []), "wrong_tests": s.get("wrong_tests", [])}
         finish(ctx, {"tests": s.get("tests", ""), "impl": s.get("impl", ""), "report": (g or {}).get("report", ""),
                      "round1_classify": s.get("round1_classify", ""), "summary": summary,
                      "logs": s.get("logs", [])}).result()
@@ -478,6 +495,12 @@ def loop(ctx: dict) -> dict:
             results, g, reading, halt = read_again(s["rnd"], results, g)
             if halt:
                 return stop("HALT", halt, s, g)
+            caught(s, s["rnd"], sorted({ratchet.check_name(o) for o in results if ratchet.own_code(o)}),
+                   "test-file error")
+            caught(s, s["rnd"], sorted({ratchet.check_name(o) for o in results
+                                        if o.kind == "contract-tester" and not ratchet.own_code(o)}), "invented name")
+            if reading:
+                caught(s, s["rnd"], reading["replaced"], "second reading")
             entry = summarise(s["rnd"], g, s.get("actions", [])) if reading else first
             if reading:
                 entry.update(first_grading=first, second_reading=reading)
@@ -516,6 +539,7 @@ def loop(ctx: dict) -> dict:
         if judged:
             # Andrew's decision (rule-2 exception): these tests are rewritten from the spec alone.
             s.setdefault("decisions", []).append({"round": rnd, "rewrite": judged, "by": "Andrew"})
+            caught(s, rnd - 1, judged, "Andrew")             # wrong in the round he read
             note(f"round {rnd}: Andrew judged {', '.join(judged)} wrong; rewritten from the spec alone").result()
             for unit in judged:
                 t = call_agent("tester", judged_prompt(house, spec, rnd, unit), rnd, "rewrite", house, spec).result()

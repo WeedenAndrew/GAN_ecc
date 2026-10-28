@@ -65,9 +65,14 @@ if [[ "${GAN_LEAN:-1}" != "0" ]]; then
   fi
   export GAN_TESTER_CMD GAN_BUILDER_CMD
   LEAN_NOTE="lean (overhead/tickets.toml)"
+  GAN_TESTER_TICKET=lean
 else
   LEAN_NOTE="plain baseline (GAN_LEAN=0)"
+  GAN_TESTER_TICKET=baseline
 fi
+# Wrong-Tests box 3: each wrong test caught is recorded with the ticket of the tester that wrote it.
+[[ -n "${GAN_TESTER_CMD_SET:-}" ]] && GAN_TESTER_TICKET=given
+export GAN_TESTER_TICKET
 # rounds.py runs each command with this same bash, never PowerShell's (WSL) one.
 GAN_BASH="${BASH:-bash}"
 command -v cygpath >/dev/null 2>&1 && GAN_BASH="$(cygpath -w "$GAN_BASH")"
