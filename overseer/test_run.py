@@ -420,6 +420,44 @@ def test_a_file_named_without_a_source_refuses_the_spec(world):
     assert "the spec names `rounds.json` with no source line for it" in writer_prompts(world)[1]
 
 
+def test_a_made_up_path_listed_as_a_fixture_needs_no_source(world):
+    """Wrong-Tests box 5's real run: the spec's own edge case named `evidence/a/b/run.txt`, a path
+    no file has, and the check wanted a source line for it on two tries of three."""
+    assert run(world, STUB_WRITER_SEQ="nofixture,fixture").returncode == 0
+    assert rows_in_log(world) == ["SPEC-REFUSED", "PASSED"]
+    assert "the spec names `evidence/a/b/run.txt` with no source line for it" in writer_prompts(world)[1]
+    assert "fixture: <the path>" in writer_prompts(world)[0], "the writer is told how to list one"
+
+
+VAULT_NOTE = "  only plain ASCII\n  from Vault-Note.md:12 (known gaps); the check is harness/ratchet.py:1"
+
+
+def test_a_note_only_andrew_names_is_cited_with_his_exact_words(world):
+    """Wrong-Tests box 5's real run, try 2: the card's note named Lean-Agents.md, a vault note the
+    writer cannot read, and the check wanted a source line for it."""
+    world["board"].write_text(BOARD.replace("  only plain ASCII", VAULT_NOTE), encoding="utf-8")
+    assert run(world, STUB_WRITER_SEQ="noandrew,fakeandrew,andrew").returncode == 0
+    assert rows_in_log(world) == ["SPEC-REFUSED", "SPEC-REFUSED", "PASSED"]
+    p = writer_prompts(world)
+    assert "the spec names `Vault-Note.md` with no source line for it" in p[1]
+    assert "`from Vault-Note.md:99` is not in Andrew's words" in p[2]
+    assert "andrew: <his exact words>" in p[0]
+
+
+def test_andrews_words_never_stand_in_for_a_file_of_the_copy(world):
+    world["board"].write_text(BOARD.replace("  only plain ASCII", VAULT_NOTE), encoding="utf-8")
+    assert run(world, STUB_WRITER_SEQ="andrewcode,good").returncode == 0
+    assert rows_in_log(world) == ["SPEC-REFUSED", "PASSED"]
+    assert "the spec names `harness/ratchet.py` with no source line for it" in writer_prompts(world)[1]
+
+
+def test_a_real_file_called_a_fixture_refuses_the_spec(world):
+    assert run(world, STUB_WRITER_SEQ="realfixture,good").returncode == 0
+    assert rows_in_log(world) == ["SPEC-REFUSED", "PASSED"]
+    assert "the fixture `harness/ratchet.py` is a real file in the copy: cite the line you mean" in \
+        writer_prompts(world)[1]
+
+
 def test_a_file_the_overseers_own_rules_name_needs_no_source(world):
     """Quest-Checks box 5's real run: the writer remarked "spec_check.py was not run here", a
     file the overseer's own prompt names; the spec was refused for it on two tries of three."""

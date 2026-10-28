@@ -546,6 +546,16 @@ overrides, which come from the Overseer Definition of Done Andrew signed:
   match, a path that is not in the copy, or a file the spec names without a
   source line naming it refuses the spec. Write `none` under ===SOURCES===
   only if the spec says nothing about anything that already exists.
+- A path the spec's own examples or edge cases make up (a test fixture that
+  does not exist) is not a fact: list it under
+  ===SOURCES=== as one line:
+      fixture: <the path>
+  A fixture that is a real file in the copy refuses the spec: cite that file.
+- A fact that comes only from Andrew (the card, its notes, or his decisions
+  above), such as a note of his that is not in the copy, is listed as one line:
+      andrew: <his exact words>
+  The overseer checks the words against what he wrote. His words never stand
+  in for a file of the copy: a file in the copy still needs its own line.
 - If the card needs a fact you cannot find in the copy, do NOT write a spec
   and do NOT assume it. Output only:
 ===CANNOT===
@@ -643,11 +653,12 @@ def parse_writer(out: str) -> tuple[str, str, str, str]:
     return name, spec, intake, sources
 
 
-def source_problem(sources: str, spec: str, intake: str, root: Path, exempt: set[str]) -> str | None:
+def source_problem(sources: str, spec: str, intake: str, root: Path, exempt: set[str], said: str = "") -> str | None:
     """Andrew, 2026-10-27 11:05: refuse guessing. Every source line must quote its file exactly,
     from the copy the writer could read; every file the spec or intake names must have a source
     line naming it (its path or its text), except the spec's own new names in `exempt`."""
     cited: list[tuple[str, str]] = []
+    fixtures: set[str] = set()
     if sources.lower().strip(" .`") != "none":
         for ln in sources.splitlines():
             if not ln.strip():
@@ -657,6 +668,25 @@ def source_problem(sources: str, spec: str, intake: str, root: Path, exempt: set
                 t = t[2:].strip()
             if len(t) >= 2 and t[0] == t[-1] == "`":
                 t = t[1:-1]
+            an = re.match(r"^andrew:\s*(.+?)\s*$", t, re.I)
+            if an:
+                # Wrong-Tests box 5's real run, try 2: the card's own note names Lean-Agents.md, a vault
+                # note outside the copy, and the check wanted a source line the writer could not give.
+                quote = an.group(1).strip().strip("`\"'").strip()
+                if not quote or " ".join(quote.split()) not in " ".join(said.split()):
+                    return (f"`{one_line(quote, 120)}` is not in Andrew's words (the card, its notes or his "
+                            f"answers): quote him exactly")
+                cited.append(("andrew:", quote))
+                continue
+            fx = re.match(r"^fixture:\s*`?([^`\s]+)`?\s*$", t, re.I)
+            if fx:
+                # Wrong-Tests box 5's real run (2026-10-28): the spec's own edge case named a made-up
+                # path (`evidence/a/b/run.txt`), and the check wanted a source for it on two tries.
+                rel = fx.group(1).replace("\\", "/")
+                if (root / rel).is_file() and not skipped(rel):
+                    return f"the fixture `{rel}` is a real file in the copy: cite the line you mean instead"
+                fixtures.add(rel)
+                continue
             m = SOURCE_RE.match(t)
             if not m:
                 return f"the source line `{one_line(ln, 120)}` is not `<path>:<line>: <exact text>`"
@@ -676,12 +706,14 @@ def source_problem(sources: str, spec: str, intake: str, root: Path, exempt: set
             cited.append((rel, quoted))
     for name in sorted(set(FILE_RE.findall(spec + "\n" + intake))):
         base = name.rsplit("/", 1)[-1]
-        if name in exempt or base in exempt:
+        if name in exempt or base in exempt or name in fixtures:
             continue
         # cited when a source line is that file, or its text names the file: code builds paths in
         # pieces, as `run / "rounds.json"` (Quest-Checks box 5's run: the writer cited that line)
         named = re.compile(rf"(?<![\w.-]){re.escape(base)}(?![\w-])")
-        if not any(name in rel or base == rel.rsplit("/", 1)[-1] or name in q or named.search(q) for rel, q in cited):
+        in_copy = (root / name).is_file() or any(True for _ in root.rglob(base))
+        if not any((rel != "andrew:" or not in_copy) and
+                   (name in rel or base == rel.rsplit("/", 1)[-1] or name in q or named.search(q)) for rel, q in cited):
             return (f"the spec names `{name}` with no source line for it: read where it is defined or written "
                     f"and cite that line, or ask under ===CANNOT===")
     return None
@@ -747,7 +779,9 @@ def write_spec(job: Job, note: str = "") -> Outcome | None:
     tgt = (T.target_of(spec) or {}).get("path") or ""
     exempt = {tgt, tgt.rsplit("/", 1)[-1], job.state["plan"], "feature.py", "test_feature.py", "spec.md", "intake.md"}
     exempt |= given_names(prompt)
-    problem = source_problem(sources, spec, intake, job.root, exempt)
+    said = "\n".join([f"{job.card.project}: {job.card.text}", *andrews_notes(job.card),
+                      *(job.state.get("decisions") or [])])
+    problem = source_problem(sources, spec, intake, job.root, exempt, said)
     if problem:
         return Outcome("SPEC-REFUSED", problem)
     intake = intake + "\n## Sources (each line checked against the file by the overseer)\n\n" + \

@@ -9,6 +9,11 @@ Reads the prompt on stdin. By its first line:
                       | cannot (===CANNOT===) | badsource (a source line that misquotes its file)
                       | uncited (names rounds.json, sources none) | nosources (no ===SOURCES===)
                       | metaremark (the intake says spec_check.py was not run, as the real writer did)
+                      | fixture / nofixture (an edge case names a made-up path, listed as a fixture or not)
+                      | realfixture (calls a real file of the copy a fixture)
+                      | andrew / noandrew / fakeandrew / andrewcode (the intake names Vault-Note.md from the
+                        card's note: cited as Andrew's words, not cited, misquoted, or his words standing in
+                        for harness/ratchet.py)
 Each call's working folder is appended to STUB_RECORD/writer-cwd.txt, with every file in it
 (relative paths, recursively).
 Every prompt is saved as STUB_RECORD/writer-prompt-<n>.md.
@@ -66,7 +71,14 @@ if mode == "wrongplan":
     plan = "harness/plans/GAN_ecc/19990101-000000/plan.json"
 path = "harness/ratchet.py" if mode == "existing" else "harness/wordcount_helper.py"
 sources = {"badsource": "harness/ratchet.py:1: # a line that is not there",
-           "uncited": "none"}.get(mode, "- `harness/ratchet.py:1: # an existing file`")
+           "uncited": "none",
+           "fixture": "- `harness/ratchet.py:1: # an existing file`\n- fixture: `evidence/a/b/run.txt`",
+           "nofixture": "- `harness/ratchet.py:1: # an existing file`",
+           "realfixture": "- fixture: `harness/ratchet.py`",
+           "andrew": "- `harness/ratchet.py:1: # an existing file`\n- andrew: from Vault-Note.md:12 (known gaps)",
+           "noandrew": "- `harness/ratchet.py:1: # an existing file`",
+           "fakeandrew": "- `harness/ratchet.py:1: # an existing file`\n- andrew: from Vault-Note.md:99",
+           "andrewcode": "- andrew: from Vault-Note.md:12 (known gaps); the check is harness/ratchet.py:1"}.get(mode, "- `harness/ratchet.py:1: # an existing file`")
 
 print(f"""===SPEC NAME===
 word-count-helper
@@ -80,7 +92,7 @@ word-count-helper
 - A non-string raises `TypeError`.
 
 ## Edge cases
-- `count("") == 0`.
+- `count("") == 0`.{chr(10) + "- A file deeper down, such as `evidence/a/b/run.txt`, is not read." if mode in ("fixture", "nofixture") else ""}
 
 ## Non-functional
 - Pure function, no I/O.
@@ -113,7 +125,7 @@ none — pure calculation; no infrastructure.
 ===INTAKE===
 Card: GAN_ecc: add a helper that counts words
 Q1: what counts as a word? Assumed: whitespace-separated.
-R1: approved by the overseer on assumption, not by Andrew.
+R1: approved by the overseer on assumption, not by Andrew.{chr(10) + "The card comes from Vault-Note.md, line 12." if mode in ("andrew", "noandrew", "fakeandrew", "andrewcode") else ""}{" The check it means is in harness/ratchet.py." if mode == "andrewcode" else ""}
 {"- `spec_check.py` was not run here. The overseer runs it." if mode == "metaremark" else ""}
 {"" if mode == "nosources" else "===SOURCES===" + chr(10) + sources}
 ===END===""")
