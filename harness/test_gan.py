@@ -74,10 +74,11 @@ def make_plan(w, scan=True):
                          reports=w["tmp"] / "no-reports", plans=w["plans"], environ={})
 
 
-def spec_for(w, plan_path, name="wc"):
+def spec_for(w, plan_path, name="wc", examples=None):
     d = w["tmp"] / "specs" / name
     d.mkdir(parents=True)
     text = (HERE / "specs" / "wordcount" / "spec.md").read_text()
+    text += gan.WORDCOUNT_EXAMPLES if examples is None else examples
     text += f"\n## Target\n\n- codebase `drill`\n- path `wordcount.py`\n\n## Steward\n\n- plan `{plan_path}`\n"
     (d / "spec.md").write_text(text)
     return d
@@ -204,3 +205,48 @@ def test_a_plan_without_a_scan_cannot_be_run(world):
 
 def test_a_spec_without_target_is_untouched():
     assert T.problems(HERE / "specs" / "wordcount" / "spec.md", {"codebase": []}) == []
+
+
+# --- Quest-Checks box 2: the spec's own examples grade the accepted code -------------------
+
+def test_a_failing_anchor_places_nothing(world, capsys):
+    """The stub builder passes the tester's tests, but counts "a-b" as one word. An example
+    in the spec says otherwise, so the module is not placed on the branch."""
+    p = make_plan(world)
+    spec = spec_for(world, p, examples=gan.WORDCOUNT_EXAMPLES + '- `count_words("a-b")` → `{"a": 1, "b": 1}`\n')
+    capsys.readouterr()
+    rc = gan.run("drill", [spec], world["coverage"], base=Path("/"), plans=world["plans"], env=world["env"])
+    out = capsys.readouterr().out
+    record = sorted(p.parent.glob("run-*.md"))[-1].read_text()
+    assert rc == 1, record
+    branch = git(world["repo"], "branch", "--list", "gan/drill-*").strip(" *")
+    assert "gan: wc -> wordcount.py" not in git(world["repo"], "log", "--format=%s", f"main..{branch}"), \
+        "the module is not placed"
+    assert "== ANCHOR  wc: anchors: 4 of 5 passed; not placed ==" in out
+    assert "anchors: 4 of 5 passed (exit 1)" in record and "Do not merge" in record and "## Gate" not in record
+    q = json.loads((spec / "run" / "quest.json").read_text())
+    assert q["verdict"] == "ANCHOR" and 'count_words("a-b")' in q["why"]
+    assert "ANCHOR FAILED: line" in (spec / "run" / "anchors.txt").read_text()
+
+
+def test_the_anchors_pass_on_right_code_and_are_recorded(world):
+    p = make_plan(world)
+    spec = spec_for(world, p)
+    assert gan.run("drill", [spec], world["coverage"], base=Path("/"), plans=world["plans"], env=world["env"]) == 0
+    record = sorted(p.parent.glob("run-*.md"))[-1].read_text()
+    assert "anchors: 4 of 4 passed (exit 0)" in record
+    assert not (spec / "run" / "quest.json").exists()
+
+
+@pytest.mark.parametrize("examples, why", [
+    ("", "missing ## Examples section"),
+    ("\n## Examples\n\nCounting works.\n", "is not in the form"),
+], ids=["missing", "unreadable"])
+def test_examples_nobody_can_grade_are_refused_before_any_agent(world, capsys, examples, why):
+    p = make_plan(world)
+    spec = spec_for(world, p, examples=examples)
+    capsys.readouterr()
+    assert gan.run("drill", [spec], world["coverage"], base=Path("/"), plans=world["plans"], env=world["env"]) == 2
+    assert why in capsys.readouterr().err
+    assert not world["log"].exists() or "tester round 1" not in world["log"].read_text(), "no agent ran"
+    assert git(world["repo"], "branch", "--list", "gan/drill-*") == "", "no branch was made"

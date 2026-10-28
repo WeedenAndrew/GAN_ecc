@@ -143,7 +143,7 @@ bash quest.sh specs/<name>               # publish it, if it earned it
 | 0 | the tools exist: python, pytest, node |
 | 1 | the guard tests pass, and the wordcount stub gives exactly 4 / 1 / 2 |
 | 2 | the run's verdict is clean |
-| 3 | spec anchors — **not built** |
+| 3 | spec anchors: the spec's `## Examples` pass as fixed tests on the code (`anchors.py`) |
 | 4 | mutation score — **not built** |
 | 5 | evidence committed to a `quest/<spec>-<time>` branch, then pushed |
 
@@ -151,9 +151,11 @@ It never touches `main` or the working tree; a human merges the branch. It
 refuses to publish while harness files are uncommitted, because evidence from
 uncommitted code cannot be reproduced.
 
-**Known hole, shown by the drill.** Weak tests plus wrong code still pass the
-quest: `drill.sh` includes that exact case. Until steps 3 and 4 exist, a pass
-means only "the tester's tests passed on the builder's code".
+**The drill's hole, closed by step 3.** Weak tests plus wrong code graded
+clean and passed the quest (`drill.sh`'s weak-tests-broken-builder case). The
+spec's exact-half example now blocks it. Wrong code that no example catches
+still passes until step 4 (the mutation score) exists. `gan.py` runs the same
+anchors before it places a module on its branch.
 
 ## Infrastructure from code — rule 29
 
@@ -209,7 +211,7 @@ loop → the Gated Quest, from "what do I want" to a pushed branch.
 - **The reviewer.** Designed and its model pinned; not yet run by any script.
 - **More than one round.** There is no feedback loop yet. The design is in
   `BUILD-V1.md`.
-- **Quest steps 3 and 4.**
+- **Quest step 4** (the mutation score).
 - **Container isolation.** The ranked options are in the author's notes.
 
 ## Repository map

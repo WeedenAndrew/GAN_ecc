@@ -64,6 +64,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 GAN = HERE.parent
 sys.path[:0] = [str(HERE), str(GAN / "steward")]
+import anchors  # noqa: E402
 import ledger  # noqa: E402
 import target as T  # noqa: E402
 import detect  # noqa: E402
@@ -71,6 +72,10 @@ import note  # noqa: E402
 
 COVERAGE = GAN / "steward" / "coverage.toml"
 PLANS = HERE / "plans"
+# specs/wordcount predates ## Examples; the drills that build it into a codebase add these
+WORDCOUNT_EXAMPLES = ("\n## Examples\n\n- `count_words(\"\")` → `{}`\n- `count_words(\"The the THE\")` → `{\"the\": 3}`\n"
+                  "- `count_words(\"hello, world! hello.\")` → `{\"hello\": 2, \"world\": 1}`\n"
+                  "- `count_words(42)` raises `ValueError`\n")
 
 
 # A venv's own installer tooling: upgraded in place, never a constraint pin.
@@ -422,6 +427,10 @@ def run(target: str, specs: list[Path], coverage: dict, base: Path = GAN, plans:
             probs.append(f"its ## Target is not `{target}`")
         elif plan_of_spec(text, base) != rel_plan:
             probs.append(f"its ## Steward plan is not this run's plan ({plan_path})")
+        try:                                   # Quest-Checks: no agent runs on examples nobody can grade
+            anchors.examples(text)
+        except anchors.ExampleError as exc:
+            probs.append(str(exc))
         if probs:
             print(f"REFUSED {s.name}: " + "; ".join(probs), file=sys.stderr)
             return 2
@@ -500,6 +509,23 @@ def run(target: str, specs: list[Path], coverage: dict, base: Path = GAN, plans:
             if p.returncode != 0:
                 ok = False
                 raise Stop
+            # Quest-Checks box 2: the spec's own examples, run on the accepted code, before it is placed
+            a = subprocess.run([sys.executable, str(HERE / "anchors.py"), "--spec", str(s / "spec.md"),
+                                "--impl", str(s / "run" / "impl" / "feature.py")],
+                               env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
+            (s / "run" / "anchors.txt").write_text(a.stdout + a.stderr, encoding="utf-8")
+            last = (a.stdout.strip().splitlines() or ["(no output)"])[-1]
+            log.append(f"  anchors: {last} (exit {a.returncode})")
+            if a.returncode != 0:
+                why = "; ".join(x.split(": ", 1)[1] for x in a.stdout.splitlines()
+                                if x.startswith(("ANCHOR FAILED: ", "REFUSED: "))) or last
+                (s / "run" / "quest.json").write_text(json.dumps({"verdict": "ANCHOR", "anchors": last, "why": why}),
+                                                      encoding="utf-8")
+                banner(f"ANCHOR  {s.name}: {last}; not placed")
+                say(why[:600])
+                ok = False
+                raise Stop
+            say(f"anchors {s.name}: {last.removeprefix('anchors: ')}")
             dest = tree / t["path"]
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(s / "run" / "impl" / "feature.py", dest)
@@ -556,7 +582,7 @@ def drill(coverage_out: Path | None = None) -> int:
     spec = work / "specs" / "wordcount-into-drill"
     spec.mkdir(parents=True)
     spec.joinpath("spec.md").write_text((HERE / "specs" / "wordcount" / "spec.md").read_text(encoding="utf-8")
-                                        + f"\n## Target\n\n- codebase `drill-target`\n- path `wordcount.py`\n\n"
+                                        + WORDCOUNT_EXAMPLES + f"\n## Target\n\n- codebase `drill-target`\n- path `wordcount.py`\n\n"
                                           f"## Steward\n\n- plan `{p}`\n", encoding="utf-8")
     rc = run("drill-target", [spec], coverage, base=Path("/"), plans=plans)
     say(f"drill target kept for reading: {repo}")

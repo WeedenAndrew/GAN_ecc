@@ -14,7 +14,7 @@
 #   2a infra gate          rule 29: spec has ## Resources; build declares exactly
 #                          those, and makes no infrastructure by hand (ifc_check.py)
 #   2b run verdict         report.xml exists, has tests, classify.py says clean
-#   3  spec anchors        NOT BUILT (stack idea 2)
+#   3  spec anchors        the spec's ## Examples, run as fixed tests on the code (anchors.py)
 #   4  mutation score      NOT BUILT (stack idea 3)
 #   5  publish             evidence -> commit on quest/<spec>-<stamp> -> push
 #
@@ -22,9 +22,8 @@
 # touched — the commit is built in a temporary index. A human merges. That is
 # the last grader, and 24-Project-Index's rule survives in that form.
 #
-# Steps 3 and 4 are not built, so a clean verdict here still means only "the
-# tester's tests passed on the builder's code". drills/ shows the case that
-# gets through: weak tests plus wrong code.
+# Step 4 is not built. Step 3 grades the code against the spec's own examples,
+# which neither agent wrote; wrong code that no example catches still gets through.
 set -uo pipefail
 # PowerShell's `bash` is WSL: it hands /mnt/c/... paths to Windows python, which
 # cannot open them. Stop with the right command instead of a confusing error.
@@ -115,7 +114,10 @@ read -r P C B < <(printf '%s\n' "$CLS" | awk '$2!~/^[0-9]+$/{next} $1=="passed"{
 [[ $CLS_RC -eq 0 ]] || fail "2b run verdict" "passed $P / contract $C / behaviour $B"
 say "2b run verdict" "clean ($P passed)"
 
-say "3 spec anchors" "not built — does not count as a pass"
+# --- 3 spec anchors (Quest-Checks box 2) -------------------------------------
+ANC="$("$PYBIN" "$HERE/anchors.py" --spec "$SPEC" --impl "$RUN_DIR/impl/feature.py" 2>&1)"; ANC_RC=$?
+[[ $ANC_RC -eq 0 ]] || fail "3 spec anchors" "$(printf '%s\n' "$ANC" | grep -E '^(REFUSED|ANCHOR FAILED): ' | sed -E 's/^(REFUSED|ANCHOR FAILED): //' | paste -sd';' -)$( [[ $ANC_RC -eq 1 ]] && printf ' (%s)' "$(printf '%s\n' "$ANC" | tail -1)")"
+say "3 spec anchors" "$(printf '%s\n' "$ANC" | tail -1 | sed 's/^anchors: //')"
 say "4 mutation score" "not built — does not count as a pass"
 
 # --- 5 publish --------------------------------------------------------------
@@ -148,7 +150,8 @@ printf '%s\n' "$IFC" > "$STAGE/$EV/ifc.txt"
 cp "$RUN_DIR/impl/feature.py" "$STAGE/$EV/impl/"; cp "$RUN_DIR/tests/test_feature.py" "$STAGE/$EV/tests/"
 for f in impl/.err tests/.err; do [[ -f "$RUN_DIR/$f" ]] && cp "$RUN_DIR/$f" "$STAGE/$EV/$f"; done
 printf '%s\n' "$CLS" > "$STAGE/$EV/classify.txt"
-printf 'Published by quest.sh (Gated Quest) from %s at %s.\nSteps passed: 1 self-check, 2a infra gate, 2b verdict clean.\nSteps NOT built: 3 anchors, 4 mutation. A clean verdict means the tester'"'"'s tests passed on the builder'"'"'s code, nothing more.\n' "$SHA" "$STAMP" > "$STAGE/$EV/QUEST.txt"
+printf '%s\n' "$ANC" > "$STAGE/$EV/anchors.txt"
+printf 'Published by quest.sh (Gated Quest) from %s at %s.\nSteps passed: 1 self-check, 2a infra gate, 2b verdict clean, 3 spec anchors.\nStep NOT built: 4 mutation. The code passed the tester'"'"'s tests and the spec'"'"'s own examples, nothing more.\n' "$SHA" "$STAMP" > "$STAGE/$EV/QUEST.txt"
 
 IDX="$(mktemp)"; rm -f "$IDX"
 export GIT_INDEX_FILE="$IDX"
@@ -157,8 +160,8 @@ git --work-tree="$STAGE" add -f -- "$EV" "$SPEC_REL" || fail "5 publish" "cannot
 TREE="$(git write-tree)"; unset GIT_INDEX_FILE; rm -f "$IDX"; rm -rf "$STAGE"
 MSG="Quest pass: $NAME ($P passed)
 
-Steps passed: harness self-check, infra gate (rule 29), clean verdict.
-Not built: spec anchors, mutation score.
+Steps passed: harness self-check, infra gate (rule 29), clean verdict, spec anchors.
+Not built: mutation score.
 Evidence: $EV"
 COMMIT="$(git commit-tree "$TREE" -p HEAD -m "$MSG")" || fail "5 publish" "commit-tree failed"
 git update-ref "refs/heads/$BRANCH" "$COMMIT" || fail "5 publish" "cannot create $BRANCH"

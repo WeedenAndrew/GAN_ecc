@@ -33,7 +33,9 @@ PYBIN="${PYBIN_OVERRIDE:-$PYBIN}"
   exit 2; }
 
 DRILL_DIR="$(cd "${1:?usage: drill.sh drills/<spec>}" && pwd)"
-SPEC="$HERE/specs/$(basename "$DRILL_DIR")/spec.md"
+# A drill may carry its own copy of the spec (with ## Examples, for the anchors);
+# otherwise its cases are graded against the real spec.
+SPEC="$DRILL_DIR/spec.md"; [[ -f "$SPEC" ]] || SPEC="$HERE/specs/$(basename "$DRILL_DIR")/spec.md"
 [[ -f "$SPEC" ]] || { echo "no spec at $SPEC" >&2; exit 2; }
 RUNNER="$("$PYBIN" "$HERE/ifc_check.py" --spec "$SPEC" --runner)" || { echo "$RUNNER" >&2; exit 2; }
 [[ "$RUNNER" == nitric ]] && echo "(this spec lists resources: each case is graded inside \`nitric start\` — Docker Desktop must be running)"
@@ -42,6 +44,7 @@ printf '\n%-28s %-12s %-9s %-8s %-7s %s\n' CASE "P/C/B" VERDICT BLAME QUEST "MAT
 printf '%s\n' "--------------------------------------------------------------------------"
 surprises=0
 for case in "$DRILL_DIR"/*/; do
+  [[ -f "$case/expect" ]] || continue
   name="$(basename "$case")"
   run="$(mktemp -d)"; mkdir -p "$run/impl" "$run/tests"
   cp "$case/feature.py" "$run/impl/"; cp "$case/test_feature.py" "$run/tests/"
@@ -72,5 +75,6 @@ for case in "$DRILL_DIR"/*/; do
 done
 echo
 echo "BLAME none on a behaviour failure means the classifier cannot say whether"
-echo "the code or the test is wrong. Spec anchors (quest step 3) are the fix."
+echo "the code or the test is wrong. Quest step 3 (spec anchors) blocks wrong code"
+echo "that a spec example catches; saying who was wrong is Wrong-Tests' work."
 echo "$surprises surprise(s). Read each case's 'why' for what was broken."
