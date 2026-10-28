@@ -307,6 +307,29 @@ def test_row_stopped_continues_the_run_with_y(world):
         last["stdin"] == "y\n", "the stopped run is resumed on its own branch, answered y"
 
 
+def test_round_1_failures_a_second_reading_confirmed_get_a_fix_round_without_andrew(world):
+    """Wrong-Tests box 5 (DoD default): a round-1 failure its second reading confirmed is the
+    code's, so the run is continued with y, as at any sign-off; no question for Andrew."""
+    assert run(world, STUB_GAN_SEQ="confirmed,passed").returncode == 0
+    assert rows_in_log(world) == ["STOPPED", "PASSED"]
+    last = gan_calls(world)[-1]
+    assert last["argv"][-2] == "--resume" and last["stdin"] == "y\n"
+    assert not (world["rec"] / "pings.txt").exists(), "no ping: nothing was asked"
+    notes = cards(world)[GOOD][1]
+    assert any("try 1: STOPPED:" in n and "a second reading confirmed every failure as the code's" in n
+               for n in notes), notes
+
+
+def test_andrew_is_asked_only_about_failures_the_reading_could_not_decide(world):
+    r = run(world, STUB_GAN_SEQ="halfread")
+    assert r.returncode == 3, r.stdout + r.stderr
+    assert rows_in_log(world) == ["STOPPED-wrong-test"]
+    col, notes = cards(world)[GOOD]
+    assert col == "Needs you" and notes[-1].count("maybe a wrong test: test_two_words;") == 1, notes[-1]
+    assert "test_x" not in notes[-1], "a confirmed failure is not asked about"
+    assert "second reading could not decide" in r.stdout
+
+
 def test_row_stopped_after_round_1_with_more_than_behaviour_is_not_a_wrong_test(world):
     assert run(world, STUB_GAN_SEQ="stopped1,passed").returncode == 0
     assert rows_in_log(world) == ["STOPPED", "PASSED"], "a builder contract failure is the code's to fix"

@@ -9,8 +9,8 @@ the next card starts. A question for Andrew does not use a try.
 |---|---|---|
 | `gan.sh` PASSED | `PASSED` | Done, with the branch. Not merged: merging is Andrew's. |
 | an agent call failed or timed out (`AGENT`) | `AGENT` | Run the spec again, on a new branch. |
-| stopped after round 1, and every failure is a behaviour failure | `STOPPED-wrong-test` | Needs you. May be a wrong test, not wrong code: no fix round. Asks Andrew with the failing names, their hand-written messages and the test file's path. He answers `code`, `test <names>` or `park`. |
-| stopped at any other sign-off (nobody answers, so it stops) | `STOPPED` | Continue the stopped run with `y` (`gan.sh --resume`): a fix round. |
+| stopped after round 1, and every failure is a behaviour failure that its second reading did not confirm as the code's ([[Wrong-Tests]] box 2) | `STOPPED-wrong-test` | Needs you, about those failures only. May be a wrong test, not wrong code: no fix round. Asks Andrew with the failing names, their hand-written messages and the test file's path. He answers `code`, `test <names>` or `park`. |
+| stopped at any other sign-off (nobody answers, so it stops), including after round 1 when the second reading confirmed every failure as the code's | `STOPPED` | Continue the stopped run with `y` (`gan.sh --resume`): a fix round. |
 | the spec needs a technical decision (`HALT`, spec-fault) | `HALT-spec-fault` | Needs you. The spec is not edited. Asks Andrew with the decision and a proposed edit. He answers `yes`, `edit <his decision>` or `park`. |
 | Andrew's `test <names>` named tests that are not failing (`HALT`) | `HALT-answer` | Needs you again, with the same question and what was wrong with the answer. |
 | any other `HALT` (a harness fault, or a tester fault a human must decide) | `HALT` | Parked, with the reason. |

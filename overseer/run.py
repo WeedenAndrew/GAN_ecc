@@ -809,7 +809,13 @@ def classify(rc: int, out: str, err: str, rounds: dict | None, quest: dict | Non
         return Outcome("GATE-FAILED", f"the spec passed but the gate failed on {branch}: {tail(out)}", branch)
     if v == "STOPPED":
         if last.get("round") == 1 and set(failing) == {"behaviour"} and not last.get("ifc_blocked"):
-            return Outcome("STOPPED-wrong-test", reason, branch, list(failing["behaviour"]))
+            # Wrong-Tests box 5 (the DoD's default): Andrew is asked only about failures the second
+            # reading could not decide. One it confirmed is the code's: a fix round, as at any sign-off.
+            confirmed = set((last.get("second_reading") or {}).get("confirmed") or [])
+            open_ = [n for n in failing["behaviour"] if n not in confirmed]
+            if not open_:
+                return Outcome("STOPPED", f"{reason}; a second reading confirmed every failure as the code's", branch)
+            return Outcome("STOPPED-wrong-test", reason, branch, open_)
         return Outcome("STOPPED", reason, branch)
     if v == "HALT":
         if reason.startswith("spec-fault"):
@@ -830,7 +836,9 @@ def summary_of(rj: Path) -> dict:
     reason = (str(raw.get("reason", "")).splitlines() or [""])[0][:300]
     rounds = [{"round": h.get("round"), "passed": h.get("passed"), "total": h.get("total"),
                "ifc_blocked": h.get("ifc_blocked"),
-               "failing": {str(k): [str(n) for n in v] for k, v in (h.get("failing") or {}).items()}}
+               "failing": {str(k): [str(n) for n in v] for k, v in (h.get("failing") or {}).items()},
+               "second_reading": {str(k): [str(n) for n in v] for k, v in (h.get("second_reading") or {}).items()
+                                  if k in ("replaced", "confirmed", "undecided")}}
               for h in raw.get("rounds") or []]
     # Wrong-Tests box 3: the wrong tests the loop caught, as names and labels only.
     wrong = [{k: str(w.get(k, "")) for k in ("name", "round", "how", "ticket", "effort")}
@@ -932,8 +940,8 @@ def ask(job: Job, kind: str, out: Outcome) -> int:
         review = (folder / "run" / "tests" / "test_feature.py").as_posix()
         lead = ("Your answer named tests that were not failing: " + one_line(out.why, 160) + ".\n"
                 if out.row == "HALT-answer" else "")
-        body = (f"{lead}Round 1 failed only on behaviour failures. In 8 real runs every such failure was a "
-                f"wrong test, so no fix round was started.\nFailing:\n" + "\n".join(lines) +
+        body = (f"{lead}Round 1 failed only on behaviour failures, and its second reading could not decide "
+                f"these, so no fix round was started.\nFailing:\n" + "\n".join(lines) +
                 f"\nRead the tests yourself: {review}\n")
         choices = ["code", f"test {' '.join(out.names)}", "park"]
         job.state["waiting"] = {"kind": "tests", "names": out.names, "question": body}

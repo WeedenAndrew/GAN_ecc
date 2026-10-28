@@ -136,6 +136,12 @@ r2 = [{"round": 1, "ifc_blocked": False, "passed": 4, "total": 5, "failing": {"b
       {"round": 2, "ifc_blocked": False, "passed": 4, "total": 5, "failing": {"behaviour": ["test_x"]}}]
 done = {"passed": ("PASS", "every test green in round 1", r1({})),
         "caught": ("PASS", "every test green in round 1", r1({})),
+        "confirmed": ("STOPPED", "Andrew stopped the run after round 1",
+                      [dict(r1({"behaviour": ["test_x"]})[0],
+                            second_reading={"replaced": [], "confirmed": ["test_x"], "undecided": []})]),
+        "halfread": ("STOPPED", "Andrew stopped the run after round 1",
+                     [dict(r1({"behaviour": ["test_two_words", "test_x"]})[0],
+                           second_reading={"replaced": [], "confirmed": ["test_x"], "undecided": ["test_two_words"]})]),
         "wrong": ("STOPPED", "Andrew stopped the run after round 1", r1({"behaviour": ["test_two_words"]})),
         "stopped": ("STOPPED", "Andrew stopped the run after round 2", r2),
         "stopped1": ("STOPPED", "Andrew stopped the run after round 1",
