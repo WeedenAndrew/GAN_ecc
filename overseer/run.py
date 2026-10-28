@@ -656,7 +656,10 @@ def parse_writer(out: str) -> tuple[str, str, str, str]:
 def source_problem(sources: str, spec: str, intake: str, root: Path, exempt: set[str], said: str = "") -> str | None:
     """Andrew, 2026-10-27 11:05: refuse guessing. Every source line must quote its file exactly,
     from the copy the writer could read; every file the spec or intake names must have a source
-    line naming it (its path or its text), except the spec's own new names in `exempt`."""
+    line naming it (its path or its text), except the spec's own new names in `exempt`.
+    Every problem is reported at once (Wrong-Tests box 5's fourth real run: one refusal per go, each
+    naming the next file only, used all three tries on one card)."""
+    problems: list[str] = []
     cited: list[tuple[str, str]] = []
     fixtures: set[str] = set()
     if sources.lower().strip(" .`") != "none":
@@ -674,8 +677,9 @@ def source_problem(sources: str, spec: str, intake: str, root: Path, exempt: set
                 # note outside the copy, and the check wanted a source line the writer could not give.
                 quote = an.group(1).strip().strip("`\"'").strip()
                 if not quote or " ".join(quote.split()) not in " ".join(said.split()):
-                    return (f"`{one_line(quote, 120)}` is not in Andrew's words (the card, its notes or his "
-                            f"answers): quote him exactly")
+                    problems.append(f"`{one_line(quote, 120)}` is not in Andrew's words (the card, its notes "
+                                    f"or his answers): quote him exactly")
+                    continue
                 cited.append(("andrew:", quote))
                 continue
             fx = re.match(r"^fixture:\s*`?([^`\s]+)`?\s*$", t, re.I)
@@ -684,12 +688,14 @@ def source_problem(sources: str, spec: str, intake: str, root: Path, exempt: set
                 # path (`evidence/a/b/run.txt`), and the check wanted a source for it on two tries.
                 rel = fx.group(1).replace("\\", "/")
                 if (root / rel).is_file() and not skipped(rel):
-                    return f"the fixture `{rel}` is a real file in the copy: cite the line you mean instead"
+                    problems.append(f"the fixture `{rel}` is a real file in the copy: cite the line you mean instead")
+                    continue
                 fixtures.add(rel)
                 continue
             m = SOURCE_RE.match(t)
             if not m:
-                return f"the source line `{one_line(ln, 120)}` is not `<path>:<line>: <exact text>`"
+                problems.append(f"the source line `{one_line(ln, 120)}` is not `<path>:<line>: <exact text>`")
+                continue
             rel, num, quoted = m.group(1).strip(), int(m.group(2)), m.group(3).strip()
             if len(quoted) >= 2 and quoted[0] == quoted[-1] and quoted[0] in "`\"'":
                 quoted = quoted[1:-1].strip()
@@ -698,12 +704,16 @@ def source_problem(sources: str, spec: str, intake: str, root: Path, exempt: set
                 rel = rel[2:]
             f = (root / rel).resolve()
             if root.resolve() not in f.parents or skipped(rel) or not f.is_file():
-                return f"the source `{rel}` is not a file in the copy the writer could read"
+                problems.append(f"the source `{rel}` is not a file in the copy the writer could read")
+                continue
             lines = f.read_text(encoding="utf-8", errors="replace").splitlines()
             if not quoted or not 1 <= num <= len(lines) or " ".join(lines[num - 1].split()) != " ".join(quoted.split()):
                 have = one_line(lines[num - 1], 120) if 1 <= num <= len(lines) else f"(it has {len(lines)} lines)"
-                return f"the source `{rel}:{num}` does not match its file: it reads `{have}`, not `{one_line(quoted, 120)}`"
+                problems.append(f"the source `{rel}:{num}` does not match its file: it reads `{have}`, "
+                                f"not `{one_line(quoted, 120)}`")
+                continue
             cited.append((rel, quoted))
+    missing: list[str] = []
     for name in sorted(set(FILE_RE.findall(spec + "\n" + intake))):
         base = name.rsplit("/", 1)[-1]
         if name in exempt or base in exempt or name in fixtures:
@@ -714,10 +724,14 @@ def source_problem(sources: str, spec: str, intake: str, root: Path, exempt: set
         in_copy = (root / name).is_file() or any(True for _ in root.rglob(base))
         if not any((rel != "andrew:" or not in_copy) and
                    (name in rel or base == rel.rsplit("/", 1)[-1] or name in q or named.search(q)) for rel, q in cited):
-            return (f"the spec names `{name}` with no source line for it: read where it is defined or written "
-                    f"and cite that line; if the spec made the path up (an example or a pattern), list it as "
-                    f"`fixture: {name}`; or ask under ===CANNOT===")
-    return None
+            missing.append(name)
+    for name in missing:
+        problems.append(f"the spec names `{name}` with no source line for it: read where it is defined or written "
+                        f"and cite that line; if the spec made the path up (an example or a pattern), list it as "
+                        f"`fixture: {name}`; or ask under ===CANNOT===")
+    if len(problems) > 1:
+        return f"{len(problems)} problems, fix them all: " + " | ".join(f"({i}) {x}" for i, x in enumerate(problems, 1))
+    return problems[0] if problems else None
 
 
 def target_problem(spec: str, codebase: str, root: Path, plan_rel: str) -> str | None:

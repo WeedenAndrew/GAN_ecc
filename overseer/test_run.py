@@ -460,6 +460,17 @@ def test_a_real_file_called_a_fixture_refuses_the_spec(world):
         writer_prompts(world)[1]
 
 
+def test_every_citation_problem_is_reported_at_once(world):
+    """Wrong-Tests box 5's fourth real run: each refusal named only the next file, one per go,
+    and the card used all three tries. Now one refusal lists every problem."""
+    assert run(world, STUB_WRITER_SEQ="twouncited,good").returncode == 0
+    assert rows_in_log(world) == ["SPEC-REFUSED", "PASSED"]
+    second = writer_prompts(world)[1]
+    assert "3 problems, fix them all: (1) the source `harness/ratchet.py:1` does not match its file" in second
+    assert "(2) the spec names `quest.json` with no source line" in second
+    assert "(3) the spec names `rounds.json` with no source line" in second
+
+
 def test_a_file_the_overseers_own_rules_name_needs_no_source(world):
     """Quest-Checks box 5's real run: the writer remarked "spec_check.py was not run here", a
     file the overseer's own prompt names; the spec was refused for it on two tries of three."""

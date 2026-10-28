@@ -8,6 +8,7 @@ Reads the prompt on stdin. By its first line:
                       good | existing | noblocks | wrongplan | module | fail
                       | cannot (===CANNOT===) | badsource (a source line that misquotes its file)
                       | uncited (names rounds.json, sources none) | nosources (no ===SOURCES===)
+                      | twouncited (a misquoted source, and rounds.json and quest.json uncited)
                       | metaremark (the intake says spec_check.py was not run, as the real writer did)
                       | fixture / nofixture (an edge case names a made-up path, listed as a fixture or not)
                       | realfixture (calls a real file of the copy a fixture)
@@ -72,6 +73,7 @@ if mode == "wrongplan":
 path = "harness/ratchet.py" if mode == "existing" else "harness/wordcount_helper.py"
 sources = {"badsource": "harness/ratchet.py:1: # a line that is not there",
            "uncited": "none",
+           "twouncited": "harness/ratchet.py:1: # not that line",
            "fixture": "- `harness/ratchet.py:1: # an existing file`\n- fixture: `evidence/a/b/run.txt`",
            "nofixture": "- `harness/ratchet.py:1: # an existing file`",
            "realfixture": "- fixture: `harness/ratchet.py`",
@@ -114,7 +116,7 @@ none — pure calculation; no infrastructure.
 - `count(3)` raises `TypeError`
 
 ## Do Not
-- Do not read files.{chr(10) + "- Read the run's `rounds.json`." if mode == "uncited" else ""}
+- Do not read files.{chr(10) + "- Read the run's `rounds.json`." if mode in ("uncited", "twouncited") else ""}{chr(10) + "- Read `quest.json` too." if mode == "twouncited" else ""}
 
 ## Target
 - codebase `{codebase}`
