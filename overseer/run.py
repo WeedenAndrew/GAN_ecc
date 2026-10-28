@@ -607,6 +607,23 @@ def writer_blocks(out: str) -> dict[str, str]:
     return {parts[i]: parts[i + 1] for i in range(1, len(parts) - 1, 2)}
 
 
+def given_names(prompt: str) -> set[str]:
+    """File names the overseer's own instructions give the writer (its rules, the reference
+    spec, the Grill-Me rules): naming one is not a guessed fact. Found on Quest-Checks box 5's
+    real run (2026-10-28): the writer wrote "spec_check.py was not run here", a file its own
+    prompt names three times, and the spec was refused twice for it. Left out on purpose:
+    the card and Andrew's notes, and a second go's note and spec as they stood, so a file the
+    card asks about (rounds.json) or a refusal names still needs a source line."""
+    cut = len(prompt)
+    for marker in ("\nTHIS IS A SECOND GO.", "\nTHE CARD (Andrew's words"):
+        i = prompt.find(marker)
+        if i != -1:
+            cut = min(cut, i)
+    j = prompt.find("\nA REFERENCE SPEC for the Contract format")
+    rules = prompt[:cut] + (prompt[j:] if j != -1 else "")
+    return {n for n in FILE_RE.findall(rules)} | {n.rsplit("/", 1)[-1] for n in FILE_RE.findall(rules)}
+
+
 def parse_writer(out: str) -> tuple[str, str, str, str]:
     """-> (name, spec, intake, sources). Raises ValueError with the reason."""
     found = writer_blocks(out)
@@ -704,7 +721,8 @@ def free_name(specs: Path, name: str) -> str:
 
 def write_spec(job: Job, note: str = "") -> Outcome | None:
     s, log, card = job.s, job.log, job.card
-    r = model_call(s.writer, log, "writer", writer_prompt(job, note), files=job.root)
+    prompt = writer_prompt(job, note)
+    r = model_call(s.writer, log, "writer", prompt, files=job.root)
     if r.returncode != 0:
         return Outcome("WRITER-FAILED", f"the spec writer failed (exit {r.returncode}): {tail(r.stderr)}")
     blocks = writer_blocks(r.stdout)
@@ -725,6 +743,7 @@ def write_spec(job: Job, note: str = "") -> Outcome | None:
     import target as T  # noqa: E402
     tgt = (T.target_of(spec) or {}).get("path") or ""
     exempt = {tgt, tgt.rsplit("/", 1)[-1], job.state["plan"], "feature.py", "test_feature.py", "spec.md", "intake.md"}
+    exempt |= given_names(prompt)
     problem = source_problem(sources, spec, intake, job.root, exempt)
     if problem:
         return Outcome("SPEC-REFUSED", problem)

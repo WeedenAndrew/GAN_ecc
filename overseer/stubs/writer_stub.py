@@ -8,6 +8,7 @@ Reads the prompt on stdin. By its first line:
                       good | existing | noblocks | wrongplan | module | fail
                       | cannot (===CANNOT===) | badsource (a source line that misquotes its file)
                       | uncited (names rounds.json, sources none) | nosources (no ===SOURCES===)
+                      | metaremark (the intake says spec_check.py was not run, as the real writer did)
 Each call's working folder is appended to STUB_RECORD/writer-cwd.txt, with every file in it
 (relative paths, recursively).
 Every prompt is saved as STUB_RECORD/writer-prompt-<n>.md.
@@ -113,5 +114,6 @@ none — pure calculation; no infrastructure.
 Card: GAN_ecc: add a helper that counts words
 Q1: what counts as a word? Assumed: whitespace-separated.
 R1: approved by the overseer on assumption, not by Andrew.
+{"- `spec_check.py` was not run here. The overseer runs it." if mode == "metaremark" else ""}
 {"" if mode == "nosources" else "===SOURCES===" + chr(10) + sources}
 ===END===""")

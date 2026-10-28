@@ -382,6 +382,34 @@ def test_a_file_named_without_a_source_refuses_the_spec(world):
     assert "the spec names `rounds.json` with no source line for it" in writer_prompts(world)[1]
 
 
+def test_a_file_the_overseers_own_rules_name_needs_no_source(world):
+    """Quest-Checks box 5's real run: the writer remarked "spec_check.py was not run here", a
+    file the overseer's own prompt names; the spec was refused for it on two tries of three."""
+    assert run(world, STUB_WRITER_SEQ="metaremark").returncode == 0
+    assert rows_in_log(world) == ["PASSED"]
+
+
+def test_a_file_named_only_by_the_card_still_needs_a_source(world):
+    """The exemption covers the overseer's instructions only: a file the card itself asks
+    about, or that a refusal names on the second go, still needs a source line."""
+    world["board"].write_text(BOARD.replace(GOOD, GOOD + " from rounds.json"), encoding="utf-8")
+    r = run(world, STUB_WRITER_SEQ="uncited,uncited,uncited")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert rows_in_log(world, GOOD + " from rounds.json") == ["SPEC-REFUSED"] * 3
+    assert "used 3 of 3 tries; last: SPEC-REFUSED: the spec names `rounds.json` with no source line" in \
+        cards(world)[GOOD + " from rounds.json"][1][-1]
+
+
+def test_given_names_leave_out_the_card_and_the_second_go():
+    prompt = ("rules: spec_check.py and harness/rounds.py:232\n===END===\n"
+              "\nTHIS IS A SECOND GO. the spec names `secret.json` with no source line\n"
+              "\nTHE CARD (Andrew's words; do not change what it asks for):\nGAN_ecc: read rounds.json\n"
+              "\nA REFERENCE SPEC for the Contract format (do not copy its content):\nuses target.py\n")
+    got = R.given_names(prompt)
+    assert {"spec_check.py", "harness/rounds.py", "rounds.py", "target.py"} <= got
+    assert "rounds.json" not in got and "secret.json" not in got
+
+
 def test_no_sources_block_is_refused(world):
     assert run(world, STUB_WRITER_SEQ="nosources,good").returncode == 0
     assert rows_in_log(world) == ["WRITER-FAILED", "PASSED"]
