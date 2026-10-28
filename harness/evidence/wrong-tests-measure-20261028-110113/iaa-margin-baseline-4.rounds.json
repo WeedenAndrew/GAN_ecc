@@ -1,0 +1,87 @@
+{
+  "verdict": "PASS",
+  "reason": "every test green in round 1",
+  "rounds": [
+    {
+      "round": 1,
+      "ifc_blocked": false,
+      "passed": 35,
+      "total": 35,
+      "failing": {},
+      "builder_actions": []
+    }
+  ],
+  "frozen": [
+    "test_bad_costs_type",
+    "test_bad_market_price_element_type",
+    "test_bad_purchase_price_type",
+    "test_basic_example",
+    "test_bool_purchase_price_example",
+    "test_does_not_modify_input",
+    "test_empty_prices",
+    "test_loss_single_comparable",
+    "test_market_prices_not_list",
+    "test_negative_costs",
+    "test_negative_purchase_price",
+    "test_non_positive_price",
+    "test_not_rounded",
+    "test_unsorted_prices_and_float_average",
+    "test_zero_costs_and_zero_purchase_individually_ok",
+    "test_zero_price_example",
+    "test_zero_total_cost"
+  ],
+  "ledger": [
+    {
+      "round": 1,
+      "role": "tester",
+      "call": "tests",
+      "chars": {
+        "house": 787,
+        "spec": 2515,
+        "other": 193,
+        "total": 3495
+      },
+      "tokens": {
+        "house": 169,
+        "spec": 706,
+        "other": 36,
+        "total": 911,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 16327,
+        "cache_read_input_tokens": 5037,
+        "output_tokens": 1676,
+        "total_cost_usd": 0.0825757
+      }
+    },
+    {
+      "round": 1,
+      "role": "builder",
+      "call": "build",
+      "chars": {
+        "house": 787,
+        "spec": 2515,
+        "other": 183,
+        "total": 3485
+      },
+      "tokens": {
+        "house": 169,
+        "spec": 706,
+        "other": 34,
+        "total": 909,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 16979,
+        "cached_input_tokens": 13440,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 377,
+        "reasoning_output_tokens": 73
+      }
+    }
+  ],
+  "decisions": [],
+  "wrong_tests": []
+}

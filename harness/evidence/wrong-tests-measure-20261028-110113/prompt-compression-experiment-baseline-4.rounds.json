@@ -1,0 +1,227 @@
+{
+  "verdict": "STOPPED",
+  "reason": "Andrew stopped the run after round 1",
+  "rounds": [
+    {
+      "round": 1,
+      "ifc_blocked": false,
+      "passed": 134,
+      "total": 135,
+      "failing": {
+        "behaviour": [
+          "test_shorten_protected_partial_overlap_not_replaced"
+        ]
+      },
+      "builder_actions": [],
+      "first_grading": {
+        "round": 1,
+        "ifc_blocked": false,
+        "passed": 133,
+        "total": 135,
+        "failing": {
+          "behaviour": [
+            "test_encode_compact_sorted_ascii",
+            "test_shorten_protected_partial_overlap_not_replaced"
+          ]
+        },
+        "builder_actions": []
+      },
+      "second_reading": {
+        "replaced": [
+          "test_encode_compact_sorted_ascii"
+        ],
+        "confirmed": [
+          "test_shorten_protected_partial_overlap_not_replaced"
+        ],
+        "undecided": []
+      }
+    }
+  ],
+  "frozen": [
+    "test_compare_call_order_and_count",
+    "test_compare_candidate_counter_exception_propagates",
+    "test_compare_candidate_zero_saves_all",
+    "test_compare_counter_exception_propagates_unchanged",
+    "test_compare_expansion_retains_original",
+    "test_compare_invalid_candidate_count",
+    "test_compare_invalid_original_count_stops_immediately",
+    "test_compare_non_callable_counter_type_error",
+    "test_compare_non_string_raises_before_counter",
+    "test_compare_returns_exact_keys",
+    "test_compare_same_strings_called_twice_in_order",
+    "test_compare_selects_candidate_and_saves",
+    "test_compare_tie_retains_original",
+    "test_compare_zero_counts_valid",
+    "test_decode_accepts_custom_valid_codebook",
+    "test_decode_accepts_noncanonical_formatting",
+    "test_decode_non_string",
+    "test_decode_rejects_malformed",
+    "test_encode_codebook_prefix_free_and_complete",
+    "test_encode_compact_sorted_ascii",
+    "test_encode_deterministic",
+    "test_encode_empty_packet_exact",
+    "test_encode_lowest_frequency_is_left",
+    "test_encode_non_string",
+    "test_encode_single_char_exact",
+    "test_encode_tiebreak_by_lowest_codepoint",
+    "test_encode_two_chars_exact",
+    "test_roundtrip_empty",
+    "test_roundtrip_unicode",
+    "test_roundtrip_various",
+    "test_shorten_all_replacements",
+    "test_shorten_basic_example",
+    "test_shorten_boundary_with_punctuation",
+    "test_shorten_case_sensitive",
+    "test_shorten_counter_calls_original_then_candidate",
+    "test_shorten_counter_validation_and_propagation",
+    "test_shorten_does_not_mutate_or_keep_state",
+    "test_shorten_empty_prompt",
+    "test_shorten_empty_protected_tuple_ok",
+    "test_shorten_end_to_end_with_huffman_candidate_comparison",
+    "test_shorten_expansion_keeps_original_but_reports_candidate",
+    "test_shorten_fence_closing_longer_ok",
+    "test_shorten_fence_closing_must_match_char",
+    "test_shorten_fence_closing_shorter_not_closing",
+    "test_shorten_fence_closing_trailing_spaces_tabs_ok",
+    "test_shorten_fence_closing_with_text_not_closing",
+    "test_shorten_fence_line_never_closes_inline",
+    "test_shorten_fenced_code_protected",
+    "test_shorten_fenced_with_info_string_and_indent",
+    "test_shorten_inline_code_different_length_does_not_close",
+    "test_shorten_inline_code_protected",
+    "test_shorten_inline_spans_blank_lines",
+    "test_shorten_invalid_prompt",
+    "test_shorten_invalid_protected",
+    "test_shorten_multiple_occurrences",
+    "test_shorten_no_replacements_calls_counter_twice_and_retains",
+    "test_shorten_non_callable_counter",
+    "test_shorten_phrases_not_chained",
+    "test_shorten_preserves_whitespace_numbers_lines",
+    "test_shorten_protected_inside_phrase_outside_other",
+    "test_shorten_protected_only_exact_text",
+    "test_shorten_protected_overlapping_matches",
+    "test_shorten_protected_overlapping_same_string",
+    "test_shorten_protected_strings",
+    "test_shorten_requires_word_boundary",
+    "test_shorten_spec_example_indented_run_closed_by_non_fence",
+    "test_shorten_spec_example_indented_run_is_inline",
+    "test_shorten_spec_example_two_backtick_lines",
+    "test_shorten_tie_keeps_original",
+    "test_shorten_tilde_fence",
+    "test_shorten_unclosed_fence_protects_to_end",
+    "test_shorten_unicode_word_boundary",
+    "test_shorten_unmatched_inline_protects_rest"
+  ],
+  "ledger": [
+    {
+      "round": 1,
+      "role": "tester",
+      "call": "tests",
+      "chars": {
+        "house": 787,
+        "spec": 13267,
+        "other": 193,
+        "total": 14247
+      },
+      "tokens": {
+        "house": 169,
+        "spec": 2939,
+        "other": 36,
+        "total": 3144,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 20094,
+        "cache_read_input_tokens": 5037,
+        "output_tokens": 10595,
+        "total_cost_usd": 0.1868337
+      }
+    },
+    {
+      "round": 1,
+      "role": "builder",
+      "call": "build",
+      "chars": {
+        "house": 787,
+        "spec": 13267,
+        "other": 183,
+        "total": 14237
+      },
+      "tokens": {
+        "house": 169,
+        "spec": 2939,
+        "other": 34,
+        "total": 3142,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 19217,
+        "cached_input_tokens": 13440,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 2643,
+        "reasoning_output_tokens": 374
+      }
+    },
+    {
+      "round": 1,
+      "role": "tester",
+      "call": "second_reading",
+      "chars": {
+        "house": 787,
+        "spec": 13267,
+        "other": 541,
+        "total": 14595
+      },
+      "tokens": {
+        "house": 169,
+        "spec": 2939,
+        "other": 107,
+        "total": 3215,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 20207,
+        "cache_read_input_tokens": 5037,
+        "output_tokens": 600,
+        "total_cost_usd": 0.0873357
+      }
+    },
+    {
+      "round": 1,
+      "role": "tester",
+      "call": "second_reading",
+      "chars": {
+        "house": 787,
+        "spec": 13267,
+        "other": 560,
+        "total": 14614
+      },
+      "tokens": {
+        "house": 169,
+        "spec": 2939,
+        "other": 111,
+        "total": 3219,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 20207,
+        "cache_read_input_tokens": 5037,
+        "output_tokens": 515,
+        "total_cost_usd": 0.0864857
+      }
+    }
+  ],
+  "decisions": [],
+  "wrong_tests": [
+    {
+      "name": "test_encode_compact_sorted_ascii",
+      "round": 1,
+      "how": "second reading",
+      "ticket": "baseline",
+      "effort": "medium"
+    }
+  ]
+}

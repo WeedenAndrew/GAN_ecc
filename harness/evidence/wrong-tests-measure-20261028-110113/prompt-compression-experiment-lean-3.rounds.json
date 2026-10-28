@@ -1,0 +1,158 @@
+{
+  "verdict": "HALT",
+  "reason": "spec-fault contract failure: tests.test_feature::test_basic_shortening - a human edits spec.md",
+  "rounds": [
+    {
+      "round": 1,
+      "ifc_blocked": false,
+      "passed": 93,
+      "total": 144,
+      "failing": {
+        "contract-spec": [
+          "test_basic_shortening",
+          "test_other_replacements",
+          "test_phrase_at_boundaries_of_string",
+          "test_unchanged",
+          "test_no_replacements_calls_counter_twice",
+          "test_counter_called_with_complete_strings",
+          "test_tie_returns_original_keeps_candidate",
+          "test_expansion_returns_original_keeps_candidate",
+          "test_counter_errors_propagate_and_stop",
+          "test_empty_prompt_and_empty_protected",
+          "test_fenced_code_protected",
+          "test_fence_with_language_and_tildes",
+          "test_fence_leading_spaces_up_to_three",
+          "test_unclosed_fence_protects_rest",
+          "test_fence_close_needs_same_char",
+          "test_fence_close_length_boundary",
+          "test_fence_close_trailing_whitespace_only",
+          "test_fence_two_backticks_not_fence_opens",
+          "test_four_space_indent_not_fence_spec_example_1",
+          "test_four_space_indent_spec_example_2",
+          "test_inline_code",
+          "test_inline_unmatched_protects_rest",
+          "test_inline_different_length_does_not_close",
+          "test_inline_spans_lines_and_blank_lines",
+          "test_inline_unmatched_before_fence_stays_unmatched",
+          "test_inline_run_not_closed_by_fence_line_then_later_run",
+          "test_inline_closed_before_fence_then_text_after_shortened",
+          "test_protected_string_all_occurrences",
+          "test_protected_partial_overlap_not_replaced",
+          "test_protected_adjacent_not_overlapping",
+          "test_protected_overlapping_matches",
+          "test_protected_occurrence_inside_text_other_phrase_still_replaced",
+          "test_numbers_and_whitespace_preserved",
+          "test_replacements_matched_against_original_not_cascading",
+          "test_input_not_mutated_and_no_state",
+          "test_candidate_feeds_r1_decision_with_fake_counter"
+        ]
+      },
+      "builder_actions": []
+    }
+  ],
+  "frozen": [
+    "test_byte_multiple_roundtrip",
+    "test_codebook_prefix_free_and_complete",
+    "test_compare_candidate_counter_exception_propagates",
+    "test_compare_counter_exception_propagates_unchanged",
+    "test_compare_empty_strings_allowed",
+    "test_compare_exact_keys",
+    "test_compare_expansion_retains_original",
+    "test_compare_invalid_candidate_count",
+    "test_compare_invalid_original_count_stops",
+    "test_compare_non_callable_counter",
+    "test_compare_non_string_rejected_before_counter",
+    "test_compare_one_token_saving_and_zero_counts",
+    "test_compare_same_string_both_args",
+    "test_compare_selects_candidate",
+    "test_compare_tie_retains_original",
+    "test_data_is_base64_and_bit_length_meaningful",
+    "test_decode_bad_codebook_entries",
+    "test_decode_duplicate_codes",
+    "test_decode_duplicate_key_in_codebook",
+    "test_decode_escaped_surrogate_pair_key",
+    "test_decode_invalid_base64",
+    "test_decode_length_boundaries",
+    "test_decode_malformed_structure",
+    "test_decode_non_string",
+    "test_decode_noncanonical_codebook_accepted",
+    "test_decode_noncanonical_json_accepted",
+    "test_decode_nonzero_padding",
+    "test_decode_positive_bits_empty_codebook",
+    "test_decode_prefix_collision",
+    "test_decode_unfinished_final_code",
+    "test_decode_unknown_bit_path",
+    "test_decode_unused_code_ok",
+    "test_decode_zero_bit_length_rules",
+    "test_deterministic",
+    "test_encode_ab_exact",
+    "test_encode_empty",
+    "test_encode_non_string",
+    "test_encode_single_char",
+    "test_encode_single_distinct",
+    "test_format_canonical_and_ascii",
+    "test_four_equal_frequency",
+    "test_frequency_based_codes",
+    "test_input_validation",
+    "test_non_bmp_roundtrip",
+    "test_non_callable_counter",
+    "test_roundtrip_random",
+    "test_tie_break_by_lowest_codepoint_leaf",
+    "test_tie_break_subtree_min_codepoint",
+    "test_unicode_roundtrip"
+  ],
+  "ledger": [
+    {
+      "round": 1,
+      "role": "tester",
+      "call": "tests",
+      "chars": {
+        "house": 787,
+        "spec": 13267,
+        "other": 193,
+        "total": 14247
+      },
+      "tokens": {
+        "house": 169,
+        "spec": 2939,
+        "other": 36,
+        "total": 3144,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 562,
+        "cache_read_input_tokens": 9245,
+        "output_tokens": 13271,
+        "total_cost_usd": 0.1358865
+      }
+    },
+    {
+      "round": 1,
+      "role": "builder",
+      "call": "build",
+      "chars": {
+        "house": 787,
+        "spec": 13267,
+        "other": 183,
+        "total": 14237
+      },
+      "tokens": {
+        "house": 169,
+        "spec": 2939,
+        "other": 34,
+        "total": 3142,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 11450,
+        "cached_input_tokens": 4864,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 2693,
+        "reasoning_output_tokens": 554
+      }
+    }
+  ],
+  "decisions": [],
+  "wrong_tests": []
+}

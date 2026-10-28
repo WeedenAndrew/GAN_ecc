@@ -1,0 +1,90 @@
+{
+  "verdict": "PASS",
+  "reason": "every test green in round 1",
+  "rounds": [
+    {
+      "round": 1,
+      "ifc_blocked": false,
+      "passed": 39,
+      "total": 39,
+      "failing": {},
+      "builder_actions": []
+    }
+  ],
+  "frozen": [
+    "test_basic_example",
+    "test_does_not_modify_list",
+    "test_empty_prices",
+    "test_floats_accepted",
+    "test_loss",
+    "test_negative_costs",
+    "test_negative_price",
+    "test_negative_purchase",
+    "test_negative_small_float",
+    "test_non_numbers",
+    "test_not_rounded",
+    "test_positive_purchase_zero_costs_ok",
+    "test_prices_not_list",
+    "test_tiny_positive_price_ok",
+    "test_unsorted_input",
+    "test_zero_float_price",
+    "test_zero_price",
+    "test_zero_profit",
+    "test_zero_purchase_positive_costs_ok",
+    "test_zero_total_cost"
+  ],
+  "ledger": [
+    {
+      "round": 1,
+      "role": "tester",
+      "call": "tests",
+      "chars": {
+        "house": 787,
+        "spec": 2515,
+        "other": 193,
+        "total": 3495
+      },
+      "tokens": {
+        "house": 169,
+        "spec": 706,
+        "other": 36,
+        "total": 911,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 560,
+        "cache_read_input_tokens": 5481,
+        "output_tokens": 1847,
+        "total_cost_usd": 0.0212621
+      }
+    },
+    {
+      "round": 1,
+      "role": "builder",
+      "call": "build",
+      "chars": {
+        "house": 787,
+        "spec": 2515,
+        "other": 183,
+        "total": 3485
+      },
+      "tokens": {
+        "house": 169,
+        "spec": 706,
+        "other": 34,
+        "total": 909,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 7405,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 436,
+        "reasoning_output_tokens": 131
+      }
+    }
+  ],
+  "decisions": [],
+  "wrong_tests": []
+}

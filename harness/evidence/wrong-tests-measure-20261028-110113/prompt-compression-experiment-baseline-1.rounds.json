@@ -1,0 +1,264 @@
+{
+  "verdict": "PASS",
+  "reason": "every test green in round 1",
+  "rounds": [
+    {
+      "round": 1,
+      "ifc_blocked": false,
+      "passed": 106,
+      "total": 106,
+      "failing": {},
+      "builder_actions": [],
+      "first_grading": {
+        "round": 1,
+        "ifc_blocked": false,
+        "passed": 152,
+        "total": 155,
+        "failing": {
+          "behaviour": [
+            "test_decode_accepts_nonstandard_but_valid_codes",
+            "test_decode_rejects_malformed",
+            "test_shorten_protected_overlapping_matches"
+          ]
+        },
+        "builder_actions": []
+      },
+      "second_reading": {
+        "replaced": [
+          "test_decode_accepts_nonstandard_but_valid_codes",
+          "test_decode_rejects_malformed",
+          "test_shorten_protected_overlapping_matches"
+        ],
+        "confirmed": [],
+        "undecided": []
+      }
+    }
+  ],
+  "frozen": [
+    "test_compare_counter_exception_on_candidate_propagates",
+    "test_compare_counter_exception_propagates_unchanged",
+    "test_compare_exact_keys",
+    "test_compare_expansion_retains_original",
+    "test_compare_invalid_candidate_count",
+    "test_compare_invalid_original_count_stops_immediately",
+    "test_compare_non_callable_counter_type_error",
+    "test_compare_non_string_raises_before_counter",
+    "test_compare_selects_candidate_when_lower",
+    "test_compare_tie_retains_original",
+    "test_compare_zero_candidate_saves_all",
+    "test_compare_zero_counts_valid_and_empty_strings",
+    "test_decode_accepts_noncanonical_formatting",
+    "test_decode_accepts_noncomplete_prefix_free_codebook",
+    "test_decode_accepts_nonstandard_but_valid_codes",
+    "test_decode_rejects_malformed",
+    "test_decode_rejects_unfinished_final_code_from_real_packet",
+    "test_huffman_decode_non_string",
+    "test_huffman_empty",
+    "test_huffman_encode_non_string",
+    "test_huffman_lower_frequency_is_left",
+    "test_huffman_non_bmp_roundtrip",
+    "test_huffman_roundtrip_and_structure",
+    "test_huffman_single_char_code_zero",
+    "test_huffman_tie_break_by_lowest_codepoint",
+    "test_huffman_tie_break_order_independent_of_input_order",
+    "test_huffman_two_chars_tie",
+    "test_huffman_unicode_roundtrip_and_ascii",
+    "test_huffman_unicode_single_char_escaped",
+    "test_shorten_all_phrases",
+    "test_shorten_basic",
+    "test_shorten_case_sensitive",
+    "test_shorten_closing_fence_longer_run_ok_and_trailing_ws",
+    "test_shorten_closing_fence_must_be_long_enough",
+    "test_shorten_closing_fence_must_use_same_char",
+    "test_shorten_closing_fence_with_other_text_does_not_close",
+    "test_shorten_counter_calls_once_each_original_first",
+    "test_shorten_counter_exception_propagates_and_stops",
+    "test_shorten_empty_prompt",
+    "test_shorten_exact_whitespace_required",
+    "test_shorten_expansion_keeps_original_but_reports_candidate",
+    "test_shorten_fence_up_to_three_leading_spaces",
+    "test_shorten_fenced_code_protected",
+    "test_shorten_fenced_code_with_language",
+    "test_shorten_inline_code_protected",
+    "test_shorten_inline_different_length_does_not_close",
+    "test_shorten_inline_double_backtick",
+    "test_shorten_inline_spans_lines_and_blank_lines",
+    "test_shorten_invalid_counter_result_propagates_value_error",
+    "test_shorten_invalid_protected",
+    "test_shorten_matches_found_in_original_not_chained",
+    "test_shorten_no_global_state_between_calls",
+    "test_shorten_no_replacements_tie_retains_original",
+    "test_shorten_non_callable_counter",
+    "test_shorten_non_string_prompt",
+    "test_shorten_preserves_numbers_whitespace_order",
+    "test_shorten_protected_default_and_empty_tuple",
+    "test_shorten_protected_inside_phrase_text_literal",
+    "test_shorten_protected_is_literal_not_regex",
+    "test_shorten_protected_other_text_still_shortened",
+    "test_shorten_protected_overlapping_matches",
+    "test_shorten_protected_overlapping_self_matches",
+    "test_shorten_protected_partial_overlap_not_replaced",
+    "test_shorten_protected_string_all_occurrences",
+    "test_shorten_punctuation_boundaries",
+    "test_shorten_repeated_occurrences",
+    "test_shorten_requires_word_boundaries",
+    "test_shorten_spec_four_space_backticks_not_fence",
+    "test_shorten_spec_inline_closed_by_non_fence_line",
+    "test_shorten_spec_two_backtick_lines_not_fences",
+    "test_shorten_tie_keeps_original_with_candidate_field",
+    "test_shorten_tilde_fence",
+    "test_shorten_unclosed_fence_protects_to_end",
+    "test_shorten_unmatched_inline_protects_to_end"
+  ],
+  "ledger": [
+    {
+      "round": 1,
+      "role": "tester",
+      "call": "tests",
+      "chars": {
+        "house": 787,
+        "spec": 13267,
+        "other": 193,
+        "total": 14247
+      },
+      "tokens": {
+        "house": 169,
+        "spec": 2939,
+        "other": 36,
+        "total": 3144,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 20094,
+        "cache_read_input_tokens": 5037,
+        "output_tokens": 12483,
+        "total_cost_usd": 0.2057137
+      }
+    },
+    {
+      "round": 1,
+      "role": "builder",
+      "call": "build",
+      "chars": {
+        "house": 787,
+        "spec": 13267,
+        "other": 183,
+        "total": 14237
+      },
+      "tokens": {
+        "house": 169,
+        "spec": 2939,
+        "other": 34,
+        "total": 3142,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 21020,
+        "cached_input_tokens": 13440,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 2413,
+        "reasoning_output_tokens": 230
+      }
+    },
+    {
+      "round": 1,
+      "role": "tester",
+      "call": "second_reading",
+      "chars": {
+        "house": 787,
+        "spec": 13267,
+        "other": 556,
+        "total": 14610
+      },
+      "tokens": {
+        "house": 169,
+        "spec": 2939,
+        "other": 111,
+        "total": 3219,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 20211,
+        "cache_read_input_tokens": 5037,
+        "output_tokens": 609,
+        "total_cost_usd": 0.0874417
+      }
+    },
+    {
+      "round": 1,
+      "role": "tester",
+      "call": "second_reading",
+      "chars": {
+        "house": 787,
+        "spec": 13267,
+        "other": 538,
+        "total": 14592
+      },
+      "tokens": {
+        "house": 169,
+        "spec": 2939,
+        "other": 108,
+        "total": 3216,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 20204,
+        "cache_read_input_tokens": 5037,
+        "output_tokens": 2482,
+        "total_cost_usd": 0.1061437
+      }
+    },
+    {
+      "round": 1,
+      "role": "tester",
+      "call": "second_reading",
+      "chars": {
+        "house": 787,
+        "spec": 13267,
+        "other": 551,
+        "total": 14605
+      },
+      "tokens": {
+        "house": 169,
+        "spec": 2939,
+        "other": 109,
+        "total": 3217,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 20202,
+        "cache_read_input_tokens": 5037,
+        "output_tokens": 850,
+        "total_cost_usd": 0.0898157
+      }
+    }
+  ],
+  "decisions": [],
+  "wrong_tests": [
+    {
+      "name": "test_decode_accepts_nonstandard_but_valid_codes",
+      "round": 1,
+      "how": "second reading",
+      "ticket": "baseline",
+      "effort": "medium"
+    },
+    {
+      "name": "test_decode_rejects_malformed",
+      "round": 1,
+      "how": "second reading",
+      "ticket": "baseline",
+      "effort": "medium"
+    },
+    {
+      "name": "test_shorten_protected_overlapping_matches",
+      "round": 1,
+      "how": "second reading",
+      "ticket": "baseline",
+      "effort": "medium"
+    }
+  ]
+}

@@ -1,0 +1,162 @@
+{
+  "verdict": "HALT",
+  "reason": "spec-fault contract failure: tests.test_feature::test_shorten_basic_example - a human edits spec.md",
+  "rounds": [
+    {
+      "round": 1,
+      "ifc_blocked": false,
+      "passed": 107,
+      "total": 152,
+      "failing": {
+        "contract-spec": [
+          "test_shorten_basic_example",
+          "test_shorten_all_replacements",
+          "test_shorten_multiple_occurrences",
+          "test_shorten_counter_called_once_per_argument",
+          "test_shorten_case_sensitive",
+          "test_shorten_word_boundaries",
+          "test_shorten_punctuation_boundaries",
+          "test_shorten_whitespace_must_match_exactly",
+          "test_shorten_no_replacements_tie_retains_original",
+          "test_shorten_preserves_candidate_on_expansion",
+          "test_shorten_tie_retains_original_with_differing_candidate",
+          "test_shorten_preserves_numbers_and_whitespace",
+          "test_shorten_fenced_code_protected",
+          "test_shorten_fenced_code_with_info_string",
+          "test_shorten_tilde_fence",
+          "test_shorten_fence_up_to_three_leading_spaces",
+          "test_shorten_unclosed_fence_protects_rest",
+          "test_shorten_fence_closing_needs_same_char_and_length",
+          "test_shorten_longer_closing_fence_allowed",
+          "test_shorten_closing_fence_trailing_spaces_tabs",
+          "test_shorten_closing_fence_with_text_does_not_close",
+          "test_shorten_inline_code_protected",
+          "test_shorten_inline_double_backtick",
+          "test_shorten_inline_unmatched_protects_to_end",
+          "test_shorten_inline_different_length_does_not_close",
+          "test_shorten_inline_spans_lines",
+          "test_shorten_four_space_backticks_not_fence_unfinished",
+          "test_shorten_four_space_backticks_closed_by_non_fence_line",
+          "test_shorten_two_backtick_lines_not_fences",
+          "test_shorten_inline_run_before_fence_stays_unmatched",
+          "test_shorten_protected_strings",
+          "test_shorten_protected_only_exact_text",
+          "test_shorten_protected_overlapping_matches",
+          "test_shorten_protected_overlapping_same_string",
+          "test_shorten_partial_overlap_with_protected_not_replaced",
+          "test_shorten_protected_does_not_block_unrelated_matches",
+          "test_shorten_empty_prompt",
+          "test_shorten_empty_protected_tuple_ok",
+          "test_shorten_counter_validation",
+          "test_shorten_counter_exception_propagates",
+          "test_shorten_does_not_mutate_or_keep_state",
+          "test_shorten_matches_found_in_original_not_cascading"
+        ]
+      },
+      "builder_actions": []
+    }
+  ],
+  "frozen": [
+    "test_compare_candidate_counter_exception_propagates",
+    "test_compare_counter_exception_propagates_unchanged",
+    "test_compare_exact_keys",
+    "test_compare_expansion_retains_original",
+    "test_compare_invalid_candidate_count",
+    "test_compare_invalid_original_count_stops",
+    "test_compare_non_callable_counter_type_error",
+    "test_compare_non_string_raises_before_counter",
+    "test_compare_selects_candidate",
+    "test_compare_tie_retains_original",
+    "test_compare_zero_counts_valid",
+    "test_decode_accepts_noncanonical_json_and_custom_codebook",
+    "test_decode_bad_padding",
+    "test_decode_boolean_bit_length",
+    "test_decode_duplicate_codes",
+    "test_decode_empty_data_with_positive_length",
+    "test_decode_extra_field",
+    "test_decode_invalid_base64",
+    "test_decode_invalid_codebook_entries",
+    "test_decode_length_mismatch",
+    "test_decode_malformed_json_or_non_object",
+    "test_decode_missing_fields",
+    "test_decode_negative_bit_length",
+    "test_decode_non_string",
+    "test_decode_positive_length_requires_codebook",
+    "test_decode_prefix_collision",
+    "test_decode_repeated_keys",
+    "test_decode_unfinished_final_code",
+    "test_decode_unknown_bit_path",
+    "test_decode_valid_helper_packet",
+    "test_decode_wrong_types",
+    "test_decode_zero_length_requires_empty",
+    "test_encode_codes_prefix_free_and_bitlength_matches",
+    "test_encode_compact_sorted_ascii",
+    "test_encode_counts_characters_not_bytes",
+    "test_encode_deterministic",
+    "test_encode_empty",
+    "test_encode_frequency_order",
+    "test_encode_non_string",
+    "test_encode_single_char",
+    "test_encode_three_chars_structure",
+    "test_encode_tie_break_by_codepoint_regardless_of_order",
+    "test_encode_two_chars_tie_break",
+    "test_roundtrip",
+    "test_shorten_invalid_protected",
+    "test_shorten_non_callable_counter",
+    "test_shorten_non_string_prompt"
+  ],
+  "ledger": [
+    {
+      "round": 1,
+      "role": "tester",
+      "call": "tests",
+      "chars": {
+        "house": 787,
+        "spec": 13267,
+        "other": 193,
+        "total": 14247
+      },
+      "tokens": {
+        "house": 169,
+        "spec": 2939,
+        "other": 36,
+        "total": 3144,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 20094,
+        "cache_read_input_tokens": 5037,
+        "output_tokens": 10979,
+        "total_cost_usd": 0.1906737
+      }
+    },
+    {
+      "round": 1,
+      "role": "builder",
+      "call": "build",
+      "chars": {
+        "house": 787,
+        "spec": 13267,
+        "other": 183,
+        "total": 14237
+      },
+      "tokens": {
+        "house": 169,
+        "spec": 2939,
+        "other": 34,
+        "total": 3142,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 19223,
+        "cached_input_tokens": 13440,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 2651,
+        "reasoning_output_tokens": 426
+      }
+    }
+  ],
+  "decisions": [],
+  "wrong_tests": []
+}

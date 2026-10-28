@@ -1,0 +1,740 @@
+[
+  {
+    "spec": "prompt-compression-experiment",
+    "ticket": "lean",
+    "run": 1,
+    "exit": 0,
+    "seconds": 151,
+    "verdict": "PASS",
+    "round1_passed": 129,
+    "round1_total": 130,
+    "wrong": 1,
+    "by_how": {
+      "test-file error": 0,
+      "second reading": 1,
+      "invented name": 0,
+      "Andrew": 0
+    },
+    "wrong_names": [
+      "test_decode_bad_padding_bits"
+    ],
+    "tester_effort": [
+      "medium"
+    ],
+    "second_reading": {
+      "replaced": [
+        "test_decode_bad_padding_bits"
+      ],
+      "confirmed": [],
+      "undecided": []
+    },
+    "tester_reported": {
+      "input_tokens": 4,
+      "cache_creation_input_tokens": 15813,
+      "cache_read_input_tokens": 3905,
+      "output_tokens": 13572,
+      "total_cost_usd": 0.199371
+    },
+    "builder_reported": {
+      "input_tokens": 11452,
+      "cached_input_tokens": 4864,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2943,
+      "reasoning_output_tokens": 740
+    }
+  },
+  {
+    "spec": "prompt-compression-experiment",
+    "ticket": "baseline",
+    "run": 1,
+    "exit": 0,
+    "seconds": 166,
+    "verdict": "PASS",
+    "round1_passed": 152,
+    "round1_total": 155,
+    "wrong": 3,
+    "by_how": {
+      "test-file error": 0,
+      "second reading": 3,
+      "invented name": 0,
+      "Andrew": 0
+    },
+    "wrong_names": [
+      "test_decode_accepts_nonstandard_but_valid_codes",
+      "test_decode_rejects_malformed",
+      "test_shorten_protected_overlapping_matches"
+    ],
+    "tester_effort": [
+      "medium"
+    ],
+    "second_reading": {
+      "replaced": [
+        "test_decode_accepts_nonstandard_but_valid_codes",
+        "test_decode_rejects_malformed",
+        "test_shorten_protected_overlapping_matches"
+      ],
+      "confirmed": [],
+      "undecided": []
+    },
+    "tester_reported": {
+      "input_tokens": 8,
+      "cache_creation_input_tokens": 80711,
+      "cache_read_input_tokens": 20148,
+      "output_tokens": 16424,
+      "total_cost_usd": 0.489116
+    },
+    "builder_reported": {
+      "input_tokens": 21020,
+      "cached_input_tokens": 13440,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2413,
+      "reasoning_output_tokens": 230
+    }
+  },
+  {
+    "spec": "prompt-compression-experiment",
+    "ticket": "lean",
+    "run": 2,
+    "exit": 0,
+    "seconds": 174,
+    "verdict": "PASS",
+    "round1_passed": 138,
+    "round1_total": 138,
+    "wrong": 0,
+    "by_how": {
+      "test-file error": 0,
+      "second reading": 0,
+      "invented name": 0,
+      "Andrew": 0
+    },
+    "wrong_names": [],
+    "tester_effort": [],
+    "second_reading": null,
+    "tester_reported": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 556,
+      "cache_read_input_tokens": 9245,
+      "output_tokens": 11742,
+      "total_cost_usd": 0.120573
+    },
+    "builder_reported": {
+      "input_tokens": 9647,
+      "cached_input_tokens": 4864,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2559,
+      "reasoning_output_tokens": 420
+    }
+  },
+  {
+    "spec": "prompt-compression-experiment",
+    "ticket": "baseline",
+    "run": 2,
+    "exit": 0,
+    "seconds": 138,
+    "verdict": "PASS",
+    "round1_passed": 151,
+    "round1_total": 151,
+    "wrong": 0,
+    "by_how": {
+      "test-file error": 0,
+      "second reading": 0,
+      "invented name": 0,
+      "Andrew": 0
+    },
+    "wrong_names": [],
+    "tester_effort": [],
+    "second_reading": null,
+    "tester_reported": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 20097,
+      "cache_read_input_tokens": 5037,
+      "output_tokens": 13976,
+      "total_cost_usd": 0.220656
+    },
+    "builder_reported": {
+      "input_tokens": 21024,
+      "cached_input_tokens": 13440,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2617,
+      "reasoning_output_tokens": 359
+    }
+  },
+  {
+    "spec": "prompt-compression-experiment",
+    "ticket": "lean",
+    "run": 3,
+    "exit": 5,
+    "seconds": 151,
+    "verdict": "HALT",
+    "round1_passed": 93,
+    "round1_total": 144,
+    "wrong": 0,
+    "by_how": {
+      "test-file error": 0,
+      "second reading": 0,
+      "invented name": 0,
+      "Andrew": 0
+    },
+    "wrong_names": [],
+    "tester_effort": [],
+    "second_reading": null,
+    "tester_reported": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 562,
+      "cache_read_input_tokens": 9245,
+      "output_tokens": 13271,
+      "total_cost_usd": 0.135886
+    },
+    "builder_reported": {
+      "input_tokens": 11450,
+      "cached_input_tokens": 4864,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2693,
+      "reasoning_output_tokens": 554
+    }
+  },
+  {
+    "spec": "prompt-compression-experiment",
+    "ticket": "baseline",
+    "run": 3,
+    "exit": 0,
+    "seconds": 141,
+    "verdict": "PASS",
+    "round1_passed": 140,
+    "round1_total": 140,
+    "wrong": 0,
+    "by_how": {
+      "test-file error": 0,
+      "second reading": 0,
+      "invented name": 0,
+      "Andrew": 0
+    },
+    "wrong_names": [],
+    "tester_effort": [],
+    "second_reading": null,
+    "tester_reported": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 20091,
+      "cache_read_input_tokens": 5037,
+      "output_tokens": 13497,
+      "total_cost_usd": 0.215842
+    },
+    "builder_reported": {
+      "input_tokens": 19221,
+      "cached_input_tokens": 13440,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2745,
+      "reasoning_output_tokens": 476
+    }
+  },
+  {
+    "spec": "prompt-compression-experiment",
+    "ticket": "lean",
+    "run": 4,
+    "exit": 0,
+    "seconds": 169,
+    "verdict": "PASS",
+    "round1_passed": 145,
+    "round1_total": 147,
+    "wrong": 2,
+    "by_how": {
+      "test-file error": 0,
+      "second reading": 2,
+      "invented name": 0,
+      "Andrew": 0
+    },
+    "wrong_names": [
+      "test_protected_partial_overlap_not_replaced",
+      "test_shorten_basic"
+    ],
+    "tester_effort": [
+      "medium"
+    ],
+    "second_reading": {
+      "replaced": [
+        "test_protected_partial_overlap_not_replaced",
+        "test_shorten_basic"
+      ],
+      "confirmed": [],
+      "undecided": []
+    },
+    "tester_reported": {
+      "input_tokens": 6,
+      "cache_creation_input_tokens": 12573,
+      "cache_read_input_tokens": 17055,
+      "output_tokens": 14073,
+      "total_cost_usd": 0.192741
+    },
+    "builder_reported": {
+      "input_tokens": 11452,
+      "cached_input_tokens": 4864,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2629,
+      "reasoning_output_tokens": 513
+    }
+  },
+  {
+    "spec": "prompt-compression-experiment",
+    "ticket": "baseline",
+    "run": 4,
+    "exit": 8,
+    "seconds": 167,
+    "verdict": "STOPPED",
+    "round1_passed": 133,
+    "round1_total": 135,
+    "wrong": 1,
+    "by_how": {
+      "test-file error": 0,
+      "second reading": 1,
+      "invented name": 0,
+      "Andrew": 0
+    },
+    "wrong_names": [
+      "test_encode_compact_sorted_ascii"
+    ],
+    "tester_effort": [
+      "medium"
+    ],
+    "second_reading": {
+      "replaced": [
+        "test_encode_compact_sorted_ascii"
+      ],
+      "confirmed": [
+        "test_shorten_protected_partial_overlap_not_replaced"
+      ],
+      "undecided": []
+    },
+    "tester_reported": {
+      "input_tokens": 6,
+      "cache_creation_input_tokens": 60508,
+      "cache_read_input_tokens": 15111,
+      "output_tokens": 11710,
+      "total_cost_usd": 0.360656
+    },
+    "builder_reported": {
+      "input_tokens": 19217,
+      "cached_input_tokens": 13440,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2643,
+      "reasoning_output_tokens": 374
+    }
+  },
+  {
+    "spec": "prompt-compression-experiment",
+    "ticket": "lean",
+    "run": 5,
+    "exit": 0,
+    "seconds": 149,
+    "verdict": "PASS",
+    "round1_passed": 178,
+    "round1_total": 179,
+    "wrong": 1,
+    "by_how": {
+      "test-file error": 0,
+      "second reading": 1,
+      "invented name": 0,
+      "Andrew": 0
+    },
+    "wrong_names": [
+      "test_decode_incomplete_final_code"
+    ],
+    "tester_effort": [
+      "medium"
+    ],
+    "second_reading": {
+      "replaced": [
+        "test_decode_incomplete_final_code"
+      ],
+      "confirmed": [],
+      "undecided": []
+    },
+    "tester_reported": {
+      "input_tokens": 4,
+      "cache_creation_input_tokens": 6568,
+      "cache_read_input_tokens": 13150,
+      "output_tokens": 13424,
+      "total_cost_usd": 0.161834
+    },
+    "builder_reported": {
+      "input_tokens": 11450,
+      "cached_input_tokens": 3840,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2735,
+      "reasoning_output_tokens": 516
+    }
+  },
+  {
+    "spec": "prompt-compression-experiment",
+    "ticket": "baseline",
+    "run": 5,
+    "exit": 5,
+    "seconds": 121,
+    "verdict": "HALT",
+    "round1_passed": 107,
+    "round1_total": 152,
+    "wrong": 0,
+    "by_how": {
+      "test-file error": 0,
+      "second reading": 0,
+      "invented name": 0,
+      "Andrew": 0
+    },
+    "wrong_names": [],
+    "tester_effort": [],
+    "second_reading": null,
+    "tester_reported": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 20094,
+      "cache_read_input_tokens": 5037,
+      "output_tokens": 10979,
+      "total_cost_usd": 0.190674
+    },
+    "builder_reported": {
+      "input_tokens": 19223,
+      "cached_input_tokens": 13440,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2651,
+      "reasoning_output_tokens": 426
+    }
+  },
+  {
+    "spec": "iaa-margin",
+    "ticket": "lean",
+    "run": 1,
+    "exit": 0,
+    "seconds": 55,
+    "verdict": "PASS",
+    "round1_passed": 43,
+    "round1_total": 43,
+    "wrong": 0,
+    "by_how": {
+      "test-file error": 0,
+      "second reading": 0,
+      "invented name": 0,
+      "Andrew": 0
+    },
+    "wrong_names": [],
+    "tester_effort": [],
+    "second_reading": null,
+    "tester_reported": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 2136,
+      "cache_read_input_tokens": 3905,
+      "output_tokens": 1995,
+      "total_cost_usd": 0.028888
+    },
+    "builder_reported": {
+      "input_tokens": 9212,
+      "cached_input_tokens": 4864,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 438,
+      "reasoning_output_tokens": 131
+    }
+  },
+  {
+    "spec": "iaa-margin",
+    "ticket": "baseline",
+    "run": 1,
+    "exit": 0,
+    "seconds": 28,
+    "verdict": "PASS",
+    "round1_passed": 32,
+    "round1_total": 32,
+    "wrong": 0,
+    "by_how": {
+      "test-file error": 0,
+      "second reading": 0,
+      "invented name": 0,
+      "Andrew": 0
+    },
+    "wrong_names": [],
+    "tester_effort": [],
+    "second_reading": null,
+    "tester_reported": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 16336,
+      "cache_read_input_tokens": 5037,
+      "output_tokens": 1742,
+      "total_cost_usd": 0.083272
+    },
+    "builder_reported": {
+      "input_tokens": 16981,
+      "cached_input_tokens": 13440,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 407,
+      "reasoning_output_tokens": 89
+    }
+  },
+  {
+    "spec": "iaa-margin",
+    "ticket": "lean",
+    "run": 2,
+    "exit": 0,
+    "seconds": 31,
+    "verdict": "PASS",
+    "round1_passed": 44,
+    "round1_total": 44,
+    "wrong": 0,
+    "by_how": {
+      "test-file error": 0,
+      "second reading": 0,
+      "invented name": 0,
+      "Andrew": 0
+    },
+    "wrong_names": [],
+    "tester_effort": [],
+    "second_reading": null,
+    "tester_reported": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 558,
+      "cache_read_input_tokens": 5481,
+      "output_tokens": 2166,
+      "total_cost_usd": 0.024444
+    },
+    "builder_reported": {
+      "input_tokens": 7403,
+      "cached_input_tokens": 4864,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 398,
+      "reasoning_output_tokens": 110
+    }
+  },
+  {
+    "spec": "iaa-margin",
+    "ticket": "baseline",
+    "run": 2,
+    "exit": 0,
+    "seconds": 35,
+    "verdict": "PASS",
+    "round1_passed": 35,
+    "round1_total": 35,
+    "wrong": 0,
+    "by_how": {
+      "test-file error": 0,
+      "second reading": 0,
+      "invented name": 0,
+      "Andrew": 0
+    },
+    "wrong_names": [],
+    "tester_effort": [],
+    "second_reading": null,
+    "tester_reported": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 16333,
+      "cache_read_input_tokens": 5037,
+      "output_tokens": 1757,
+      "total_cost_usd": 0.08341
+    },
+    "builder_reported": {
+      "input_tokens": 16981,
+      "cached_input_tokens": 13440,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 486,
+      "reasoning_output_tokens": 194
+    }
+  },
+  {
+    "spec": "iaa-margin",
+    "ticket": "lean",
+    "run": 3,
+    "exit": 0,
+    "seconds": 30,
+    "verdict": "PASS",
+    "round1_passed": 32,
+    "round1_total": 32,
+    "wrong": 0,
+    "by_how": {
+      "test-file error": 0,
+      "second reading": 0,
+      "invented name": 0,
+      "Andrew": 0
+    },
+    "wrong_names": [],
+    "tester_effort": [],
+    "second_reading": null,
+    "tester_reported": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 562,
+      "cache_read_input_tokens": 5481,
+      "output_tokens": 1794,
+      "total_cost_usd": 0.02074
+    },
+    "builder_reported": {
+      "input_tokens": 7403,
+      "cached_input_tokens": 4864,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 385,
+      "reasoning_output_tokens": 83
+    }
+  },
+  {
+    "spec": "iaa-margin",
+    "ticket": "baseline",
+    "run": 3,
+    "exit": 0,
+    "seconds": 32,
+    "verdict": "PASS",
+    "round1_passed": 35,
+    "round1_total": 35,
+    "wrong": 0,
+    "by_how": {
+      "test-file error": 0,
+      "second reading": 0,
+      "invented name": 0,
+      "Andrew": 0
+    },
+    "wrong_names": [],
+    "tester_effort": [],
+    "second_reading": null,
+    "tester_reported": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 16336,
+      "cache_read_input_tokens": 5037,
+      "output_tokens": 1737,
+      "total_cost_usd": 0.083222
+    },
+    "builder_reported": {
+      "input_tokens": 18788,
+      "cached_input_tokens": 13440,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 453,
+      "reasoning_output_tokens": 136
+    }
+  },
+  {
+    "spec": "iaa-margin",
+    "ticket": "lean",
+    "run": 4,
+    "exit": 0,
+    "seconds": 32,
+    "verdict": "PASS",
+    "round1_passed": 39,
+    "round1_total": 39,
+    "wrong": 0,
+    "by_how": {
+      "test-file error": 0,
+      "second reading": 0,
+      "invented name": 0,
+      "Andrew": 0
+    },
+    "wrong_names": [],
+    "tester_effort": [],
+    "second_reading": null,
+    "tester_reported": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 560,
+      "cache_read_input_tokens": 5481,
+      "output_tokens": 1847,
+      "total_cost_usd": 0.021262
+    },
+    "builder_reported": {
+      "input_tokens": 7405,
+      "cached_input_tokens": 0,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 436,
+      "reasoning_output_tokens": 131
+    }
+  },
+  {
+    "spec": "iaa-margin",
+    "ticket": "baseline",
+    "run": 4,
+    "exit": 0,
+    "seconds": 27,
+    "verdict": "PASS",
+    "round1_passed": 35,
+    "round1_total": 35,
+    "wrong": 0,
+    "by_how": {
+      "test-file error": 0,
+      "second reading": 0,
+      "invented name": 0,
+      "Andrew": 0
+    },
+    "wrong_names": [],
+    "tester_effort": [],
+    "second_reading": null,
+    "tester_reported": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 16327,
+      "cache_read_input_tokens": 5037,
+      "output_tokens": 1676,
+      "total_cost_usd": 0.082576
+    },
+    "builder_reported": {
+      "input_tokens": 16979,
+      "cached_input_tokens": 13440,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 377,
+      "reasoning_output_tokens": 73
+    }
+  },
+  {
+    "spec": "iaa-margin",
+    "ticket": "lean",
+    "run": 5,
+    "exit": 0,
+    "seconds": 38,
+    "verdict": "PASS",
+    "round1_passed": 37,
+    "round1_total": 37,
+    "wrong": 0,
+    "by_how": {
+      "test-file error": 0,
+      "second reading": 0,
+      "invented name": 0,
+      "Andrew": 0
+    },
+    "wrong_names": [],
+    "tester_effort": [],
+    "second_reading": null,
+    "tester_reported": {
+      "input_tokens": 4,
+      "cache_creation_input_tokens": 652,
+      "cache_read_input_tokens": 11524,
+      "output_tokens": 1756,
+      "total_cost_usd": 0.021328
+    },
+    "builder_reported": {
+      "input_tokens": 9210,
+      "cached_input_tokens": 4864,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 488,
+      "reasoning_output_tokens": 199
+    }
+  },
+  {
+    "spec": "iaa-margin",
+    "ticket": "baseline",
+    "run": 5,
+    "exit": 0,
+    "seconds": 34,
+    "verdict": "PASS",
+    "round1_passed": 30,
+    "round1_total": 30,
+    "wrong": 0,
+    "by_how": {
+      "test-file error": 0,
+      "second reading": 0,
+      "invented name": 0,
+      "Andrew": 0
+    },
+    "wrong_names": [],
+    "tester_effort": [],
+    "second_reading": null,
+    "tester_reported": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 16324,
+      "cache_read_input_tokens": 5037,
+      "output_tokens": 1725,
+      "total_cost_usd": 0.083054
+    },
+    "builder_reported": {
+      "input_tokens": 16979,
+      "cached_input_tokens": 13440,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 508,
+      "reasoning_output_tokens": 166
+    }
+  }
+]

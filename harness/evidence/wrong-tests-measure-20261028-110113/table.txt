@@ -1,0 +1,9 @@
+spec                             ticket    runs  round1-pass  wrong  test-file  reading  invented  per-run
+------------------------------------------------------------------------------------------------------------
+iaa-margin                       lean         5            5      0          0        0         0     0.00
+iaa-margin                       baseline     5            5      0          0        0         0     0.00
+prompt-compression-experiment    lean         5            1      4          0        4         0     0.80
+prompt-compression-experiment    baseline     5            2      4          0        4         0     0.80
+
+round1-pass: runs whose round 1 passed before any second reading. wrong: wrong tests caught in
+round 1, by how (rounds.json wrong_tests). Counts only; read the rows in results.json.

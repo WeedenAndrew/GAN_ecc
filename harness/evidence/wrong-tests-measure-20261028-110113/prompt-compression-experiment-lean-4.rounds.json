@@ -1,0 +1,223 @@
+{
+  "verdict": "PASS",
+  "reason": "every test green in round 1",
+  "rounds": [
+    {
+      "round": 1,
+      "ifc_blocked": false,
+      "passed": 147,
+      "total": 147,
+      "failing": {},
+      "builder_actions": [],
+      "first_grading": {
+        "round": 1,
+        "ifc_blocked": false,
+        "passed": 145,
+        "total": 147,
+        "failing": {
+          "behaviour": [
+            "test_shorten_basic",
+            "test_protected_partial_overlap_not_replaced"
+          ]
+        },
+        "builder_actions": []
+      },
+      "second_reading": {
+        "replaced": [
+          "test_protected_partial_overlap_not_replaced",
+          "test_shorten_basic"
+        ],
+        "confirmed": [],
+        "undecided": []
+      }
+    }
+  ],
+  "frozen": [
+    "test_compare_boundaries",
+    "test_compare_counter_exception_propagates_first",
+    "test_compare_counter_exception_propagates_second",
+    "test_compare_empty_candidate_selected",
+    "test_compare_empty_strings_allowed",
+    "test_compare_invalid_candidate_count",
+    "test_compare_invalid_original_count_stops",
+    "test_compare_non_callable_counter",
+    "test_compare_non_string_candidate",
+    "test_compare_non_string_original",
+    "test_compare_selects_candidate",
+    "test_decode_astral_key_via_escape",
+    "test_decode_eight_bits_one_byte",
+    "test_decode_incomplete_but_prefix_free_codebook_ok",
+    "test_decode_nine_bits_two_bytes",
+    "test_decode_non_string",
+    "test_decode_noncanonical_accepted",
+    "test_decode_rejects",
+    "test_encode_ab",
+    "test_encode_abracadabra_codes",
+    "test_encode_deterministic_and_canonical",
+    "test_encode_empty",
+    "test_encode_exact_byte_boundary",
+    "test_encode_non_string",
+    "test_encode_partial_byte_and_multi_byte",
+    "test_encode_single_char",
+    "test_encode_tiebreak_codes",
+    "test_fence_close_needs_length",
+    "test_fence_close_needs_same_char",
+    "test_fence_close_trailing_whitespace_only",
+    "test_fence_leading_spaces_up_to_three",
+    "test_fence_two_backticks_not_fence_run",
+    "test_fence_unclosed",
+    "test_fenced_backticks",
+    "test_fenced_tilde",
+    "test_fenced_with_info_string_and_before_text",
+    "test_inline_code",
+    "test_inline_different_length_does_not_close",
+    "test_inline_double_backtick_with_single_inside",
+    "test_inline_not_closed_by_fence_line",
+    "test_inline_spans_blank_lines",
+    "test_inline_unmatched_protects_to_end",
+    "test_matches_found_on_original_not_cascading",
+    "test_protected_adjacent_not_overlap",
+    "test_protected_inside_unicode_prompt",
+    "test_protected_multiple_strings",
+    "test_protected_other_text_still_replaced",
+    "test_protected_overlapping_occurrences",
+    "test_protected_partial_overlap_not_replaced",
+    "test_protected_string_all_occurrences",
+    "test_roundtrip",
+    "test_shorten_basic",
+    "test_shorten_boundaries_punctuation",
+    "test_shorten_compose_with_huffman_compare",
+    "test_shorten_counter_call_order",
+    "test_shorten_counter_errors",
+    "test_shorten_empty_protected_tuple_ok",
+    "test_shorten_expansion_keeps_original",
+    "test_shorten_multiple_and_preserves_whitespace",
+    "test_shorten_no_replacement_counter_called_twice",
+    "test_shorten_numbers_and_order_preserved",
+    "test_shorten_other_phrases",
+    "test_shorten_tie_keeps_original",
+    "test_shorten_unchanged",
+    "test_shorten_validation",
+    "test_spec_four_space_closed_example",
+    "test_spec_four_space_example"
+  ],
+  "ledger": [
+    {
+      "round": 1,
+      "role": "tester",
+      "call": "tests",
+      "chars": {
+        "house": 787,
+        "spec": 13267,
+        "other": 193,
+        "total": 14247
+      },
+      "tokens": {
+        "house": 169,
+        "spec": 2939,
+        "other": 36,
+        "total": 3144,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 560,
+        "cache_read_input_tokens": 9245,
+        "output_tokens": 12049,
+        "total_cost_usd": 0.12365850000000002
+      }
+    },
+    {
+      "round": 1,
+      "role": "builder",
+      "call": "build",
+      "chars": {
+        "house": 787,
+        "spec": 13267,
+        "other": 183,
+        "total": 14237
+      },
+      "tokens": {
+        "house": 169,
+        "spec": 2939,
+        "other": 34,
+        "total": 3142,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 11452,
+        "cached_input_tokens": 4864,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 2629,
+        "reasoning_output_tokens": 513
+      }
+    },
+    {
+      "round": 1,
+      "role": "tester",
+      "call": "second_reading",
+      "chars": {
+        "house": 787,
+        "spec": 13267,
+        "other": 552,
+        "total": 14606
+      },
+      "tokens": {
+        "house": 169,
+        "spec": 2939,
+        "other": 109,
+        "total": 3217,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 6012,
+        "cache_read_input_tokens": 3905,
+        "output_tokens": 990,
+        "total_cost_usd": 0.0343425
+      }
+    },
+    {
+      "round": 1,
+      "role": "tester",
+      "call": "second_reading",
+      "chars": {
+        "house": 787,
+        "spec": 13267,
+        "other": 527,
+        "total": 14581
+      },
+      "tokens": {
+        "house": 169,
+        "spec": 2939,
+        "other": 105,
+        "total": 3213,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 6001,
+        "cache_read_input_tokens": 3905,
+        "output_tokens": 1034,
+        "total_cost_usd": 0.034738500000000005
+      }
+    }
+  ],
+  "decisions": [],
+  "wrong_tests": [
+    {
+      "name": "test_protected_partial_overlap_not_replaced",
+      "round": 1,
+      "how": "second reading",
+      "ticket": "lean",
+      "effort": "medium"
+    },
+    {
+      "name": "test_shorten_basic",
+      "round": 1,
+      "how": "second reading",
+      "ticket": "lean",
+      "effort": "medium"
+    }
+  ]
+}

@@ -1,0 +1,86 @@
+{
+  "verdict": "PASS",
+  "reason": "every test green in round 1",
+  "rounds": [
+    {
+      "round": 1,
+      "ifc_blocked": false,
+      "passed": 32,
+      "total": 32,
+      "failing": {},
+      "builder_actions": []
+    }
+  ],
+  "frozen": [
+    "test_basic",
+    "test_bool_inputs",
+    "test_does_not_mutate",
+    "test_empty",
+    "test_floats_and_unsorted",
+    "test_loss",
+    "test_market_not_list",
+    "test_negative_inputs",
+    "test_non_numbers",
+    "test_nonpositive_market",
+    "test_not_rounded",
+    "test_small_positive_price_ok",
+    "test_zero_costs_positive_purchase_ok",
+    "test_zero_profit",
+    "test_zero_purchase_positive_costs_ok",
+    "test_zero_total_cost"
+  ],
+  "ledger": [
+    {
+      "round": 1,
+      "role": "tester",
+      "call": "tests",
+      "chars": {
+        "house": 787,
+        "spec": 2515,
+        "other": 193,
+        "total": 3495
+      },
+      "tokens": {
+        "house": 169,
+        "spec": 706,
+        "other": 36,
+        "total": 911,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 562,
+        "cache_read_input_tokens": 5481,
+        "output_tokens": 1794,
+        "total_cost_usd": 0.0207401
+      }
+    },
+    {
+      "round": 1,
+      "role": "builder",
+      "call": "build",
+      "chars": {
+        "house": 787,
+        "spec": 2515,
+        "other": 183,
+        "total": 3485
+      },
+      "tokens": {
+        "house": 169,
+        "spec": 706,
+        "other": 34,
+        "total": 909,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 7403,
+        "cached_input_tokens": 4864,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 385,
+        "reasoning_output_tokens": 83
+      }
+    }
+  ],
+  "decisions": [],
+  "wrong_tests": []
+}
