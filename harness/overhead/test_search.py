@@ -24,6 +24,7 @@ HERE = Path(__file__).resolve().parent
 HARNESS = HERE.parent
 sys.path[:0] = [str(HERE), str(HARNESS)]
 import mutate  # noqa: E402
+import tickets  # noqa: E402
 
 PASS = HARNESS / "drills" / "rounds" / "pass"
 SPEC_DIR = HARNESS / "specs" / "wordcount"
@@ -79,6 +80,14 @@ def run_search(tmp_path, *extra, variants=None, name="wordcount-ticket-drill"):
                GAN_BUILDER_CMD=f'{py} "{fake}" "{PASS}" exec -m m --json -',
                GAN_BASH=os.environ.get("GAN_BASH", "bash"), FAKE_LOG=str(tmp_path / "calls.log"))
     out = tmp_path / "h" / "evidence" / name
+    if "--tickets" not in extra:
+        # A drill never reads Andrew's real overhead/tickets.toml: its `dropped` cuts (effort-low,
+        # 2026-10-26) would silently remove the fake variants these tests expect to be tried
+        # (pruning audit F20). A test that wants a ticket policy passes its own --tickets file.
+        drill_tickets = tmp_path / "drill-tickets.toml"
+        if not drill_tickets.exists():
+            drill_tickets.write_text("# drill: no tickets, nothing dropped\n", encoding="utf-8")
+        extra = (*extra, "--tickets", str(drill_tickets))
     p = subprocess.run([sys.executable, str(HERE / "search.py"), str(SPEC_DIR), "--known-tests", str(PASS / "tester_1.py"),
                         "--known-impl", str(PASS / "builder_1.py"), "--variants", str(vfile), "--baseline-reps", "2",
                         "--reps", "1", "--mutants", "30", "--out", str(out), *extra],
@@ -298,6 +307,17 @@ def test_loaded_costs_come_from_the_tester_rows_even_when_the_builder_ran_in_the
     assert p.returncode == 0, p.stdout + p.stderr
     t = json.loads((out / "results.json").read_text())["tester"]
     assert t["baseline_cost_usd"] == 0.10, t["baseline_cost_usd"]           # the fake tester's baseline cost
+
+
+def test_drills_never_read_the_real_tickets_file(tmp_path):
+    # Audit F20: the real tickets.toml drops effort-low; a drill must not inherit that, and must not
+    # change the real file either.
+    real = tickets.TICKETS.read_bytes() if tickets.TICKETS.is_file() else None
+    p, out = run_search(tmp_path, "--only", "tester", variants=PIVOT_VARIANTS, name="wordcount-ticket-isolated")
+    assert p.returncode == 0, p.stdout + p.stderr
+    tried = {s["config"] for s in json.loads((out / "results.json").read_text(encoding="utf-8"))["tester"]["steps"]}
+    assert any("effort-low" in c for c in tried), tried
+    assert (tickets.TICKETS.read_bytes() if tickets.TICKETS.is_file() else None) == real, "the real tickets.toml changed"
 
 
 def test_a_cut_andrew_dropped_is_never_tried_and_cannot_start(tmp_path):
