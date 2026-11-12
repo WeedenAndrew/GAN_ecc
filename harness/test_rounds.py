@@ -532,6 +532,77 @@ def test_rule29_gate_on_the_loops_own_state(tmp_path):
     assert "custom-database" in p.stdout
 
 
+EXCEPTION_BLOCK = """<!-- gan-ifc-exceptions
+allow: psycopg-connect, create-engine
+reason: Andrew, 2026-11-04: "we can establish this project as an exception"
+-->
+"""
+HAND_MADE = '''
+
+def _open_store():
+    import psycopg
+    return psycopg.connect("dbname=store")
+'''
+
+
+def test_an_excepted_projects_round_record_lists_the_exceptions_it_used(tmp_path):
+    """Rule 29's per-project exceptions, through the real rounds.py. A fixture
+    project (its own small git repository, in the temp folder) has an AGENTS.md
+    with a valid exception block; the spec's ## Target names it, with the
+    coverage and the steward plan target.py asks for; the canned build is the
+    `pass` drill's code plus a hand-opened PostgreSQL connection. The gate lets
+    it through and says so, and the round's record in rounds.json keeps what
+    was used. A strict run (no ## Target) has no `ifc_exceptions` key at all."""
+    base = tmp_path / "base"
+    proj = base / "excproj"
+    proj.mkdir(parents=True)
+    (proj / "AGENTS.md").write_text("# excproj\n\n" + EXCEPTION_BLOCK, encoding="utf-8")
+    subprocess.run(["git", "init", "-q", "-b", "main", str(proj)], check=True)
+    for a in (["add", "-A"], ["commit", "-qm", "base"]):
+        subprocess.run(["git", "-C", str(proj), "-c", "user.name=t", "-c", "user.email=t@t",
+                        "-c", "commit.gpgsign=false", *a], check=True)
+    head = subprocess.run(["git", "-C", str(proj), "rev-parse", "HEAD"], capture_output=True, text=True,
+                          check=True).stdout.strip()
+    plan = base / "plans" / "excproj" / "plan.json"
+    plan.parent.mkdir(parents=True)
+    plan.write_text(json.dumps({"target": "excproj", "head": head}), encoding="utf-8")
+    coverage = base / "coverage.json"
+    coverage.write_text(json.dumps({"codebase": [{"name": "excproj", "root": "excproj"}]}), encoding="utf-8")
+
+    case = tmp_path / "case"                       # the `pass` drill's agents, with one hand-made connection added
+    case.mkdir()
+    shutil.copy(DRILLS / "pass" / "tester_1.py", case / "tester_1.py")
+    (case / "builder_1.py").write_text((DRILLS / "pass" / "builder_1.py").read_text(encoding="utf-8") + HAND_MADE,
+                                       encoding="utf-8")
+
+    spec_dir, env = setup(tmp_path, "pass")
+    with open(spec_dir / "spec.md", "a", encoding="utf-8", newline="\n") as f:
+        f.write("\n## Target\n\n- codebase `excproj`\n- path `wordcount.py`\n\n"
+                "## Steward\n\n- plan `plans/excproj/plan.json`\n")
+    stub = f'"{sys.executable}" "{HERE / "stub_agent.py"}"'
+    env.update(GAN_TESTER_CMD=f'{stub} tester "{case}"', GAN_BUILDER_CMD=f'{stub} builder "{case}"',
+               GAN_COVERAGE=str(coverage), GAN_BASE=str(base))
+    p = subprocess.run([sys.executable, str(HERE / "rounds.py"), str(spec_dir)], input="", env=env,
+                       capture_output=True, text=True, timeout=300)
+    out = p.stdout + p.stderr
+    assert p.returncode == EXIT["PASS"], out
+    assert "exceptions from excproj: psycopg-connect;" in out, out          # the gate's own line names it
+    summary = json.loads((spec_dir / "run" / "rounds.json").read_text())
+    assert summary["verdict"] == "PASS" and len(summary["rounds"]) == 1, summary
+    rnd = summary["rounds"][0]
+    assert rnd["ifc_blocked"] is False, rnd
+    assert rnd["ifc_exceptions"] == ["psycopg-connect"], rnd                  # only what was used, not all it allows
+
+    # A strict run: the same drill with no ## Target. The key is not there at all.
+    strict = tmp_path / "strict"
+    strict.mkdir()
+    p2, run2, _ = run_case(strict, "pass")
+    assert p2.returncode == EXIT["PASS"], p2.stdout + p2.stderr
+    assert "exceptions from" not in p2.stdout + p2.stderr
+    summary2 = json.loads((run2 / "rounds.json").read_text())
+    assert summary2["rounds"] and all("ifc_exceptions" not in r for r in summary2["rounds"]), summary2
+
+
 def alive(pid: int) -> bool:
     if WIN:
         out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True).stdout
