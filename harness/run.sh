@@ -60,8 +60,13 @@ rm -rf "$RUN_DIR"
 # code may use, before any agent runs. ifc_check.py refuses it otherwise.
 # A spec with a ## Target needs a current steward plan, made before it was written (target.py).
 "$PYBIN" "$HERE/target.py" --spec "$SPEC" || exit 2
-IFC_SPEC="$("$PYBIN" "$HERE/ifc_check.py" --spec "$SPEC")" || { echo "$IFC_SPEC" >&2; exit 2; }
-HOUSE_RULES="$("$PYBIN" "$HERE/ifc_check.py" --spec "$SPEC" --house-rules)" || { echo "house rules failed: $HOUSE_RULES" >&2; exit 2; }
+# The project is the codebase the spec's ## Target names (target.py --root prints its folder,
+# or nothing). Its AGENTS.md may hold a rule 29 exception block, which ifc_check.py reads.
+# A spec without ## Target builds inside GAN_ecc: no project, and the gate is as strict as ever.
+PROJECT="$("$PYBIN" "$HERE/target.py" --spec "$SPEC" --root 2>/dev/null)"; PROJECT="${PROJECT%$'\r'}"
+IFC_PROJECT=(); [[ -n "$PROJECT" ]] && IFC_PROJECT=(--project "$PROJECT")
+IFC_SPEC="$("$PYBIN" "$HERE/ifc_check.py" --spec "$SPEC" ${IFC_PROJECT[@]+"${IFC_PROJECT[@]}"})" || { echo "$IFC_SPEC" >&2; exit 2; }
+HOUSE_RULES="$("$PYBIN" "$HERE/ifc_check.py" --spec "$SPEC" --house-rules ${IFC_PROJECT[@]+"${IFC_PROJECT[@]}"})" || { echo "house rules failed: $HOUSE_RULES" >&2; exit 2; }
 
 mkdir -p "$RUN_DIR/tests" "$RUN_DIR/impl"
 
@@ -174,7 +179,7 @@ fi
 
 # --- rule 29 gate: infrastructure from code, before any grading ------------
 banner "IFC  infrastructure gate  (rule 29 — tooling only)"
-IFC_OUT="$("$PYBIN" "$HERE/ifc_check.py" --spec "$SPEC" --run-dir "$RUN_DIR")"; IFC_RC=$?
+IFC_OUT="$("$PYBIN" "$HERE/ifc_check.py" --spec "$SPEC" --run-dir "$RUN_DIR" ${IFC_PROJECT[@]+"${IFC_PROJECT[@]}"})"; IFC_RC=$?
 printf '%s\n' "$IFC_OUT" | tee "$RUN_DIR/ifc.txt" | sed 's/^/   /'
 if [[ $IFC_RC -ne 0 ]]; then
   echo "   BLOCKED by rule 29 — blame: builder. Not graded." >&2
@@ -185,6 +190,7 @@ fi
 banner "C  grading  (tooling only — no model has a vote)"
 
 cd "$RUN_DIR" || exit 2
+# no --project here: how the tests run depends on the spec alone, never on an exception
 RUNNER="$("$PYBIN" "$HERE/ifc_check.py" --spec "$SPEC" --runner)"
 if [[ "$RUNNER" == nitric ]]; then        # spec lists resources: grade inside `nitric start`
   "$PYBIN" "$HERE/nitric_pytest.py" --run-dir . 2>&1 | tail -20

@@ -178,3 +178,253 @@ def test_house_rules_give_a_valid_python_variable_for_a_hyphenated_name():
     text = ic.house_rules(pol, [("kv", "custom-database")])
     assert 'custom_database = kv("custom-database").allow("get", "set", "delete")' in text
     assert "await custom_database.get(key)" in text and "custom-database =" not in text
+
+
+# ---- per-project exceptions (a block in the project's own AGENTS.md) ----
+# Andrew can make a named project an exception to parts of rule 29. These tests
+# run the gate the way the loop does: as a command, with --project.
+
+import json  # noqa: E402
+import os  # noqa: E402
+import subprocess  # noqa: E402
+
+BLOCK = """<!-- gan-ifc-exceptions
+allow: compose, psycopg-connect, create-engine, infra-cli
+allow-undeclared: database, api
+reason: Andrew, 2026-11-04: "we can establish this project as an exception"
+-->
+"""
+REASON = 'reason: Andrew, 2026-11-04: "we can establish this project as an exception"'
+HAND_MADE = 'import psycopg\n\nconn = psycopg.connect("dbname=store")\n'
+
+
+def project(tmp_path, agents=BLOCK, name="pairs_fixture"):
+    """A fixture project folder; `agents` is its AGENTS.md (None: no file at all)."""
+    proj = tmp_path / name
+    proj.mkdir()
+    if agents is not None:
+        (proj / "AGENTS.md").write_text("# Fixture project\n\nSome words first.\n\n" + agents, encoding="utf-8")
+    return proj
+
+
+def spec_file(tmp_path, body="- database `store` — the prices"):
+    spec = tmp_path / "spec.md"
+    spec.write_text(f"# Feature\n\n## Resources\n\n{body}\n\n## Contract\n", encoding="utf-8")
+    return spec
+
+
+def run_dir(tmp_path, files):
+    impl = tmp_path / "run" / "impl"
+    impl.mkdir(parents=True)
+    for name, text in files.items():
+        (impl / name).write_text(text, encoding="utf-8")
+    return tmp_path / "run"
+
+
+def gate(*args):
+    """Run ifc_check.py as a command. Returns (exit code, what it printed)."""
+    p = subprocess.run([sys.executable, str(Path(ic.__file__)), *map(str, args)], capture_output=True, text=True,
+                       encoding="utf-8", env=dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8"))
+    return p.returncode, p.stdout
+
+
+def test_every_rule_has_a_unique_id():
+    pol = json.loads(ic.POLICY.read_text(encoding="utf-8"))
+    rules = pol["forbidden_files"] + pol["forbidden_code"]
+    ids = [r.get("id") for r in rules]
+    assert all(isinstance(i, str) and i and i == i.strip().lower() and " " not in i and "," not in i for i in ids), ids
+    assert len(set(ids)) == len(ids), sorted(i for i in ids if ids.count(i) > 1)
+
+
+def test_the_deploy_rules_can_never_be_excepted():
+    never = {r["id"] for r in ic.rules(ic.load_policy()) if r.get("never_excepted")}
+    assert {"nitric-up", "cloud-deploy"} <= never
+
+
+@pytest.mark.parametrize("line", ["subprocess.run(['terraform', 'apply', '-auto-approve'])",
+                                  "os.system('pulumi up --yes')",
+                                  "subprocess.run(['cdk', 'deploy'])",
+                                  "os.system('serverless deploy')",
+                                  "os.system('az deployment group create -g x')",
+                                  "os.system('gcloud run deploy svc')",
+                                  "subprocess.run(['aws', 'cloudformation', 'deploy'])"])
+def test_cloud_deploy_commands_block(tmp_path, pol, line):
+    k = store_kind(pol)
+    impl = build(tmp_path, {"feature.py": decl(pol, k, "vehicles") + line + "\n"})
+    assert any("runs a cloud deploy command" in p for p in ic.check_build(impl, [(k, "vehicles")], pol))
+
+
+def test_an_excepted_project_passes_and_the_pass_line_names_the_exceptions(tmp_path):
+    proj, spec = project(tmp_path), spec_file(tmp_path)
+    run = run_dir(tmp_path, {"docker-compose.yml": "services: {}\n", "feature.py": HAND_MADE})
+    rc, out = gate("--spec", spec, "--run-dir", run, "--project", proj)
+    assert rc == 0, out
+    assert out.startswith("IFC: PASS"), out
+    assert "; exceptions from pairs_fixture: compose, psycopg-connect, undeclared:database; " in out
+    assert "resources: database `store`" in out
+    assert ic.exceptions_named(out) == ["compose", "psycopg-connect", "undeclared:database"]
+
+
+def test_the_same_build_blocks_without_a_block_and_without_a_project(tmp_path):
+    spec = spec_file(tmp_path)
+    run = run_dir(tmp_path, {"docker-compose.yml": "services: {}\n", "feature.py": HAND_MADE})
+    strict = None
+    for n, extra in enumerate([[],                                                        # no --project
+                               ["--project", project(tmp_path, agents="No block.\n", name="p1")],
+                               ["--project", project(tmp_path, agents=None, name="p2")]]):   # no AGENTS.md
+        rc, out = gate("--spec", spec, "--run-dir", run, *extra)
+        assert rc == 1, out
+        assert out.startswith("IFC: BLOCK") and "exceptions" not in out
+        for want in ["docker-compose.yml is a compose file", "connects to Postgres by hand",
+                     "## Resources lists database `store`, but the code never declares it"]:
+            assert want in out
+        strict = strict or out
+        assert out == strict, f"case {n}: a project with no block must read exactly like no project"
+
+
+def test_a_rule_the_block_does_not_name_still_blocks(tmp_path):
+    proj, spec = project(tmp_path), spec_file(tmp_path)
+    run = run_dir(tmp_path, {"docker-compose.yml": "x\n", "main.tf": "x\n", "feature.py": HAND_MADE})
+    rc, out = gate("--spec", spec, "--run-dir", run, "--project", proj)
+    assert rc == 1, out
+    assert "IFC: BLOCK — 1 breach(es)" in out and "BUILDER: main.tf is a Terraform file" in out
+    assert "exceptions from pairs_fixture: compose, psycopg-connect, undeclared:database" in out   # still named
+
+
+def test_a_kind_the_block_does_not_name_is_still_checked(tmp_path):
+    proj = project(tmp_path)
+    spec = spec_file(tmp_path, "- database `store` — the prices\n- kv `seen` — what was seen")
+    run = run_dir(tmp_path, {"feature.py": HAND_MADE})
+    rc, out = gate("--spec", spec, "--run-dir", run, "--project", proj)
+    assert rc == 1 and "## Resources lists kv `seen`, but the code never declares it" in out, out
+    assert "database `store`, but" not in out
+
+
+def test_the_spec_still_needs_its_resources_section_under_an_exception(tmp_path):
+    proj = project(tmp_path)
+    spec = tmp_path / "spec.md"
+    spec.write_text("# Feature\n\n## Contract\n", encoding="utf-8")
+    rc, out = gate("--spec", spec, "--project", proj)
+    assert rc == 2 and "SPEC REFUSED" in out, out
+
+
+def test_an_unlisted_declaration_of_another_kind_still_blocks(tmp_path):
+    pol = ic.load_policy(profile="nitric")
+    proj, spec = project(tmp_path), spec_file(tmp_path)
+    run = run_dir(tmp_path, {"feature.py": HAND_MADE + decl(pol, "secret", "api-key")})
+    rc, out = gate("--spec", spec, "--run-dir", run, "--project", proj)
+    assert rc == 1 and "the code declares secret `api-key`, which ## Resources does not list" in out, out
+
+
+@pytest.mark.parametrize("line", ["subprocess.run(['nitric', 'up'])", "os.system('nitric up --ci')",
+                                  "subprocess.run(['terraform', 'apply'])"])
+def test_a_deploy_blocks_under_a_block_that_allows_everything_else(tmp_path, line):
+    pol = ic.load_policy()
+    every = ", ".join(r["id"] for r in ic.rules(pol) if not r.get("never_excepted"))
+    block = f"<!-- gan-ifc-exceptions\nallow: {every}\nallow-undeclared: {', '.join(pol['kinds'])}\n{REASON}\n-->\n"
+    proj, spec = project(tmp_path, agents=block), spec_file(tmp_path)
+    run = run_dir(tmp_path, {"feature.py": HAND_MADE + "import subprocess, os\n" + line + "\n"})
+    rc, out = gate("--spec", spec, "--run-dir", run, "--project", proj)
+    assert rc == 1, out
+    assert "IFC: BLOCK — 1 breach(es)" in out, out
+    assert "banned for every agent" in out
+
+
+REFUSALS = [
+    ("an unknown rule id", f"<!-- gan-ifc-exceptions\nallow: compose, warp-drive\n{REASON}\n-->\n",
+     "names 'warp-drive', which is not a rule id"),
+    ("an unknown kind", f"<!-- gan-ifc-exceptions\nallow-undeclared: database, spaceship\n{REASON}\n-->\n",
+     "names the resource kind 'spaceship', which is not known"),
+    ("nitric-up", f"<!-- gan-ifc-exceptions\nallow: compose, nitric-up\n{REASON}\n-->\n",
+     "names 'nitric-up', which can never be excepted"),
+    ("cloud-deploy", f"<!-- gan-ifc-exceptions\nallow: cloud-deploy\n{REASON}\n-->\n",
+     "names 'cloud-deploy', which can never be excepted"),
+    ("no reason line", "<!-- gan-ifc-exceptions\nallow: compose\n-->\n", "has no 'reason:' line"),
+    ("a reason without a date", '<!-- gan-ifc-exceptions\nallow: compose\nreason: Andrew: "go ahead"\n-->\n',
+     "has no date"),
+    ("a reason with an impossible date",
+     '<!-- gan-ifc-exceptions\nallow: compose\nreason: Andrew, 2026-13-45: "go ahead"\n-->\n', "has no date"),
+    ("a reason that does not quote Andrew",
+     "<!-- gan-ifc-exceptions\nallow: compose\nreason: 2026-11-04, seemed fine\n-->\n", "must quote Andrew"),
+    ("two blocks", BLOCK + "\nMore words.\n\n" + BLOCK, "has 2 gan-ifc-exceptions blocks"),
+    ("a block that is never closed", f"<!-- gan-ifc-exceptions\nallow: compose\n{REASON}\n", "is never closed"),
+    ("a line it cannot read", f"<!-- gan-ifc-exceptions\nallow: compose\nallow-all: yes\n{REASON}\n-->\n",
+     "cannot read this line"),
+    ("a block that lifts nothing", f"<!-- gan-ifc-exceptions\n{REASON}\n-->\n", "lifts nothing"),
+]
+
+
+@pytest.mark.parametrize("what,agents,message", REFUSALS, ids=[r[0] for r in REFUSALS])
+def test_an_unusable_block_is_refused_with_exit_2(tmp_path, what, agents, message):
+    proj, spec = project(tmp_path, agents=agents), spec_file(tmp_path)
+    run = run_dir(tmp_path, {"feature.py": HAND_MADE})
+    # refused the same way at every step: the spec check and the house rules (both before
+    # any agent runs), and the build check
+    for extra in ([], ["--house-rules"], ["--run-dir", run]):
+        rc, out = gate("--spec", spec, "--project", proj, *extra)
+        assert rc == 2, (what, extra, out)
+        assert out.startswith("IFC: EXCEPTION REFUSED — ") and message in out, (what, out)
+        assert "pairs_fixture/AGENTS.md" in out
+
+
+def test_a_project_folder_that_does_not_exist_is_refused(tmp_path):
+    rc, out = gate("--spec", spec_file(tmp_path), "--project", tmp_path / "nowhere")
+    assert rc == 2 and "EXCEPTION REFUSED" in out and "does not exist" in out, out
+
+
+def test_house_rules_with_a_block_list_what_is_lifted_and_what_never_is(tmp_path):
+    proj, spec = project(tmp_path), spec_file(tmp_path, "- database `store` — the prices\n- kv `seen` — seen")
+    rc, out = gate("--spec", spec, "--house-rules", "--project", proj)
+    assert rc == 0, out
+    assert "EXCEPTION — this project (pairs_fixture)" in out
+    assert 'Andrew, 2026-11-04: "we can establish this project as an exception"' in out
+    for rid, why in [("compose", "a compose file"), ("psycopg-connect", "connects to Postgres by hand"),
+                     ("create-engine", "builds a database engine by hand"), ("infra-cli", "runs an infrastructure CLI")]:
+        assert f"    {rid}: {why}" in out
+    assert "with no declaration: database, api." in out
+    assert "Points 6 and 7 of rule 29 still hold" in out
+    assert "no agent deploys to a cloud (point 7)" in out
+    assert "no store holding data is removed without Andrew's yes (point 6)" in out
+    assert "database `store`: may be made by hand in this project" in out
+    assert 'seen = kv("seen")' in out                      # a kind that is not excepted keeps its syntax
+    # without the project, the block both agents get is exactly today's
+    rc, plain = gate("--spec", spec, "--house-rules")
+    assert rc == 0 and "EXCEPTION" not in plain and "Points 6 and 7" not in plain
+    assert plain.rstrip("\n") == ic.house_rules(ic.load_policy(), [("database", "store"), ("kv", "seen")])
+
+
+def test_the_spec_check_line_says_the_project_is_an_exception(tmp_path):
+    rc, out = gate("--spec", spec_file(tmp_path), "--project", project(tmp_path))
+    assert rc == 0 and "pairs_fixture is an exception (rules: compose, psycopg-connect, create-engine, infra-cli; " \
+                       "undeclared kinds: database, api)" in out, out
+
+
+def test_a_block_that_is_not_needed_is_still_named(tmp_path):
+    pol = ic.load_policy()
+    proj, spec = project(tmp_path), spec_file(tmp_path, "- kv `seen` — seen")
+    run = run_dir(tmp_path, {"feature.py": decl(pol, "kv", "seen")})
+    rc, out = gate("--spec", spec, "--run-dir", run, "--project", proj)
+    assert rc == 0 and "exceptions from pairs_fixture: none used; " in out, out
+    assert out.rstrip().endswith("no hand-made infrastructure")
+    assert ic.exceptions_named(out) == []
+
+
+def test_exceptions_named_reads_the_gate_lines():
+    assert ic.exceptions_named("IFC: PASS — profile nitric; resources: none; no hand-made infrastructure\n") == []
+    assert ic.exceptions_named("IFC: BLOCK — 2 breach(es) of rule 29 (infrastructure from code); "
+                               "exceptions from p: compose\nBUILDER: x\n") == ["compose"]
+
+
+def test_a_spec_names_its_project_through_its_target_never_its_path(tmp_path):
+    sys.modules.pop("target", None)
+    import target
+    proj = tmp_path / "elsewhere" / "proj"
+    proj.mkdir(parents=True)
+    cov = {"codebase": [{"name": "proj", "root": "elsewhere/proj"}]}
+    spec = tmp_path / "spec.md"
+    spec.write_text("## Target\n\n- codebase `proj`\n- path `a.py`\n\n## Resources\n\nnone\n", encoding="utf-8")
+    assert target.project_dir(spec, cov, tmp_path) == proj.resolve()
+    spec.write_text("## Resources\n\nnone\n", encoding="utf-8")
+    assert target.project_dir(spec, cov, tmp_path) is None          # no ## Target: no project, strict
+    spec.write_text("## Target\n\n- codebase `other`\n- path `a.py`\n", encoding="utf-8")
+    assert target.project_dir(spec, cov, tmp_path) is None          # not a covered codebase: strict

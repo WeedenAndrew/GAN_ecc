@@ -37,8 +37,15 @@ DRILL_DIR="$(cd "${1:?usage: drill.sh drills/<spec>}" && pwd)"
 # otherwise its cases are graded against the real spec.
 SPEC="$DRILL_DIR/spec.md"; [[ -f "$SPEC" ]] || SPEC="$HERE/specs/$(basename "$DRILL_DIR")/spec.md"
 [[ -f "$SPEC" ]] || { echo "no spec at $SPEC" >&2; exit 2; }
+# no --project here: how the tests run depends on the spec alone, never on an exception
 RUNNER="$("$PYBIN" "$HERE/ifc_check.py" --spec "$SPEC" --runner)" || { echo "$RUNNER" >&2; exit 2; }
 [[ "$RUNNER" == nitric ]] && echo "(this spec lists resources: each case is graded inside \`nitric start\` — Docker Desktop must be running)"
+
+# The project is the codebase the spec's ## Target names (target.py --root prints its folder,
+# or nothing). Its AGENTS.md may hold a rule 29 exception block, which ifc_check.py reads.
+# A spec without ## Target builds inside GAN_ecc: no project, and the gate is as strict as ever.
+PROJECT="$("$PYBIN" "$HERE/target.py" --spec "$SPEC" --root 2>/dev/null)"; PROJECT="${PROJECT%$'\r'}"
+IFC_PROJECT=(); [[ -n "$PROJECT" ]] && IFC_PROJECT=(--project "$PROJECT")
 
 printf '\n%-28s %-12s %-9s %-8s %-7s %s\n' CASE "P/C/B" VERDICT BLAME QUEST "MATCH"
 printf '%s\n' "--------------------------------------------------------------------------"
@@ -56,7 +63,7 @@ for case in "$DRILL_DIR"/*/; do
   fi
   gate_out="$(bash "$HERE/quest.sh" --run-dir "$run" --spec "$SPEC" --dry-run --no-selfcheck --no-publish 2>&1)"
   cls="$("$PYBIN" "$HERE/classify.py" "$run/report.xml" "$SPEC" 2>&1)"
-  ifc="$("$PYBIN" "$HERE/ifc_check.py" --spec "$SPEC" --run-dir "$run" 2>&1)"   # rule 29 blame counts too
+  ifc="$("$PYBIN" "$HERE/ifc_check.py" --spec "$SPEC" --run-dir "$run" ${IFC_PROJECT[@]+"${IFC_PROJECT[@]}"} 2>&1)"   # rule 29 blame counts too
   read -r P C B < <(printf '%s\n' "$cls" | awk '$2!~/^[0-9]+$/{next} $1=="passed"{p=$2} $1=="contract"{c=$2} $1=="behaviour"{b=$2} END{print p+0, c+0, b+0}')
   if   [[ ! -f "$run/report.xml" || $((P + C + B)) -eq 0 ]]; then verdict=NO-RUN
   elif [[ $C -gt 0 ]]; then verdict=contract

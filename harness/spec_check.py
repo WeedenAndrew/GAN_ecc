@@ -66,6 +66,15 @@ def problems(spec: Path) -> list[str]:
             coverage = json.loads(raw) if coverage_path.suffix == ".json" else tomllib.loads(raw)
             base = Path(os.environ.get("GAN_BASE") or target.GAN)
             out.extend(target.problems(spec, coverage, base))
+            # The project is the codebase ## Target names. If its AGENTS.md holds a rule 29
+            # exception block that cannot be used, say so now, before the spec goes to the loop.
+            # A spec without ## Target has no project here: nothing to read, the gate stays strict.
+            project = target.project_dir(spec, coverage, base)
+            if project is not None and project.is_dir():
+                try:
+                    ifc_check.load_exceptions(project, ifc_check.load_policy())
+                except ifc_check.ExceptionError as exc:
+                    out.append(f"rule 29 exception: {exc}")
         except (OSError, ValueError) as exc:
             out.append(f"## Target / ## Steward could not be checked: {exc}")
     return out

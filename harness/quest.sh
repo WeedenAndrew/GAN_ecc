@@ -102,7 +102,12 @@ fi
 
 # --- 2a infra gate (rule 29) -------------------------------------------------
 [[ -f "$SPEC" ]] || fail "2a infra gate" "no spec at $SPEC"
-IFC="$("$PYBIN" "$HERE/ifc_check.py" --spec "$SPEC" --run-dir "$RUN_DIR" 2>&1)"; IFC_RC=$?
+# The project is the codebase the spec's ## Target names (target.py --root prints its folder,
+# or nothing). Its AGENTS.md may hold a rule 29 exception block, which ifc_check.py reads.
+# A spec without ## Target builds inside GAN_ecc: no project, and the gate is as strict as ever.
+PROJECT="$("$PYBIN" "$HERE/target.py" --spec "$SPEC" --root 2>/dev/null)"; PROJECT="${PROJECT%$'\r'}"
+IFC_PROJECT=(); [[ -n "$PROJECT" ]] && IFC_PROJECT=(--project "$PROJECT")
+IFC="$("$PYBIN" "$HERE/ifc_check.py" --spec "$SPEC" --run-dir "$RUN_DIR" ${IFC_PROJECT[@]+"${IFC_PROJECT[@]}"} 2>&1)"; IFC_RC=$?
 [[ $IFC_RC -eq 0 ]] || fail "2a infra gate" "$(printf '%s\n' "$IFC" | head -1 | sed 's/^IFC: //'); $(printf '%s\n' "$IFC" | sed -n 's/^BUILDER: //p' | paste -sd';' -)"
 say "2a infra gate" "$(printf '%s\n' "$IFC" | sed 's/^IFC: //')"
 

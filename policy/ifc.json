@@ -10,7 +10,8 @@
     "after the spike harness/spikes/nitric-pytest passed on his Windows machine. 'stand-in' is kept only so the",
     "gate's own unit tests can prove profile switching. 'aliases': a kind declared through another kind's",
     "syntax (cache -> kv, Andrew's decision). 'test_runner': nitric means a spec that lists resources is",
-    "graded with pytest running INSIDE `nitric start` (harness/nitric_pytest.py); a 'none' spec stays plain pytest."
+    "graded with pytest running INSIDE `nitric start` (harness/nitric_pytest.py); a 'none' spec stays plain pytest.",
+    "Every forbidden_files and forbidden_code rule has a short, stable 'id'. A project that Andrew has made an exception names those ids in its own AGENTS.md (see harness/AGENTS.md, 'Per-project exceptions'); a rule marked 'never_excepted' can never be named there (rule 29 point 7: no agent deploys to a cloud)."
   ],
   "kinds": [
     "database",
@@ -86,94 +87,121 @@
   },
   "forbidden_files": [
     {
+      "id": "terraform",
       "glob": "*.tf",
       "why": "a Terraform file: infrastructure written outside the code"
     },
     {
+      "id": "terraform-vars",
       "glob": "*.tfvars",
       "why": "Terraform variables"
     },
     {
-      "glob": "docker-compose*.y*ml",
+      "id": "compose",
+      "globs": [
+        "docker-compose*.y*ml",
+        "compose.y*ml"
+      ],
       "why": "a compose file: a hand-kept stand-in for the infrastructure"
     },
     {
-      "glob": "compose.y*ml",
-      "why": "a compose file: a hand-kept stand-in for the infrastructure"
-    },
-    {
+      "id": "serverless-config",
       "glob": "serverless.y*ml",
       "why": "a serverless config file"
     },
     {
+      "id": "pulumi-project",
       "glob": "Pulumi.y*ml",
       "why": "a Pulumi project file"
     },
     {
+      "id": "cdk-app",
       "glob": "cdk.json",
       "why": "a CDK app file"
     },
     {
+      "id": "cloudformation-template",
       "glob": "template.y*ml",
       "why": "a SAM / CloudFormation template"
     },
     {
+      "id": "bicep",
       "glob": "*.bicep",
       "why": "a Bicep template"
     }
   ],
   "forbidden_code": [
     {
+      "id": "sqlite-connect",
       "re": "\\bsqlite3\\.connect\\(",
       "why": "opens a database by hand"
     },
     {
+      "id": "psycopg-connect",
       "re": "\\bpsycopg2?\\.connect\\(",
       "why": "connects to Postgres by hand"
     },
     {
+      "id": "mysql-connect",
       "re": "\\b(pymysql|mysql\\.connector)\\.connect\\(",
       "why": "connects to MySQL by hand"
     },
     {
+      "id": "create-engine",
       "re": "\\bcreate_engine\\(",
       "why": "builds a database engine by hand"
     },
     {
+      "id": "redis-connect",
       "re": "\\bredis\\.(Redis|StrictRedis)\\(",
       "why": "connects to Redis by hand"
     },
     {
+      "id": "boto3-client",
       "re": "\\bboto3\\.(client|resource)\\(",
       "why": "calls a cloud SDK directly"
     },
     {
+      "id": "google-cloud-sdk",
       "re": "\\bfrom\\s+google\\.cloud\\b|\\bimport\\s+google\\.cloud\\b",
       "why": "calls a cloud SDK directly"
     },
     {
+      "id": "azure-sdk",
       "re": "\\bfrom\\s+azure\\.|\\bimport\\s+azure\\.",
       "why": "calls a cloud SDK directly"
     },
     {
+      "id": "message-broker",
       "re": "\\bpika\\.|\\bKafka(Producer|Consumer)\\(",
       "why": "connects to a message broker by hand"
     },
     {
+      "id": "infra-cli",
       "re": "\\bsubprocess\\b.*\\b(terraform|kubectl|gcloud|az|aws)\\b",
       "why": "runs an infrastructure CLI"
     },
     {
+      "id": "env-connection-string",
       "re": "os\\.environ(\\.get)?\\(?\\[?\\s*[\"'](DATABASE_URL|REDIS_URL|AMQP_URL)",
       "why": "reads a hand-set connection string"
     },
     {
+      "id": "js-connect",
       "re": "@aws-sdk/client-|\\bnew\\s+Pool\\(|\\bmongoose\\.connect\\(",
       "why": "connects to infrastructure by hand (JS/TS)"
     },
     {
+      "id": "nitric-up",
       "re": "\\bnitric[\"'\\s,]+up\\b",
-      "why": "deploys to a cloud: banned for every agent unless Andrew asks for it and accepts it"
+      "why": "deploys to a cloud: banned for every agent unless Andrew asks for it and accepts it",
+      "never_excepted": true
+    },
+    {
+      "id": "cloud-deploy",
+      "re": "\\b(terraform[\"'\\s,]+apply|pulumi[\"'\\s,]+up|cdk[\"'\\s,]+deploy|(serverless|sls)[\"'\\s,]+deploy|az[\"'\\s,]+deployment|gcloud\\b.*\\bdeploy(ment)?|aws[\"'\\s,]+cloudformation[\"'\\s,]+deploy)\\b",
+      "why": "runs a cloud deploy command: banned for every agent unless Andrew asks for it and accepts it",
+      "never_excepted": true
     }
   ]
 }

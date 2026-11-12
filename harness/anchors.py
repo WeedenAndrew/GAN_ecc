@@ -177,7 +177,9 @@ class Result:
 
 
 def runner(spec: Path) -> str:
-    """The same runner choice as the loop: plain pytest, or pytest inside `nitric start`."""
+    """The same runner choice as the loop: plain pytest, or pytest inside `nitric start`.
+    No --project is passed: how the tests run depends on the spec alone, never on a
+    project's rule 29 exception, and this call does not gate anything."""
     r = subprocess.run([sys.executable, str(HERE / "ifc_check.py"), "--spec", str(spec), "--runner"],
                        capture_output=True, text=True)
     return r.stdout.strip()

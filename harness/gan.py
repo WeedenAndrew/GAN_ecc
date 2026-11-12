@@ -438,9 +438,18 @@ def run(target: str, specs: list[Path], coverage: dict, base: Path = GAN, plans:
     cov_file = Path(tempfile.mkstemp(prefix="gan-coverage-", suffix=".json")[1])
     cov_file.write_text(json.dumps(coverage), encoding="utf-8")
     env.update(GAN_COVERAGE=str(cov_file), GAN_BASE=str(base))
-    house = subprocess.run([sys.executable, str(HERE / "ifc_check.py"), "--house-rules", "--spec",
-                            str(specs[0] / "spec.md") if specs else str(HERE / "specs" / "wordcount" / "spec.md")],
-                           capture_output=True, text=True, encoding="utf-8").stdout.strip()
+    # These house rules go to the agent that fixes deprecated calls in the target. The project is
+    # the target's own folder, so an exception block in its AGENTS.md is shown to that agent too;
+    # a block that cannot be used is refused here, before any agent runs. (Each spec's rounds get
+    # the project from the spec's ## Target, inside rounds.py.)
+    hr = subprocess.run([sys.executable, str(HERE / "ifc_check.py"), "--house-rules", "--spec",
+                         str(specs[0] / "spec.md") if specs else str(HERE / "specs" / "wordcount" / "spec.md"),
+                         "--project", str(main_root)],
+                        capture_output=True, text=True, encoding="utf-8")
+    if hr.returncode == 2 and "EXCEPTION REFUSED" in hr.stdout:
+        print(hr.stdout.strip(), file=sys.stderr)
+        return 2
+    house = hr.stdout.strip()
 
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     if resume:

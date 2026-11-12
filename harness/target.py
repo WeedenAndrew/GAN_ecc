@@ -17,6 +17,8 @@ made BEFORE the spec was written:
 
     python harness/target.py --spec SPEC       exit 0: fine (or no ## Target)
                                                exit 2: refused, and why
+    python harness/target.py --spec SPEC --root   print the folder of the spec's
+                                               ## Target codebase, or nothing
 
 Refused when a spec has a `## Target` but no plan, a plan that does not exist,
 a plan for another codebase, or a plan made at a different HEAD of the target
@@ -66,6 +68,34 @@ def target_root(codebase: str, coverage: dict, base: Path = GAN) -> Path | None:
     return (base / cb["root"]).resolve() if cb else None
 
 
+def _coverage(path: Path | None = None) -> dict:
+    path = path or Path(os.environ.get("GAN_COVERAGE") or COVERAGE)
+    raw = path.read_text(encoding="utf-8")
+    return json.loads(raw) if path.suffix == ".json" else tomllib.loads(raw)
+
+
+def project_dir(spec: Path, coverage: dict | None = None, base: Path | None = None) -> Path | None:
+    """The folder of the project a spec builds into: the root of the codebase
+    its ## Target names, as steward/coverage.toml gives it. None when the spec
+    has no ## Target or names a codebase that is not covered. This is the only
+    way the harness learns the project (for ifc_check.py --project): it is what
+    the spec declares, never a guess from where the spec file sits."""
+    try:
+        t = target_of(Path(spec).read_text(encoding="utf-8"))
+        if not t or not t.get("codebase"):
+            return None
+        cov = coverage if coverage is not None else _coverage()
+        return target_root(t["codebase"], cov, base or Path(os.environ.get("GAN_BASE") or GAN))
+    except (OSError, ValueError):
+        return None
+
+
+def project_args(spec: Path) -> list[str]:
+    """['--project', DIR] for ifc_check.py when the spec declares its project, else []."""
+    root = project_dir(spec)
+    return ["--project", str(root)] if root else []
+
+
 def head(root: Path) -> str:
     r = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True)
     return r.stdout.strip() if r.returncode == 0 else ""
@@ -106,9 +136,16 @@ def main(argv: list[str] | None = None) -> int:
     # gan.py hands down the coverage it was given (GAN_COVERAGE, as JSON), so the
     # check inside rounds.py sees the same codebases the run does.
     ap.add_argument("--coverage", type=Path, default=Path(os.environ.get("GAN_COVERAGE") or COVERAGE))
+    ap.add_argument("--root", action="store_true",
+                    help="print the folder of the spec's ## Target codebase (nothing when it has none) and stop; "
+                         "run.sh, quest.sh and drill.sh hand it to ifc_check.py --project")
     a = ap.parse_args(argv)
-    raw = a.coverage.read_text(encoding="utf-8")
-    cov = json.loads(raw) if a.coverage.suffix == ".json" else tomllib.loads(raw)
+    cov = _coverage(a.coverage)
+    if a.root:
+        root = project_dir(a.spec, cov)
+        if root:
+            print(root)
+        return 0
     found = problems(a.spec, cov, Path(os.environ.get("GAN_BASE") or GAN))
     for p in found:
         print(f"REFUSED: {p}", file=sys.stderr)

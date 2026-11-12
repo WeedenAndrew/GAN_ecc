@@ -252,3 +252,44 @@ diff, not by assumption. `run.sh` now passes it automatically.
   running for the first kind.
 - Neither side has a shell in a round, so neither can deploy. Code that
   calls `nitric up` is blocked by the same gate.
+
+### Per-project exceptions to rule 29
+
+Andrew can make a named project an exception to parts of rule 29 (the first is
+pairs_Tracker, 2026-11-04: its Kubernetes and cloud practice needs hand-written
+manifests, hand-opened PostgreSQL connections and a FastAPI server). The
+project says so in the `AGENTS.md` at its own root, in exactly one block:
+
+    <!-- gan-ifc-exceptions
+    allow: compose, psycopg-connect, create-engine, infra-cli
+    allow-undeclared: database, api
+    reason: Andrew, 2026-11-04: "we can establish this project as an exception"
+    -->
+
+- `allow:` lists rule ids from `policy/ifc.json` (every `forbidden_files` and
+  `forbidden_code` rule has one). Matches of those rules are let through.
+- `allow-undeclared:` lists resource kinds the build may make by hand, with no
+  Nitric declaration. The spec's `## Resources` section is still required, and
+  every kind not listed here is checked as before.
+- `reason:` must quote Andrew and give the date he said it.
+- **Never excepted:** rules marked `"never_excepted": true` in the policy —
+  `nitric-up` and `cloud-deploy` (`terraform apply`, `pulumi up`, `cdk deploy`,
+  `serverless deploy`, `az deployment`, `gcloud … deploy`,
+  `aws cloudformation deploy`). Why: two parts of rule 29 hold for every
+  project, excepted or not. No agent deploys to a cloud (point 7), and no
+  store holding data is removed without Andrew's yes (point 6). The gate can
+  check the first mechanically, so no block can lift it.
+- **Refused before any agent runs (exit 2):** a block naming an unknown rule id
+  or kind, naming a never-excepted rule, with no `reason:` line, with a reason
+  that has no date or does not quote Andrew, a file with two blocks, or a
+  block that is not closed.
+- **How the gate finds the project:** `ifc_check.py --project DIR` reads
+  `DIR/AGENTS.md`. The loop passes the folder of the codebase the spec's
+  `## Target` names (`target.py`); it never guesses a project from where the
+  spec file sits. Without `--project`, or when that `AGENTS.md` has no block,
+  the gate is exactly as strict as before.
+- **Never silent:** the gate's PASS or BLOCK line names the project and the
+  exceptions the build used (`exceptions from <project>: compose, …`), the
+  house-rules block tells both agents what is lifted and that points 6 and 7
+  still hold, and `rounds.py` keeps the list in the round's record
+  (`ifc_exceptions`).

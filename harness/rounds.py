@@ -66,10 +66,12 @@ os.environ["LANGSMITH_TRACING"] = "false"
 os.environ["LANGCHAIN_TRACING_V2"] = "false"
 sys.path.insert(0, str(HERE))
 import agent_run  # noqa: E402
+import ifc_check  # noqa: E402
 import ledger  # noqa: E402
 import ratchet  # noqa: E402
 import sealed  # noqa: E402
 import state_store as STORE  # noqa: E402
+import target  # noqa: E402
 
 EXIT = {"PASS": 0, "AGENT": 3, "HALT": 5, "STALL": 6, "CAP": 7, "STOPPED": 8}
 
@@ -288,14 +290,21 @@ def grade(ctx: dict, rnd: int, tests: str, impl: str, what: str = "grading") -> 
     (rdir / "tests" / "test_feature.py").write_text(tests, encoding="utf-8")
     (rdir / "impl" / "feature.py").write_text(impl, encoding="utf-8")
     py = sys.executable
-    out = {"ifc_blocked": False, "ifc": "", "results": None, "report": "", "classify": "", "leftover": []}
+    out = {"ifc_blocked": False, "ifc": "", "ifc_exceptions": [], "results": None, "report": "", "classify": "",
+           "leftover": []}
     try:
-        ifc = subprocess.run([py, str(HERE / "ifc_check.py"), "--spec", ctx["spec"], "--run-dir", str(rdir)],
+        # ctx["project"] is ['--project', DIR] when the spec's ## Target names its project, else []
+        # (then the gate is as strict as ever). The project's AGENTS.md may hold an exception block.
+        ifc = subprocess.run([py, str(HERE / "ifc_check.py"), "--spec", ctx["spec"], "--run-dir", str(rdir)]
+                             + ctx.get("project", []),
                              capture_output=True, text=True, encoding="utf-8", errors="replace")
         say(ifc.stdout.strip())
+        # which of the project's exceptions this build used, as the gate's own line names them
+        out["ifc_exceptions"] = ifc_check.exceptions_named(ifc.stdout)
         if ifc.returncode != 0:
             out.update(ifc_blocked=True, ifc=ifc.stdout.strip(), results=[])
             return out
+        # no --project: how the tests run depends on the spec alone, never on an exception
         runner = subprocess.run([py, str(HERE / "ifc_check.py"), "--spec", ctx["spec"], "--runner"],
                                 capture_output=True, text=True).stdout.strip()
         if runner == "nitric":
@@ -383,9 +392,14 @@ def summarise(rnd: int, g: dict, builder_actions: list[str]) -> dict:
             names = by_kind.setdefault(o.kind, [])
             if ratchet.check_name(o) not in names:
                 names.append(ratchet.check_name(o))
-    return {"round": rnd, "ifc_blocked": g["ifc_blocked"],
-            "passed": sum(o.kind == "pass" for o in res), "total": len(res), "failing": by_kind,
-            "builder_actions": builder_actions}
+    out = {"round": rnd, "ifc_blocked": g["ifc_blocked"],
+           "passed": sum(o.kind == "pass" for o in res), "total": len(res), "failing": by_kind,
+           "builder_actions": builder_actions}
+    if g.get("ifc_exceptions"):
+        # rule 29 exceptions this round's build used (from the project's AGENTS.md). The key is
+        # only present when one was used, so a round with none is recorded exactly as before.
+        out["ifc_exceptions"] = list(g["ifc_exceptions"])
+    return out
 
 
 @entrypoint(checkpointer=InMemorySaver())
@@ -663,10 +677,14 @@ def main(argv: list[str]) -> int:
     tchk = subprocess.run([py, str(HERE / "target.py"), "--spec", str(spec)], capture_output=True, text=True)
     if tchk.returncode != 0:           # a ## Target spec needs a current steward plan (Steward-Installed box 3)
         print(tchk.stderr.strip(), file=sys.stderr); return 2
-    chk = subprocess.run([py, str(HERE / "ifc_check.py"), "--spec", str(spec)], capture_output=True, text=True)
+    # The project is the codebase the spec's ## Target names (target.py); a spec without one
+    # builds inside GAN_ecc and the gate stays strict. A project's unusable exception block is
+    # refused here, before any agent runs.
+    project = target.project_args(spec)
+    chk = subprocess.run([py, str(HERE / "ifc_check.py"), "--spec", str(spec)] + project, capture_output=True, text=True)
     if chk.returncode != 0:
         print(chk.stdout + chk.stderr, file=sys.stderr); return 2
-    house = subprocess.run([py, str(HERE / "ifc_check.py"), "--spec", str(spec), "--house-rules"],
+    house = subprocess.run([py, str(HERE / "ifc_check.py"), "--spec", str(spec), "--house-rules"] + project,
                            capture_output=True, text=True, encoding="utf-8").stdout.strip()
     run_dir = spec_dir / "run"
     priors = ratchet.prior_tests(spec_dir, HERE)
@@ -679,7 +697,7 @@ def main(argv: list[str]) -> int:
                   "and every command the builder runs is listed at each sign-off).", file=sys.stderr)
             return 2
     ctx = {"spec": str(spec), "spec_text": spec.read_text(encoding="utf-8"), "house": house,
-           "run_dir": str(run_dir), "resume": None}
+           "run_dir": str(run_dir), "resume": None, "project": project}
 
     if a.resume:
         meta = run_dir / "run.json"
