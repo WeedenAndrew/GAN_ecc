@@ -1,3 +1,7 @@
+> **Historical (pruning audit F03, 2026-11-12):** this was the plan for steps
+> 0–1 and is not the current plan. What GAN_ecc does now is in `README.md`;
+> what is left is the Finish Definition of Done in the vault note `GAN_ecc.md`.
+
 # Build plan — Steps 0–1 only
 
 **Scope:** the vault layout and the `/grill-me` interview, producing approved

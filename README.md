@@ -208,10 +208,13 @@ loop → the Gated Quest, from "what do I want" to a pushed branch.
 
 ## What is not built
 
-- **The reviewer.** Designed and its model pinned; not yet run by any script.
-- **More than one round.** There is no feedback loop yet. The design is in
-  `BUILD-V1.md`.
+- **The reviewer.** Designed and its model pinned; not yet run by any script
+  (GAN_ecc's Finish DoD, box 3).
 - **Container isolation.** The ranked options are in the author's notes.
+
+*(Updated 2026-11-12, pruning audit F02: "more than one round" was listed
+here, but the round loop is built: `harness/rounds.sh` / `rounds.py`, with
+`harness/drill-rounds.sh` as its proof, 104 passed on 2026-11-12.)*
 
 ## Repository map
 

@@ -127,6 +127,29 @@ Basic on purpose: plain text, matched by words, with no vector database.
   labels do.
 - Failed runs never touch the index.
 
+## Start a run from a chat — `watch.sh`
+
+`research/watch.sh` lets any chat that can write in this folder start a run
+on this PC, with the CLIs already logged in here. Start it once in Git Bash
+and leave the window open:
+
+```bash
+bash research/watch.sh --pair      # from PowerShell: & "C:\Program Files\Git\bin\bash.exe" research/watch.sh --pair
+```
+
+- **To ask:** drop `research/runs/_inbox/<name>.md`, written under another
+  ending first and renamed to `.md` once whole. Name sources by absolute path
+  (`C:/...` or `/c/...`), because the question is moved into its run folder.
+- **What comes back:** `research/runs/<name>-<stamp>/` holds `asked.md`,
+  `watch.log`, `map.md` or `FAILED`, and `watch.exit`, written last, so it
+  means "finished". `_watch.alive` is rewritten every few seconds while the
+  watcher runs; `_watch.log` gets one line per run.
+- **Safety:** a question is never executed, only handed to `run.sh` as its
+  argument; odd names and other endings stay in the inbox; one watcher at a
+  time (exit 4 for a second), and a stale lock is taken over.
+- **Proof:** `bash research/test/watch-stubs.sh` (stand-in CLIs, no tokens).
+- Its sister for test suites is `checks/watch.sh` (see `checks/README.md`).
+
 ## Prove it without spending tokens
 
 ```bash
