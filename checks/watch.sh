@@ -110,7 +110,7 @@ git_job() {  # job request out -> runs one gated git job, prints to stdout; retu
     [ ${#AFTER[@]} -gt 0 ] || { echo "REFUSED: no after: (the checks this commit rests on)"; return 2; }
     newest=0
     for f in "${FILES[@]}"; do
-      if ! printf '%s' "$f" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9._/-]*$' || [[ "$f" == *..* ]]; then
+      if ! printf '%s' "$f" | grep -Eq '^[A-Za-z0-9_.][A-Za-z0-9._/-]*$' || [[ "$f" == *..* ]]; then
         echo "REFUSED: bad path '$f'"; return 2; fi
       [ -e "$ROOT/$f" ] || { echo "REFUSED: $f does not exist"; return 2; }
       m="$(date -r "$ROOT/$f" +%Y%m%d%H%M%S)"; [ "$m" -gt "$newest" ] && newest=$m

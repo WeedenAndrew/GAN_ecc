@@ -25,6 +25,9 @@ projectSources.yaml
 # v1 round loop: its venv, and the state store's Nitric project (round state lives in its .nitric/)
 harness/.venv-rounds/
 harness/.state-project/
+# one state folder per run (harness/state_store.py for_run), and tandem.sh's per-run logs
+harness/.state/
+harness/.tandem/
 
 # Token-Ledger: tiktoken's vocabulary, downloaded once per machine (harness/ledger.py)
 harness/.tiktoken-cache/
