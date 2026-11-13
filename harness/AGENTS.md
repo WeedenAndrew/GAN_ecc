@@ -177,9 +177,14 @@ records the plan in `## Steward` (`target.py`). `run.sh`, `rounds.sh` and
 `run.sh` is v0 and stays unchanged. **v1 is `rounds.sh` → `rounds.py`**
 (LangGraph's Functional API; the rules are in `ratchet.py`). Built
 2026-10-24 for the LangGraph-Link project. Its state between rounds is saved,
-sealed, in custom_Database (`state_store.py`, `sealed.py`). Status: drilled
-with stub agents only. **Do not describe it as working with real agents
-until a real run's evidence is in `evidence/`.**
+sealed, in custom_Database (`state_store.py`, `sealed.py`). Status
+(2026-11-12, pruning audit F01): drilled with stub agents
+(`drill-rounds.sh`, 128 passed), and run with real agents, with the evidence
+in `evidence/`: `iaa-margin-20261024-rounds/`, `token-ledger-20261025/`,
+`wrong-tests-measure-20261028-110113/` (20 real round 1s, each stopped at its
+sign-off). Each real run passed or stopped in round 1. **A real repair round
+(round 2 or later with real agents) has no evidence yet; do not describe that
+as shown until one is in `evidence/`.**
 
 v1 adds one isolation rule that v0 never needed: from round 2 on the
 frozen tests exist, and the builder's read-only sandbox can read the whole
