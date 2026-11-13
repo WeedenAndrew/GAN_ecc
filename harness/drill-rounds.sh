@@ -5,6 +5,7 @@
 #
 # Runs harness/test_rounds.py and harness/test_ratchet.py (and the rest listed below,
 # among them Wrong-Tests box 4's measurement drill) from the loop's venv.
+# test_tandem.py is the tandem drill: two stub runs started together (tandem.py).
 # On this machine that means the REAL custom_Database store under `nitric start`
 # (Docker Desktop must be running) and the REAL credential store for the key.
 # Each save is one short `nitric start`, so this takes several minutes.
@@ -22,4 +23,4 @@ VPY="$HERE/.venv-rounds/Scripts/python.exe"; [[ -x "$VPY" ]] || VPY="$HERE/.venv
 GAN_BASH="${BASH:-bash}"
 command -v cygpath >/dev/null 2>&1 && GAN_BASH="$(cygpath -w "$GAN_BASH")"
 export GAN_BASH PYTHONUTF8=1
-cd "$HERE/.." && exec "$VPY" -m pytest harness/test_ratchet.py harness/test_state_store.py harness/test_gan.py harness/test_install.py harness/test_ledger.py harness/test_rounds.py harness/overhead/test_wrong_tests.py -v "$@"
+cd "$HERE/.." && exec "$VPY" -m pytest harness/test_ratchet.py harness/test_state_store.py harness/test_gan.py harness/test_install.py harness/test_ledger.py harness/test_rounds.py harness/overhead/test_wrong_tests.py harness/test_tandem.py -v "$@"

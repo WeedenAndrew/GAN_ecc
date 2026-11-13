@@ -318,4 +318,13 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    # One `nitric start` at a time on this machine: this project's Postgres container has one
+    # fixed name, and a start removes a container of that name first (remove_container). Two
+    # runs at once (tandem.py) take turns here; the lock is let go when this process ends.
+    sys.path.insert(0, str(HERE))
+    import tandem
+    try:
+        with tandem.nitric_start(f"grading {' '.join(sys.argv[1:])}"):
+            main()
+    except tandem.LockTimeout as exc:
+        die(f"could not get a turn at nitric start: {exc}")

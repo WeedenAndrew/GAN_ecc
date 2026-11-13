@@ -67,6 +67,7 @@ sys.path[:0] = [str(HERE), str(GAN / "steward")]
 import anchors  # noqa: E402
 import ledger  # noqa: E402
 import target as T  # noqa: E402
+import tandem  # noqa: E402
 import detect  # noqa: E402
 import note  # noqa: E402
 
@@ -398,6 +399,26 @@ def resume_problem(target: str, specs: list[Path], main_root: Path, plan: dict, 
 
 def run(target: str, specs: list[Path], coverage: dict, base: Path = GAN, plans: Path = PLANS,
         env: dict | None = None, resume: str | None = None, answers: str | None = None) -> int:
+    """One run onto one branch (run_guarded), with the guard held meanwhile (tandem.py): one
+    run per codebase at a time. Two runs on two codebases go side by side; a second run on
+    the same codebase would race the first for its branches and worktrees, so it is refused
+    here, with exit 2, before a worktree is made or any agent is called."""
+    main_root = (base / codebase(coverage, target)["root"]).resolve()
+    try:
+        guard = tandem.claim("target", main_root, f"gan.py run on {target}")
+    except tandem.Busy as busy:
+        print(f"REFUSED: another GAN_ecc run is already working on {target} ({busy}). Two runs on one codebase "
+              "would race for its branches and worktrees. Wait for it to finish, or give both specs to one run.",
+              file=sys.stderr)
+        return 2
+    try:
+        return run_guarded(target, specs, coverage, base, plans, env, resume, answers)
+    finally:
+        guard.release()
+
+
+def run_guarded(target: str, specs: list[Path], coverage: dict, base: Path = GAN, plans: Path = PLANS,
+                env: dict | None = None, resume: str | None = None, answers: str | None = None) -> int:
     """One run onto one branch. `resume` names the branch of a run whose spec stopped at a
     sign-off: its pins and fixes are already committed there, so only the spec's rounds
     continue (rounds.py --resume). `answers` is fed to the sign-offs; None leaves them

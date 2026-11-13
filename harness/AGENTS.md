@@ -293,3 +293,40 @@ project says so in the `AGENTS.md` at its own root, in exactly one block:
   house-rules block tells both agents what is lifted and that points 6 and 7
   still hold, and `rounds.py` keeps the list in the round's record
   (`ifc_exceptions`).
+
+## Tandem runs — two runs at the same time
+
+Two GAN_ecc runs can go at once, on two projects:
+
+    & "C:\Program Files\Git\bin\bash.exe" harness/tandem.sh <spec-dir> <spec-dir>
+
+Each spec folder is one run. A spec with a `## Target` runs as a codebase run
+(`gan.sh <codebase> <spec>`); a spec without one as `rounds.sh <spec>`. Both
+start together; `tandem.sh` waits for both and prints each one's log file
+(`harness/.tandem/<stamp>-<pid>/`) and exit code. Neither run has a terminal:
+a run that reaches a sign-off stops there (exit 8) and is continued on its own
+with its usual `--resume`. Two runs started by hand in two windows are kept
+apart in the same way; `tandem.sh` only starts them and keeps their logs.
+
+- **Per run:** the state folder (`harness/.state/<run id>/`, unless
+  `GAN_STATE_DIR` is given), the run folder (`<spec>/run`), the worktree and
+  the `gan/<codebase>-<stamp>` branch, the temp folders, the log.
+- **Shared, one at a time: `nitric start`.** Every `nitric start` (each save of
+  a round, each grading inside Nitric) is made under one lock for the whole
+  machine. Why: the Nitric CLI names its local Postgres container after the
+  project, and `state_store.py` and `nitric_pytest.py` each remove a container
+  of that name before they start; two starts at once would remove each other's
+  container. The lock is held only while one `nitric start` is up, never for a
+  whole run, so two runs take turns at saving and grading and do everything
+  else side by side.
+- **Shared, read only:** the venvs, `policy/`, the specs' plans, the agents'
+  own CLI logins.
+- **The guard:** two runs on the same codebase, or on the same spec, do not
+  race. The second one stops with `REFUSED: another … run is already working
+  on …` and exit 2, before any agent is called. To build two specs into one
+  codebase, give both to one run: `gan.sh <codebase> <spec> <spec>`.
+- **The locks** are folders under `~/.gan_ecc/locks` (or `$GAN_LOCK_DIR`), each
+  holding its holder's process id. A lock is given back when its holder ends,
+  also on an error. A lock whose holder is no longer running is stale and is
+  taken over by the next run.
+- The drill is `harness/test_tandem.py`, run by `drill-rounds.sh`.

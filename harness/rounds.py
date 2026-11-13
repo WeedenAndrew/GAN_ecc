@@ -71,6 +71,7 @@ import ledger  # noqa: E402
 import ratchet  # noqa: E402
 import sealed  # noqa: E402
 import state_store as STORE  # noqa: E402
+import tandem  # noqa: E402
 import target  # noqa: E402
 
 EXIT = {"PASS": 0, "AGENT": 3, "HALT": 5, "STALL": 6, "CAP": 7, "STOPPED": 8}
@@ -673,6 +674,22 @@ def main(argv: list[str]) -> int:
     for var in ("GAN_TESTER_CMD", "GAN_BUILDER_CMD"):
         if not os.environ.get(var):
             print(f"{var} is not set; run harness/rounds.sh, which sets it", file=sys.stderr); return 2
+    # The guard (tandem.py): one run per spec at a time. A second run on this spec would wipe
+    # or overwrite the first one's run folder, so it stops here, before any agent is called.
+    try:
+        guard = tandem.claim("spec", spec_dir, f"rounds.py on {spec_dir}")
+    except tandem.Busy as busy:
+        print(f"REFUSED: another run is already working on this spec ({busy}). Two runs on one spec would "
+              f"share its run folder ({spec_dir / 'run'}). Wait for it to finish.", file=sys.stderr)
+        return 2
+    try:
+        return run_spec(a, spec_dir, spec)
+    finally:
+        guard.release()
+
+
+def run_spec(a: argparse.Namespace, spec_dir: Path, spec: Path) -> int:
+    """One spec's run, from its checks to its verdict. main() holds the spec's guard meanwhile."""
     py = sys.executable
     tchk = subprocess.run([py, str(HERE / "target.py"), "--spec", str(spec)], capture_output=True, text=True)
     if tchk.returncode != 0:           # a ## Target spec needs a current steward plan (Steward-Installed box 3)
@@ -704,6 +721,7 @@ def main(argv: list[str]) -> int:
         if not meta.is_file():
             print(f"nothing to resume: {meta} is missing", file=sys.stderr); return 2
         ctx["run_id"] = json.loads(meta.read_text())["run_id"]
+        STORE.for_run(ctx["run_id"], resume=True)      # this run's own state folder (or the old shared one)
         try:
             last, rec = STORE.get(ctx["run_id"])
         except STORE.StoreError as exc:
@@ -723,6 +741,7 @@ def main(argv: list[str]) -> int:
         shutil.rmtree(run_dir, ignore_errors=True)
         run_dir.mkdir(parents=True)
         ctx["run_id"] = uuid.uuid4().hex[:12]
+        STORE.for_run(ctx["run_id"])                   # a state folder of its own, so two runs share nothing
         (run_dir / "run.json").write_text(json.dumps({"run_id": ctx["run_id"], "spec": str(spec),
                                                       "prior_tests_on_disk": priors}, indent=2) + "\n")
 
