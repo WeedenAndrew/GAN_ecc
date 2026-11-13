@@ -73,11 +73,22 @@ fi
 # Wrong-Tests box 3: each wrong test caught is recorded with the ticket of the tester that wrote it.
 [[ -n "${GAN_TESTER_CMD_SET:-}" ]] && GAN_TESTER_TICKET=given
 export GAN_TESTER_TICKET
+# The reviewer (rounds.py, reviewer.py): once per round, after the verdict is recorded, it may
+# write one file, review/<spec>/models.proposed.sh, in the empty folder it runs in. It gets the
+# Write tool and nothing else (--permission-mode comes before --disallowedTools, which takes
+# every word after it). Nothing it writes is applied: models-apply.sh does that, after a yes.
+# GAN_REVIEWER_CMD overrides; GAN_REVIEWER=0 runs without a reviewer. When the tester's or the
+# builder's command was given (as the drills do), no reviewer is added: a drill never calls a model.
+if [[ -z "${GAN_REVIEWER_CMD:-}" && "${GAN_REVIEWER:-1}" != "0" && -z "${GAN_TESTER_CMD_SET:-}" && -z "${GAN_BUILDER_CMD_SET:-}" ]]; then
+  GAN_REVIEWER_CMD="claude -p --model $REVIEWER_MODEL --effort $REVIEWER_EFFORT --output-format json --strict-mcp-config --permission-mode acceptEdits --disallowedTools Read Edit Bash Glob Grep NotebookEdit WebFetch WebSearch Agent Task"
+fi
+if [[ -n "${GAN_REVIEWER_CMD:-}" && "${GAN_REVIEWER:-1}" != "0" ]]; then export GAN_REVIEWER_CMD; else unset GAN_REVIEWER_CMD; fi
 # rounds.py runs each command with this same bash, never PowerShell's (WSL) one.
 GAN_BASH="${BASH:-bash}"
 command -v cygpath >/dev/null 2>&1 && GAN_BASH="$(cygpath -w "$GAN_BASH")"
 export GAN_BASH
 echo "   tester  $TESTER_MODEL ($TESTER_EFFORT)    builder $BUILDER_MODEL ($BUILDER_EFFORT)    agents: $LEAN_NOTE"
+[[ -n "${GAN_REVIEWER_CMD:-}" ]] && echo "   reviewer $REVIEWER_MODEL ($REVIEWER_EFFORT): once per round, proposals only (review/<spec>/models.proposed.sh)"
 if [[ "${1:-}" == "--print-agents" ]]; then        # what this run would execute, and nothing else
   printf 'tester:  %s\nbuilder: %s\n' "$GAN_TESTER_CMD" "$GAN_BUILDER_CMD"
   exit 0

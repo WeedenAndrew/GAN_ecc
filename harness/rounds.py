@@ -69,6 +69,7 @@ import agent_run  # noqa: E402
 import ifc_check  # noqa: E402
 import ledger  # noqa: E402
 import ratchet  # noqa: E402
+import reviewer  # noqa: E402
 import sealed  # noqa: E402
 import state_store as STORE  # noqa: E402
 import tandem  # noqa: E402
@@ -261,6 +262,56 @@ def call_agent(role: str, prompt: str, rnd: int, call: str, house: str, spec: st
     for a in actions:
         say(f"WARNING: the builder did more than print code: {a}")
     return {"out": out, "err": p.stderr, "rc": p.returncode, "actions": actions, "ledger": row}
+
+
+@task
+def review(ctx: dict, rnd: int, verdict: str, reason: str, history: list[dict]) -> dict:
+    """The reviewer, once per round, after the round's verdict (reviewer.py). It runs like the
+    other agents: its CLI in an empty directory, the prompt on stdin, none of the loop's
+    variables. It is shown the rounds as counts, names and kinds, never a test or the code.
+    Its one output is review/<spec>/models.proposed.sh inside that directory; anything else it
+    leaves there, or a proposal that is not in form, is refused. Nothing it writes is applied:
+    a proposal in form is kept for Andrew, who applies it with models-apply.sh, or not.
+    Whatever happens here, the round goes on. -> the record, its CLI log, and a ledger row."""
+    cmd = os.environ["GAN_REVIEWER_CMD"]
+    shell = os.environ.get("GAN_BASH", "bash")
+    spec_name = Path(ctx["spec"]).parent.name
+    prompt = reviewer.prompt(spec_name, rnd, verdict, reason, history, reviewer.pins(), reviewer.used())
+    rec: dict = {"ran": True}
+    stderr, usage = "", None
+    t0 = time.time()
+    try:
+        pinned_before = reviewer.models_hash()
+        box = tempfile.mkdtemp(prefix="gan-reviewer-")
+        try:
+            rc, stdout, stderr, timed_out = agent_run.run_limited([shell, "-c", cmd], prompt, box, sealed.agent_env())
+            rec.update(seconds=round(time.time() - t0, 1), exit=rc)
+            _, usage = ledger.unwrap(stdout)
+            if timed_out:
+                text, problem = None, f"it timed out after {agent_run.limit()}s (GAN_AGENT_TIMEOUT)"
+            elif rc != 0:
+                text, problem = None, f"its command failed (exit {rc})"
+            else:
+                text, problem = reviewer.collect(Path(box), spec_name)
+        finally:
+            shutil.rmtree(box, ignore_errors=True)
+        if not problem and reviewer.models_hash() != pinned_before:
+            problem = "harness/models.sh changed while the reviewer ran; it may only propose. Look at `git diff harness/models.sh`"
+        lines: list[dict] = []
+        if not problem and text is not None:
+            lines, problem = reviewer.parse(text)
+        if problem:
+            rec["refused"] = problem
+        else:
+            rec["proposal"] = [{"key": l["key"], "value": l["value"]} for l in lines]   # keys and values only
+            if lines:
+                rec["file"] = str(reviewer.keep(lines, spec_name, rnd, ctx["run_id"]))
+    except Exception as exc:               # the reviewer is advice: its failure never stops a round
+        rec.setdefault("seconds", round(time.time() - t0, 1))
+        rec["refused"] = f"the loop could not handle the reviewer's output ({type(exc).__name__})"
+    say(reviewer.line(rec) + f" [{rec.get('seconds', 0)}s]")
+    row = ledger.row(rnd, "reviewer", "review", prompt, "", "", "", usage)
+    return {"record": rec, "err": stderr, "ledger": row}
 
 
 def clear_round(rdir: Path) -> list[str]:
@@ -529,6 +580,13 @@ def loop(ctx: dict) -> dict:
                 if o.kind == "pass" and o.unit and o.unit not in s["frozen"]:
                     s["frozen"][o.unit] = units_now[o.unit]
             verdict, reason = ratchet.decide(s["rnd"], results, g["ifc_blocked"], set(s["frozen"]), s["streak"])
+            if os.environ.get("GAN_REVIEWER_CMD"):
+                # The reviewer: once per round, after the verdict, before the sign-off. With no
+                # command there is no call and the round's record is exactly as it was before.
+                rv = review(ctx, s["rnd"], verdict, reason, s["history"]).result()
+                s["history"][-1]["reviewer"] = rv["record"]
+                s["logs"].append({"round": s["rnd"], "role": "reviewer", "n": 1, "err": rv["err"]})
+                s.setdefault("ledger", []).append(rv["ledger"])
             if verdict != "CONTINUE":
                 return stop(verdict, reason, s, g)
             s["g"] = g
@@ -622,6 +680,8 @@ def ask(payload: dict, run_dir: Path, answer_stream) -> str:
         say(f"{kind}: {', '.join(ids)}")
     for a in s.get("builder_actions", []):
         say(f"the builder ran: {a}")
+    if s.get("reviewer"):
+        say(reviewer.line(s["reviewer"]))
     review = None
     if payload.get("tests"):
         # BUILD-V1.md § Open: review round 1's tests before round 2. No agent

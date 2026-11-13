@@ -330,3 +330,41 @@ apart in the same way; `tandem.sh` only starts them and keeps their logs.
   also on an error. A lock whose holder is no longer running is stale and is
   taken over by the next run.
 - The drill is `harness/test_tandem.py`, run by `drill-rounds.sh`.
+
+## The reviewer — once per round, proposals only
+
+The reviewer is wired (2026-11-12). The comment in `harness/models.sh` that
+says "NOT WIRED YET: no script runs the reviewer" is out of date; that file is
+left as it is on purpose, because it is sourced by the loop and only
+`models-apply.sh` may change it.
+
+- **When:** once per round, after the round's verdict is recorded and before
+  the sign-off (`rounds.py`, `reviewer.py`). Its command is `GAN_REVIEWER_CMD`,
+  which `rounds.sh` sets from `REVIEWER_MODEL` and `REVIEWER_EFFORT`.
+  `GAN_REVIEWER=0` runs without it. With no command there is no call and the
+  round's record is exactly as it was before. A drill that gives its own
+  tester or builder command gets no reviewer unless it gives one too.
+- **What it sees:** the rounds so far as counts, names and kinds (how many
+  tests passed, which checks failed and how), this round's verdict, the model
+  and effort the tester and the builder ran with, and the pins in `models.sh`.
+  Never a test's source, never the code, never the spec. Nothing of its answer
+  is given to the tester or the builder.
+- **What it may write:** one file, `review/<spec>/models.proposed.sh`, in the
+  empty folder it runs in. One line per change, keys limited to the ones
+  `models.sh` defines:
+
+      TESTER_EFFORT=high   # why: three behaviour failures on the merge rule
+
+  Writing no file means "keep the settings". Any other file it leaves there,
+  or a proposal that is not in this form, is refused: nothing is kept, the
+  reason is recorded, and the round goes on. A reviewer whose command fails or
+  times out is recorded the same way.
+- **Where a proposal goes:** a proposal in form is copied to
+  `<GAN_ecc>/review/<spec>/models.proposed.sh` (the newest one replaces the
+  last). The round's record in `rounds.json` gets a `reviewer` entry: that it
+  ran, how many seconds it took, and the proposal's keys and values, or why it
+  was refused. The sign-off shows the same in one line.
+- **How a proposal is applied:** never by the loop. Andrew runs
+  `harness/models-apply.sh review/<spec>/models.proposed.sh`, which checks
+  every line again (a known key, a plain value, an effort from the fixed set,
+  a reason), shows each change, and asks. Without a yes nothing changes.

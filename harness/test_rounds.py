@@ -59,7 +59,7 @@ def setup(tmp_path: Path, case: str) -> tuple[Path, dict]:
     # The drill's agents are its own: nothing from the shell that started it. Inside gan.sh (the
     # codebase gate, 2026-10-28) rounds.sh had exported GAN_TESTER_TICKET=lean, and every drill
     # that checks a wrong test's ticket failed on the branch.
-    for var in ("GAN_TESTER_TICKET", "GAN_READER_CMD"):
+    for var in ("GAN_TESTER_TICKET", "GAN_READER_CMD", "GAN_REVIEWER_CMD"):
         env.pop(var, None)
     return spec_dir, env
 
@@ -601,6 +601,202 @@ def test_an_excepted_projects_round_record_lists_the_exceptions_it_used(tmp_path
     assert "exceptions from" not in p2.stdout + p2.stderr
     summary2 = json.loads((run2 / "rounds.json").read_text())
     assert summary2["rounds"] and all("ifc_exceptions" not in r for r in summary2["rounds"]), summary2
+
+
+# ---- the reviewer: once per round, proposals only (reviewer.py) ----
+
+def reviewer_run(tmp_path: Path, base: str, files: dict[str, str], **extra):
+    """One run of the `base` drill with a stub reviewer. `files` are the reviewer's canned
+    files (stub_agent.py: reviewer_<round>.proposal / .also / .fail), added to a copy of the
+    drill's agents in the temp folder. -> (the finished process, run folder, prompt log, review folder)."""
+    case = tmp_path / "case"
+    shutil.copytree(DRILLS / base, case)
+    for name, text in files.items():
+        with open(case / name, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+    spec_dir, env = setup(tmp_path, base)
+    stub = f'"{sys.executable}" "{HERE / "stub_agent.py"}"'
+    review = tmp_path / "review"
+    env.update(GAN_TESTER_CMD=f'{stub} tester "{case}"', GAN_BUILDER_CMD=f'{stub} builder "{case}"',
+               GAN_REVIEWER_CMD=f'{stub} reviewer "{case}"', GAN_REVIEW_DIR=str(review))
+    env.update(extra)
+    answers = DRILLS / base / "answers"
+    p = subprocess.run([sys.executable, str(HERE / "rounds.py"), str(spec_dir)],
+                       input=answers.read_text() if answers.is_file() else "", env=env,
+                       capture_output=True, text=True, timeout=300)
+    return p, spec_dir / "run", (tmp_path / "prompts.log").read_text(encoding="utf-8"), review
+
+
+def models_sh() -> bytes:
+    return (HERE / "models.sh").read_bytes()
+
+
+def apply_proposal(proposal: Path, answer: str = "n\n") -> subprocess.CompletedProcess:
+    """harness/models-apply.sh on a proposal file, answering its question with `answer`."""
+    return subprocess.run([os.environ.get("GAN_BASH", "bash"), (HERE / "models-apply.sh").as_posix(),
+                           proposal.as_posix()], input=answer, capture_output=True, text=True, timeout=120)
+
+
+GOOD_LINE = "TESTER_EFFORT=high   # why: one behaviour failure in round 1"
+
+
+def test_a_round_with_failures_gets_one_proposal_file_and_the_reviewer_never_sees_tests_or_code(tmp_path):
+    """The `fix` drill (round 1 fails, round 2 passes) with a reviewer that proposes one
+    change after round 1 and nothing after round 2."""
+    pins_before = models_sh()
+    p, run, log, review = reviewer_run(tmp_path, "fix", {"reviewer_1.proposal": GOOD_LINE + "\n"})
+    out = p.stdout + p.stderr
+    assert p.returncode == EXIT["PASS"], out
+    summary = json.loads((run / "rounds.json").read_text())
+    assert len(summary["rounds"]) == 2, summary
+    r1, r2 = summary["rounds"][0]["reviewer"], summary["rounds"][1]["reviewer"]
+
+    # Round 1: one proposal, recorded as its key and value, with how long the reviewer took.
+    kept = review / "spec" / "models.proposed.sh"
+    assert r1["ran"] is True and r1["exit"] == 0 and "refused" not in r1, r1
+    assert isinstance(r1["seconds"], (int, float)) and r1["seconds"] >= 0, r1
+    assert r1["proposal"] == [{"key": "TESTER_EFFORT", "value": "high"}], r1
+    assert Path(r1["file"]) == kept, r1
+    assert sorted(f.relative_to(review).as_posix() for f in review.rglob("*") if f.is_file()) == \
+        ["spec/models.proposed.sh"], "the reviewer's one output, and nothing else"
+    assert GOOD_LINE in kept.read_text(encoding="utf-8").splitlines()
+    assert "one behaviour failure" not in json.dumps(summary), "the record keeps keys and values, not the reason"
+    assert "reviewer: proposes TESTER_EFFORT=high" in out, out
+    # Round 2: the reviewer ran again and proposed nothing.
+    assert r2["ran"] is True and r2["proposal"] == [] and "file" not in r2 and "refused" not in r2, r2
+    # Its calls are in the ledger and its CLI log is kept, like any other agent call.
+    assert [(r["round"], r["call"]) for r in summary["ledger"] if r["role"] == "reviewer"] == \
+        [(1, "review"), (2, "review")]
+    assert (run / "logs" / "round-1-reviewer-1.err").is_file() and (run / "logs" / "round-2-reviewer-1.err").is_file()
+
+    # What the reviewer was shown: the verdict, the failing checks' names, the settings. Never a
+    # line of a test, of the code, of the spec or of the house rules.
+    seen = [prompt_text(e) for e in prompts(log, "reviewer")]
+    assert len(seen) == 2, "once per round"
+    assert "Verdict after this round: CONTINUE" in seen[0] and "Verdict after this round: PASS" in seen[1]
+    failing = [n for names in summary["rounds"][0]["failing"].values() for n in names]
+    assert failing and all(n in seen[0] for n in failing), (failing, seen[0])
+    assert "TESTER_EFFORT=" in seen[0] and "`review/spec/models.proposed.sh`" in seen[0]
+    secret = set()
+    for f in list((tmp_path / "case").glob("tester_*.py")) + list((tmp_path / "case").glob("builder_*.py")) + [SPEC]:
+        secret |= {l.strip() for l in f.read_text(encoding="utf-8").splitlines() if len(l.strip()) > 12}
+    for text in seen:
+        for l in secret:
+            assert l not in text, f"the reviewer was shown a line of a test, the code or the spec: {l}"
+        assert "HOUSE RULES" not in text and "def test_" not in text and "def count_words" not in text
+    # Nothing of the review flows on to the agents inside the loop.
+    for entry in prompts(log, "tester") + prompts(log, "builder"):
+        assert "TESTER_EFFORT" not in entry and "models.proposed" not in entry and "reviewer" not in entry.lower()
+
+    # The loop applied nothing; models-apply.sh takes the kept file as it is, shows the change and asks.
+    assert models_sh() == pins_before, "the loop changed harness/models.sh"
+    a = apply_proposal(kept, "n\n")
+    assert a.returncode == 0, a.stdout + a.stderr
+    assert "TESTER_EFFORT" in a.stdout and "-> high" in a.stdout and "Not applied." in a.stdout, a.stdout
+    assert models_sh() == pins_before, "models-apply.sh changed models.sh on a no"
+
+
+def test_a_reviewer_that_writes_elsewhere_is_refused_and_the_round_still_finishes(tmp_path):
+    pins_before = models_sh()
+    p, run, log, review = reviewer_run(tmp_path, "pass", {"reviewer_1.proposal": GOOD_LINE + "\n",
+                                                           "reviewer_1.also": "notes.md\nharness/models.sh\n"})
+    assert p.returncode == EXIT["PASS"], p.stdout + p.stderr
+    summary = json.loads((run / "rounds.json").read_text())
+    assert summary["verdict"] == "PASS" and len(summary["rounds"]) == 1
+    r = summary["rounds"][0]["reviewer"]
+    assert r["ran"] is True and "proposal" not in r and "file" not in r, r
+    assert "2 file(s) other than review/spec/models.proposed.sh" in r["refused"], r
+    assert "notes.md" in r["refused"] and "harness/models.sh" in r["refused"], r
+    assert not review.exists(), "a refused review keeps nothing, not even its proposal"
+    assert models_sh() == pins_before
+    assert "reviewer: refused" in p.stdout
+
+
+@pytest.mark.parametrize("text, why", [
+    ("TESTER_EFFORT=high\n", "line 1 is not in the form KEY=value   # why: <reason>"),
+    ("SPEED=fast   # why: quicker\n", "line 1: its key is not a setting models.sh defines"),
+    ("TESTER_EFFORT=turbo   # why: more\n", "line 1: the value for TESTER_EFFORT is not an effort"),
+    (GOOD_LINE + "\nrm -rf .   # why: tidy\n", "line 2 is not in the form"),
+    ("# nothing to change\n", "changes nothing"),
+], ids=["no-reason", "unknown-key", "not-an-effort", "not-a-setting-line", "nothing"])
+def test_a_malformed_proposal_is_refused_and_recorded(tmp_path, text, why):
+    p, run, log, review = reviewer_run(tmp_path, "pass", {"reviewer_1.proposal": text})
+    assert p.returncode == EXIT["PASS"], p.stdout + p.stderr
+    r = json.loads((run / "rounds.json").read_text())["rounds"][0]["reviewer"]
+    assert r["ran"] is True and why in r["refused"] and "proposal" not in r and "file" not in r, r
+    assert "rm -rf" not in json.dumps(r), "a refusal never quotes the line"
+    assert not review.exists()
+
+
+def test_a_reviewer_whose_command_fails_is_recorded_and_the_round_goes_on(tmp_path):
+    p, run, log, review = reviewer_run(tmp_path, "pass", {"reviewer_1.fail": "", "reviewer_1.proposal": GOOD_LINE + "\n"})
+    assert p.returncode == EXIT["PASS"], p.stdout + p.stderr
+    r = json.loads((run / "rounds.json").read_text())["rounds"][0]["reviewer"]
+    assert r["ran"] is True and r["exit"] == 7 and "its command failed (exit 7)" in r["refused"], r
+    assert not review.exists()
+
+
+def test_no_reviewer_command_means_no_review_folder_and_the_record_as_before(tmp_path):
+    review = tmp_path / "review"
+    p, run, log = run_case(tmp_path, "pass", GAN_REVIEW_DIR=str(review))
+    assert p.returncode == EXIT["PASS"], p.stdout + p.stderr
+    summary = json.loads((run / "rounds.json").read_text())
+    assert not review.exists()
+    assert all("reviewer" not in r for r in summary["rounds"])
+    assert summary["rounds"][0] == json.loads((run / "round-1.v0.json").read_text()), "exactly the round's own record"
+    assert set(summary["rounds"][0]) == {"round", "ifc_blocked", "passed", "total", "failing", "builder_actions"}
+    assert not [r for r in summary["ledger"] if r["role"] == "reviewer"] and not prompts(log, "reviewer")
+    assert "reviewer:" not in p.stdout + p.stderr
+    assert not list((run / "logs").glob("*reviewer*"))
+
+
+@pytest.mark.parametrize("text, why", [
+    ("SPEED=fast   # why: quicker\n", "'SPEED' is not a role setting"),
+    ("TESTER_EFFORT=turbo   # why: more\n", "'turbo' is not an effort"),
+    ("TESTER_MODEL=$(whoami)   # why: try it\n", "is not VAR=value [# why: reason]"),
+    ("TESTER_EFFORT=high\n", "every change needs '# why: <reason>'"),
+], ids=["unknown-key", "not-an-effort", "not-a-plain-value", "no-reason"])
+def test_models_apply_refuses_what_it_should_before_asking(tmp_path, text, why):
+    pins_before = models_sh()
+    proposal = tmp_path / "models.proposed.sh"
+    with open(proposal, "w", encoding="utf-8", newline="\n") as f:
+        f.write(GOOD_LINE + "\n" + text)                  # one good line does not carry a bad one through
+    a = apply_proposal(proposal, "y\n")                    # even a yes: it is refused before the question
+    assert a.returncode == 1 and "REJECTED" in a.stderr and why in a.stderr, a.stdout + a.stderr
+    assert "Apply to harness/models.sh?" not in a.stdout + a.stderr and "Applied." not in a.stdout
+    assert models_sh() == pins_before
+
+
+def test_models_apply_shows_a_good_proposal_and_changes_nothing_without_a_yes(tmp_path):
+    import reviewer
+    pins_before = models_sh()
+    proposal = tmp_path / "models.proposed.sh"
+    with open(proposal, "w", encoding="utf-8", newline="\n") as f:
+        f.write(reviewer.file_text([{"key": "BUILDER_EFFORT", "value": "high", "why": "two stalls on one rule"}],
+                                   "wc", 2, "abc123"))
+    for answer in ("n\n", "\n", ""):
+        a = apply_proposal(proposal, answer)
+        assert a.returncode == 0 and "Not applied." in a.stdout, a.stdout + a.stderr
+        assert "BUILDER_EFFORT" in a.stdout and "-> high" in a.stdout and "two stalls on one rule" in a.stdout
+        assert models_sh() == pins_before
+
+
+def test_the_reviewers_rules_are_the_ones_models_apply_uses():
+    import reviewer
+    script = (HERE / "models-apply.sh").read_text(encoding="utf-8")
+    assert f'MODEL_VARS="{" ".join(reviewer.MODEL_KEYS)}"' in script
+    assert f'EFFORT_VARS="{" ".join(reviewer.EFFORT_KEYS)}"' in script
+    assert f'EFFORTS="{" ".join(reviewer.EFFORTS)}"' in script
+    pinned = reviewer.pins()
+    assert list(pinned) == list(reviewer.MODEL_KEYS + reviewer.EFFORT_KEYS), "every key the reviewer may name is a pin in models.sh"
+    assert all(re.fullmatch(r"[A-Za-z0-9._-]+", v) for v in pinned.values()), pinned
+    lines, problem = reviewer.parse("# a note\n\nTESTER_EFFORT=high   # why: three failures\nBUILDER_MODEL=some-model-1.2 # why: tier\n")
+    assert problem is None and [(l["key"], l["value"]) for l in lines] == [("TESTER_EFFORT", "high"),
+                                                                             ("BUILDER_MODEL", "some-model-1.2")]
+    assert reviewer.parse("TESTER_EFFORT=high # why: a\nTESTER_EFFORT=low # why: b\n")[1] == "line 2: TESTER_EFFORT is proposed twice"
+    assert reviewer.used({"GAN_TESTER_CMD": "claude -p --model some-tester --effort low --output-format json",
+                          "GAN_BUILDER_CMD": "codex exec -m some-builder -c model_reasoning_effort=medium -"}) == \
+        {"TESTER_MODEL": "some-tester", "TESTER_EFFORT": "low", "BUILDER_MODEL": "some-builder", "BUILDER_EFFORT": "medium"}
 
 
 def alive(pid: int) -> bool:

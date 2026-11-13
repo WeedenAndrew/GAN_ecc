@@ -19,6 +19,11 @@ Two extras for the drills:
     found goes to $STUB_LOG as one "SNOOP" line.
   - $STUB_TAG=<word> adds " [<word>]" to this call's line in $STUB_LOG, so a
     drill can tell which command ran (the second reading's GAN_READER_CMD).
+  - the role `reviewer` (rounds.py's once-a-round reviewer) prints nothing. It writes
+    <case-dir>/reviewer_<round>.proposal, if there is one, to the file its prompt names
+    (review/<spec>/models.proposed.sh, in the folder it runs in); each line of
+    <case-dir>/reviewer_<round>.also is a further path it writes, which it should not;
+    <case-dir>/reviewer_<round>.fail makes it exit 7.
   - $STUB_HANG=<role>:<round> makes that call hang, so a drill can kill the
     loop mid-round (DoD box 4).
   - $STUB_FORMAT=json makes it answer the way the real CLIs do in their JSON
@@ -66,6 +71,21 @@ if log:
     with open(log, "a", encoding="utf-8") as f:
         tag = f" [{os.environ['STUB_TAG']}]" if os.environ.get("STUB_TAG") else ""
         f.write(f"\n===== {role} round {rnd}{tag} =====\n{prompt}\n")
+if role == "reviewer":
+    if (case / f"reviewer_{rnd}.fail").is_file():
+        print("stub reviewer: told to fail", file=sys.stderr)
+        sys.exit(7)
+    named = re.search(r"`(review/[^`]+/models\.proposed\.sh)`", prompt)
+    canned = case / f"reviewer_{rnd}.proposal"
+    if canned.is_file() and named:
+        out = Path(named.group(1))
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(canned.read_bytes())
+    also = case / f"reviewer_{rnd}.also"
+    for extra in (also.read_text(encoding="utf-8").split() if also.is_file() else []):
+        Path(extra).parent.mkdir(parents=True, exist_ok=True)
+        Path(extra).write_text("not the reviewer's to write\n", encoding="utf-8")
+    sys.exit(0)
 if prompt.startswith("Fix the deprecated call"):
     # a gan.py fix round: print <case>/fix_<file name> (fix_<file name>.2 for a second attempt)
     m2 = re.search(r"^The file is `([^`]+)`", prompt, re.M)
