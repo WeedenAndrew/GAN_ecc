@@ -166,8 +166,18 @@ def builder_feedback(results: list[Outcome], test_source: str) -> list[dict]:
 # --- the freeze ---------------------------------------------------------------------
 
 def test_units(test_source: str) -> dict[str, tuple[int, int]]:
-    """unit -> (first line, last line), decorators included, 1-based."""
-    tree = ast.parse(test_source)
+    """unit -> (first line, last line), decorators included, 1-based.
+
+    A file that does not parse has no units. Grading has already reported it
+    as one collection error (unit ""), which goes back to the tester as a
+    whole-file rewrite, and a whole-file rewrite only happens while nothing is
+    frozen (decide() halts otherwise), so the freeze never meets an
+    unparseable file it had units from. (2026-11-13: the
+    first pairs_Tracker run crashed here instead.)"""
+    try:
+        tree = ast.parse(test_source)
+    except SyntaxError:
+        return {}
     units: dict[str, tuple[int, int]] = {}
 
     def span(n: ast.AST) -> tuple[int, int]:

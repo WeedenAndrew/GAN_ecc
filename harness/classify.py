@@ -125,6 +125,10 @@ _NOT_DEFINED = re.compile(r"\bname ['\"]([A-Za-z_]\w*)['\"] is not defined")
 # pytest ends each traceback entry with `path:line: ...`; the last is where the
 # exception was raised.
 _LOCATION = re.compile(r"^(\S[^\n]*?\.py):\d+: \w+\s*$", re.M)
+# A file that does not parse: pytest's collection error ends with the compiler's
+# `E     File "<path>", line N` and then `E   IndentationError: ...`.
+_SYNTAX = re.compile(r"^E\s+(SyntaxError|IndentationError|TabError):", re.M)
+_SYNTAX_FILE = re.compile(r'^E\s+File "([^"]+)", line \d+', re.M)
 _TEST_MODULE = re.compile(r"^(?:test_\w*|\w+_test)$")
 
 
@@ -158,13 +162,17 @@ def own_code_fault(detail: str, declared: set[str] | None,
                    tests: tuple[set[str], set[str]] | None = None) -> str | None:
     """The `why` when the test file's own code raised this contract failure, else None.
 
-    Two cases, and only these, because only these cannot be the builder's:
+    Three cases, and only these, because only these cannot be the builder's:
       - a call to a function the test file defines did not fit that function's
         own signature (the real case, 2026-10-28: the helper `rnd()` was given
         `round` twice). The builder cannot call a function in the test file.
       - the test file used a name it never defined or imported (NameError, last
         frame in tests/). A name the builder fails to export is an ImportError
         or a module AttributeError, which the rules below already handle.
+      - the test file itself does not parse (a SyntaxError, IndentationError or
+        TabError whose file is in tests/; the real case, 2026-11-13, the first
+        pairs_Tracker run). The builder cannot write the test file. Only the
+        exception's type goes in the `why`, never the line pytest quotes.
     A wrong attribute on a value is NOT counted: the value may come from the
     code under test, so that stays with the old presumption.
     """
@@ -183,6 +191,11 @@ def own_code_fault(detail: str, declared: set[str] | None,
     n = _NOT_DEFINED.search(detail)
     if n and "NameError" in detail and _raised_in_tests(detail):
         return f"{OWN_CODE}: it uses `{n.group(1)}`, which the test file never defines or imports"
+    s = _SYNTAX.search(detail)
+    if s:
+        files = _SYNTAX_FILE.findall(detail[:s.start()])
+        if files and re.split(r"[\\/]", files[-1])[-2:-1] == ["tests"]:
+            return f"{OWN_CODE}: the test file does not parse ({s.group(1)})"
     return None
 
 

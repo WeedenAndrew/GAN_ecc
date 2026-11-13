@@ -246,6 +246,52 @@ def test_own_code_on_a_real_report(tmp_path):
     assert not ratchet.own_code(invented)                              # the old tester fault keeps its prompt
 
 
+# --- a test file that does not parse (2026-11-13, the first pairs_Tracker run) -----------
+
+BAD_INDENT = ("from feature import count_words\n\n\ndef test_a():\n        x = 'a'\n"
+              "    assert count_words(x) == {'a': 1}, 'one word'\n")
+
+
+def test_a_file_that_does_not_parse_has_no_units():
+    """The loop crashed in the freeze on this; now such a file has no units."""
+    assert ratchet.test_units(BAD_INDENT) == {}
+    assert ratchet.unit_hashes(BAD_INDENT) == {}
+    assert ratchet.check_freeze({}, BAD_INDENT) == []
+    # a frozen unit in a file that no longer parses has vanished, and the freeze still says so
+    assert ratchet.check_freeze({"test_a": "0" * 64}, BAD_INDENT) == ["test_a"]
+
+
+def _report(d: Path, tests: str, impl: str) -> list:
+    (d / "tests").mkdir(); (d / "impl").mkdir()
+    (d / "tests" / "test_feature.py").write_text(tests)
+    (d / "impl" / "feature.py").write_text(impl)
+    subprocess.run([sys.executable, "-m", "pytest", "tests", "-q", "--junit-xml=report.xml", "-p", "no:cacheprovider"],
+                   cwd=d, env=dict(os.environ, PYTHONPATH=str(d / "impl")), capture_output=True, text=True)
+    return ratchet.outcomes(str(d / "report.xml"), str(SPEC))
+
+
+@pytest.mark.parametrize("bad, etype", [
+    (BAD_INDENT, "IndentationError"),
+    ("from feature import count_words\n\n\ndef test_a(:\n    pass\n", "SyntaxError"),
+], ids=["indentation", "syntax"])
+def test_a_test_file_that_does_not_parse_is_the_testers_on_a_real_report(tmp_path, bad, etype):
+    """One collection error for the whole file, the tester's own code: a whole-file
+    rewrite from the spec, not a spec halt. The why names the error type only."""
+    got = _report(tmp_path, bad, IMPL)
+    assert len(got) == 1, got
+    o = got[0]
+    assert o.unit == "" and o.kind == "contract-tester" and ratchet.own_code(o), o
+    assert o.why == f"{classify.OWN_CODE}: the test file does not parse ({etype})"
+
+
+def test_code_under_test_that_does_not_parse_is_not_the_testers(tmp_path):
+    """The same error raised from impl/feature.py is not presumed the tester's."""
+    good = "from feature import count_words\n\n\ndef test_a():\n    assert count_words('a') == {'a': 1}, 'one word'\n"
+    got = _report(tmp_path, good, "def count_words(text):\n        x = 1\n    return {}\n")
+    assert len(got) == 1, got
+    assert got[0].unit == "" and not ratchet.own_code(got[0]), got[0]
+
+
 # --- Wrong-Tests box 2: the second reading ---------------------------------------------
 
 @pytest.mark.parametrize("src,ok", [

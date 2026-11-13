@@ -862,3 +862,23 @@ def test_the_time_limit_passes_a_normal_call_through_and_cuts_a_slow_one(tmp_pat
     assert time.monotonic() - t0 < 60
     os.environ.pop("GAN_AGENT_TIMEOUT", None)
     assert agent_run.limit() == agent_run.DEFAULT == 900
+
+
+def test_a_test_file_that_does_not_parse_is_rewritten_whole_and_the_loop_goes_on(tmp_path):
+    """2026-11-13, the first pairs_Tracker run: the tester's file had an
+    IndentationError and the loop crashed in the freeze. Now it is the tester's
+    own-code fault: the whole file is rewritten from the spec in round 2, told
+    only that it could not run, and the builder is not called again."""
+    p, run, log = run_case(tmp_path, "test-file-syntax")
+    out = p.stdout + p.stderr
+    assert p.returncode == 0, out
+    assert "Traceback" not in out, out
+    summary = json.loads((run / "rounds.json").read_text())
+    assert summary["verdict"] == "PASS" and len(summary["rounds"]) == 2, summary
+    assert [w["how"] for w in summary["wrong_tests"]] == ["test-file error"], summary["wrong_tests"]
+    assert summary["wrong_tests"][0]["round"] == 1, summary["wrong_tests"]
+    assert len(prompts(log, "builder")) == 1
+    testers = prompts(log, "tester")
+    assert len(testers) == 2 and "Your test file could not run." in testers[1], testers
+    for t in testers:
+        assert 'got = count_words("a a a")' not in t and "IndentationError" not in t

@@ -1,0 +1,1 @@
+the test file itself does not parse (an IndentationError, the 2026-11-13 pairs_Tracker case): one collection error, the tester's own code; the whole file is rewritten from the spec, the builder is not called again, and the freeze does not crash
