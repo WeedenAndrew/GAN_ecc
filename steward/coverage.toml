@@ -1,6 +1,7 @@
 # What the deprecation steward watches (DoD box 5). Paths are relative to
 # the GAN_ecc folder. Andrew, 2026-10-24: the harness first, then
-# docs_Chatbot and custom_Database. network_Basilisk is never covered.
+# docs_Chatbot and custom_Database; pairs_Tracker added 2026-11-13.
+# network_Basilisk is never covered.
 
 [[codebase]]
 name = "GAN_ecc"
@@ -47,6 +48,20 @@ tests = [["$PY", "tools/nitric_pytest.py"]]
 python = ["$HOST_PYTHON"]
 venvs = [{ name = "tools-nitric", python = ["tools/.venv-nitric/Scripts/python.exe", "tools/.venv-nitric/bin/python"], pins = ["tools/nitric_pytest.py"] }]
 gate = [["$HOST_PYTHON", "tools/nitric_pytest.py"]]
+
+[[codebase]]
+name = "pairs_Tracker"
+root = "../pairs_Tracker"
+# Added 2026-11-13 (Andrew: "lets utilize it for pairs_Tracker"). Its
+# dependencies live in pyproject.toml (none yet; pytest, ruff and mypy in the
+# dev extra), so there is no requirements file to scan. Its .venv is made by
+# hand once (the gate below shows how); a venvs entry is added when it gets
+# pinned dependencies.
+requirements = []
+tests = [["$PY", "-m", "pytest"]]
+python = [".venv/Scripts/python.exe", ".venv/bin/python"]
+gate = [["$HOST_PYTHON", "-m", "venv", ".venv"], ["$VENV_PY", "-m", "pip", "install", "-q", "-e", ".[dev]"],
+        ["$VENV_PY", "-m", "pytest"]]
 
 [[cli]]
 name = "codex"
