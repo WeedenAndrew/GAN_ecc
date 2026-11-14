@@ -341,7 +341,8 @@ def grade(ctx: dict, rnd: int, tests: str, impl: str, what: str = "grading") -> 
     (rdir / "tests").mkdir(parents=True, exist_ok=True); (rdir / "impl").mkdir(parents=True, exist_ok=True)
     (rdir / "tests" / "test_feature.py").write_text(tests, encoding="utf-8")
     (rdir / "impl" / "feature.py").write_text(impl, encoding="utf-8")
-    py = sys.executable
+    py = sys.executable                    # the harness's own tools: the gate, the classifier
+    gpy = ctx.get("python") or py          # the spec's code and tests: the target's venv for a ## Target spec
     out = {"ifc_blocked": False, "ifc": "", "ifc_exceptions": [], "results": None, "report": "", "classify": "",
            "leftover": []}
     try:
@@ -360,11 +361,13 @@ def grade(ctx: dict, rnd: int, tests: str, impl: str, what: str = "grading") -> 
         runner = subprocess.run([py, str(HERE / "ifc_check.py"), "--spec", ctx["spec"], "--runner"],
                                 capture_output=True, text=True).stdout.strip()
         if runner == "nitric":
-            p = subprocess.run([py, str(HERE / "nitric_pytest.py"), "--run-dir", "."], cwd=rdir,
+            # the runner itself stays on the harness; --python makes pytest inside it the target's
+            p = subprocess.run([py, str(HERE / "nitric_pytest.py"), "--run-dir", "."]
+                               + (["--python", gpy] if ctx.get("own_python") else []), cwd=rdir,
                                capture_output=True, text=True, encoding="utf-8", errors="replace")
         else:
             env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(rdir / "impl"), str(HERE / "ifc")]))
-            p = subprocess.run([py, "-m", "pytest", "tests/", "--junit-xml=report.xml", "-q", "-p", "no:cacheprovider",
+            p = subprocess.run([gpy, "-m", "pytest", "tests/", "--junit-xml=report.xml", "-q", "-p", "no:cacheprovider",
                                 "--basetemp", str(rdir / ".pytest-tmp")],
                                cwd=rdir, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
         say("\n".join(p.stdout.strip().splitlines()[-3:]))
@@ -763,6 +766,19 @@ def run_spec(a: argparse.Namespace, spec_dir: Path, spec: Path) -> int:
         print(chk.stdout + chk.stderr, file=sys.stderr); return 2
     house = subprocess.run([py, str(HERE / "ifc_check.py"), "--spec", str(spec), "--house-rules"] + project,
                            capture_output=True, text=True, encoding="utf-8").stdout.strip()
+    # The one interpreter that runs this spec's code (target.grader): the target's own venv for
+    # a ## Target spec, this one otherwise. A target with no venv, or a venv that cannot grade,
+    # is refused here, before any agent runs.
+    how = subprocess.run([py, str(HERE / "ifc_check.py"), "--spec", str(spec), "--runner"],
+                         capture_output=True, text=True).stdout.strip()
+    graded_by = target.grader(spec, nitric=(how == "nitric"))
+    if graded_by["problem"]:
+        print(f"REFUSED: {graded_by['problem']}", file=sys.stderr); return 2
+    spec_text = spec.read_text(encoding="utf-8")
+    if target.target_of(spec_text):
+        # Both agents are told which packages the code may import, from the spec's own words
+        # only: nothing about the environment (a path, a version, what is installed) is added.
+        house = (house + "\n\n" + target.packages_note(spec_text)).strip()
     run_dir = spec_dir / "run"
     priors = ratchet.prior_tests(spec_dir, HERE)
     if priors:
@@ -773,14 +789,19 @@ def run_spec(a: argparse.Namespace, spec_dir: Path, spec: Path) -> int:
             print("Move them off this machine, or pass --allow-prior-tests to run anyway (recorded in run.json,\n"
                   "and every command the builder runs is listed at each sign-off).", file=sys.stderr)
             return 2
-    ctx = {"spec": str(spec), "spec_text": spec.read_text(encoding="utf-8"), "house": house,
-           "run_dir": str(run_dir), "resume": None, "project": project}
+    ctx = {"spec": str(spec), "spec_text": spec_text, "house": house,
+           "run_dir": str(run_dir), "resume": None, "project": project,
+           "python": graded_by["python"], "own_python": graded_by["own"]}
+    grading = {"python": graded_by["python"], "python_version": graded_by["version"]}
 
     if a.resume:
         meta = run_dir / "run.json"
         if not meta.is_file():
             print(f"nothing to resume: {meta} is missing", file=sys.stderr); return 2
-        ctx["run_id"] = json.loads(meta.read_text())["run_id"]
+        saved = json.loads(meta.read_text())
+        ctx["run_id"] = saved["run_id"]
+        if {k: saved.get(k) for k in grading} != grading:      # run.json names the interpreter grading now
+            meta.write_text(json.dumps({**saved, **grading}, indent=2) + "\n")
         STORE.for_run(ctx["run_id"], resume=True)      # this run's own state folder (or the old shared one)
         try:
             last, rec = STORE.get(ctx["run_id"])
@@ -803,7 +824,9 @@ def run_spec(a: argparse.Namespace, spec_dir: Path, spec: Path) -> int:
         ctx["run_id"] = uuid.uuid4().hex[:12]
         STORE.for_run(ctx["run_id"])                   # a state folder of its own, so two runs share nothing
         (run_dir / "run.json").write_text(json.dumps({"run_id": ctx["run_id"], "spec": str(spec),
-                                                      "prior_tests_on_disk": priors}, indent=2) + "\n")
+                                                      "prior_tests_on_disk": priors, **grading}, indent=2) + "\n")
+    say(f"this spec's code and tests run on {grading['python']} (Python {grading['python_version']})"
+        + (f": {graded_by['target']}'s own environment" if graded_by["own"] else ""))
 
     config = {"configurable": {"thread_id": str(uuid.uuid4())}}
     result = loop.invoke(ctx, config)

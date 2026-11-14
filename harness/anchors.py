@@ -38,6 +38,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import target  # noqa: E402  (the spec's own interpreter)
 
 FORM = "- `<call>` → `<value>`  or  - `<call>` raises `<Error>`"
 ARROW_RE = re.compile(r"^\s*[-*]\s+`([^`]+)`\s*(?:→|->)\s*`([^`]*)`\s*$")
@@ -194,18 +196,24 @@ def run(spec: Path, impl: Path) -> Result:
     if not impl.is_file():
         return Result(total=len(exs), problem=f"no accepted code at {impl}")
     by_line = {ex.line: ex for ex in exs}
+    # the spec's own interpreter, as the loop grades (target.grader): the target's venv for a ## Target spec
+    in_nitric = runner(spec) == "nitric"
+    g = target.grader(spec, nitric=in_nitric)
+    if g["problem"]:
+        return Result(total=len(exs), problem=g["problem"])
     with tempfile.TemporaryDirectory(prefix="anchors-") as d:
         rdir = Path(d)
         (rdir / "impl").mkdir()
         (rdir / "tests").mkdir()
         shutil.copyfile(impl, rdir / "impl" / "feature.py")
         (rdir / "tests" / "test_anchors.py").write_text(render(exs, public_names(text), spec.name), encoding="utf-8")
-        if runner(spec) == "nitric":
-            p = subprocess.run([sys.executable, str(HERE / "nitric_pytest.py"), "--run-dir", "."], cwd=rdir,
+        if in_nitric:
+            p = subprocess.run([sys.executable, str(HERE / "nitric_pytest.py"), "--run-dir", "."]
+                               + (["--python", g["python"]] if g["own"] else []), cwd=rdir,
                                capture_output=True, text=True, encoding="utf-8", errors="replace")
         else:
             env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(rdir / "impl"), str(HERE / "ifc")]))
-            p = subprocess.run([sys.executable, "-m", "pytest", "tests/", "--junit-xml=report.xml", "-q",
+            p = subprocess.run([g["python"], "-m", "pytest", "tests/", "--junit-xml=report.xml", "-q",
                                 "-p", "no:cacheprovider", "--basetemp", str(rdir / ".pytest-tmp")],
                                cwd=rdir, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
         report = rdir / "report.xml"

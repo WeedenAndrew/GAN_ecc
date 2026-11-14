@@ -52,16 +52,18 @@ gate = [["$HOST_PYTHON", "tools/nitric_pytest.py"]]
 [[codebase]]
 name = "pairs_Tracker"
 root = "../pairs_Tracker"
-# Added 2026-11-13 (Andrew: "lets utilize it for pairs_Tracker"). Its
-# dependencies live in pyproject.toml (none yet; pytest, ruff and mypy in the
-# dev extra), so there is no requirements file to scan. Its .venv is made by
-# hand once (the gate below shows how); a venvs entry is added when it gets
-# pinned dependencies.
-requirements = []
+# Added 2026-11-13 (Andrew: "lets utilize it for pairs_Tracker"). Its pinned
+# dependencies are in requirements.txt (numpy, the first, 2026-11-14), with
+# the same pin in pyproject.toml's dependencies; pytest, ruff and mypy are in
+# pyproject.toml's dev extra, unpinned. Its .venv is made by hand once (the
+# gate below shows how) and is read against requirements.txt (venvs). A spec
+# that targets pairs_Tracker is graded in that .venv (harness/target.py).
+requirements = ["requirements.txt"]
 tests = [["$PY", "-m", "pytest"]]
 python = [".venv/Scripts/python.exe", ".venv/bin/python"]
-gate = [["$HOST_PYTHON", "-m", "venv", ".venv"], ["$VENV_PY", "-m", "pip", "install", "-q", "-e", ".[dev]"],
-        ["$VENV_PY", "-m", "pytest"]]
+venvs = [{ name = "venv", python = [".venv/Scripts/python.exe", ".venv/bin/python"], pins = ["requirements.txt"] }]
+gate = [["$HOST_PYTHON", "-m", "venv", ".venv"], ["$VENV_PY", "-m", "pip", "install", "-q", "-r", "requirements.txt"],
+        ["$VENV_PY", "-m", "pip", "install", "-q", "-e", ".[dev]"], ["$VENV_PY", "-m", "pytest"]]
 
 [[cli]]
 name = "codex"

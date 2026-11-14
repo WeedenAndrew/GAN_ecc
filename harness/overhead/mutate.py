@@ -113,11 +113,11 @@ def mutants(source: str, limit: int = 80) -> list[dict]:
     return out
 
 
-def _failing(d: Path, timeout: int) -> tuple[list[str], int]:
+def _failing(d: Path, timeout: int, python: str | None = None) -> tuple[list[str], int]:
     """The tests that fail against whatever feature.py is in `d`, by node id, and how many ran."""
     import xml.etree.ElementTree as ET
     rep = d / "original.xml"
-    subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--junitxml", str(rep),
+    subprocess.run([python or sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--junitxml", str(rep),
                     "test_feature.py"], cwd=d, capture_output=True, timeout=timeout * 4,
                    env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
     if not rep.is_file():
@@ -133,17 +133,20 @@ def _failing(d: Path, timeout: int) -> tuple[list[str], int]:
     return bad, n
 
 
-def kills(tests: str, original: str, mutant_sources: list[str], timeout: int = 30, workers: int = 6) -> dict:
+def kills(tests: str, original: str, mutant_sources: list[str], timeout: int = 30, workers: int = 6,
+          python: str | None = None) -> dict:
     """Which mutants this test suite catches. A test that already fails against
     the ORIGINAL is a wrong test: it would fail against every mutant too, so it
     is left out (deselected) and counted instead. -> {"kills": [bool per mutant],
-    "wrong_tests": n, "tests": n}."""
+    "wrong_tests": n, "tests": n}. `python` is the interpreter that runs the tests
+    (mutation.py gives the spec's own, target.grader); None is this one."""
+    python = python or sys.executable
     from concurrent.futures import ThreadPoolExecutor
     base = Path(tempfile.mkdtemp(prefix="gan-mutants-"))
     try:
         (base / "test_feature.py").write_text(tests, encoding="utf-8")
         (base / "feature.py").write_text(original, encoding="utf-8")
-        wrong, ran = _failing(base, timeout)
+        wrong, ran = _failing(base, timeout, python)
         desel = [x for w in wrong for x in ("--deselect", w)]
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
 
@@ -154,7 +157,7 @@ def kills(tests: str, original: str, mutant_sources: list[str], timeout: int = 3
             (d / "test_feature.py").write_text(tests, encoding="utf-8")
             (d / "feature.py").write_text(src, encoding="utf-8")
             try:
-                p = subprocess.run([sys.executable, "-m", "pytest", "-x", "-q", "-p", "no:cacheprovider", *desel,
+                p = subprocess.run([python, "-m", "pytest", "-x", "-q", "-p", "no:cacheprovider", *desel,
                                     "test_feature.py"], cwd=d, capture_output=True, timeout=timeout, env=env)
                 return p.returncode not in (0, 5)       # 5: every test deselected or none collected
             except subprocess.TimeoutExpired:

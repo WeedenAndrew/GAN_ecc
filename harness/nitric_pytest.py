@@ -22,6 +22,13 @@ The mutation score's mode (Quest-Checks box 3): <dir>/mutants/<id>/feature.py ea
 hold one planted bug. Inside ONE `nitric start` the tests run against the original
 code (tests that fail there are wrong tests and are left out), then against each
 mutant, stopping at its first failure. The result is <dir>/mutants.json.
+
+    ... --python <interpreter>     (rounds.py, anchors.py and mutation.py pass this for a
+                                    spec whose ## Target has its own venv: target.grader)
+
+The service still starts on this runner's own venv; inside it, pytest runs on the
+interpreter given, so the code under test sees the target's packages. That interpreter
+must hold pytest and the Nitric SDK (checked before any agent runs, target.grader).
 """
 from __future__ import annotations
 
@@ -63,9 +70,11 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 RUN = Path(r"__RUN__")
 LIMIT = float(os.environ.get("NITRIC_TEST_TIMEOUT", "60"))
+PY = os.environ.get("GAN_GRADE_PYTHON") or sys.executable   # --python: the spec's own interpreter
 env = dict(os.environ, PYTHONPATH=str(RUN / "impl") + os.pathsep + os.environ.get("PYTHONPATH", ""))
-res = {"service_address": os.environ.get("SERVICE_ADDRESS"), "per_test_limit_s": LIMIT, "timed_out": []}
-base = [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-q", "--basetemp", str(RUN / ".pytest-tmp")]
+res = {"service_address": os.environ.get("SERVICE_ADDRESS"), "per_test_limit_s": LIMIT, "timed_out": [],
+       "python": PY}
+base = [PY, "-m", "pytest", "-p", "no:cacheprovider", "-q", "--basetemp", str(RUN / ".pytest-tmp")]
 try:
     col = subprocess.run(base + ["--collect-only", str(RUN / "tests")], cwd=RUN, env=env,
                          capture_output=True, text=True, timeout=300)
@@ -120,7 +129,8 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 RUN = Path(r"__RUN__")
 LIMIT = float(os.environ.get("NITRIC_MUTANT_TIMEOUT", "60"))
-base = [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-q", "--basetemp", str(RUN / ".pytest-tmp")]
+PY = os.environ.get("GAN_GRADE_PYTHON") or sys.executable   # --python: the spec's own interpreter
+base = [PY, "-m", "pytest", "-p", "no:cacheprovider", "-q", "--basetemp", str(RUN / ".pytest-tmp")]
 
 
 def env_for(d):
@@ -255,7 +265,12 @@ def main() -> None:
     ap.add_argument("--run-dir", required=True)
     ap.add_argument("--timeout", type=int, default=None)
     ap.add_argument("--mutants", action="store_true", help="the mutation score's mode: every <run-dir>/mutants/*/")
+    ap.add_argument("--python", default=None,
+                    help="the interpreter that runs pytest inside the service: a ## Target spec's own venv "
+                         "(target.grader), which must hold pytest and the Nitric SDK. Without it, this runner's venv")
     a = ap.parse_args()
+    if a.python and not Path(a.python).is_file():
+        die(f"--python {a.python} does not exist")
     if a.timeout is None:
         a.timeout = int(os.environ.get("NITRIC_GRADE_TIMEOUT", "3600" if a.mutants else "600"))
     rd = Path(a.run_dir).resolve()
@@ -289,8 +304,15 @@ def main() -> None:
     log = open(log_path, "w", encoding="utf-8", errors="replace")
     kw = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WIN else {"start_new_session": True}
     t0 = time.time()
+    # The service itself always starts on this runner's venv (nitric.yaml above). --python only
+    # changes which interpreter the service uses for pytest; it is handed over in the environment,
+    # and a value left in the caller's environment is never used.
+    senv = dict(os.environ)
+    senv.pop("GAN_GRADE_PYTHON", None)
+    if a.python:
+        senv["GAN_GRADE_PYTHON"] = str(Path(a.python).resolve())
     proc = subprocess.Popen([nitric, "start", "--no-browser"], cwd=proj, stdin=subprocess.DEVNULL,
-                            stdout=log, stderr=subprocess.STDOUT, **kw)
+                            stdout=log, stderr=subprocess.STDOUT, env=senv, **kw)
     done = proj / "done.json"
     while time.time() - t0 < a.timeout and not done.exists() and proc.poll() is None:
         time.sleep(0.5)
@@ -311,7 +333,8 @@ def main() -> None:
               f"{res.get('service_address')} in {int(time.time() - t0)}s")
         sys.exit(0)
     print(f"   [nitric runner] pytest ran inside nitric start at {res.get('service_address')} "
-          f"in {int(time.time() - t0)}s; exit {res.get('pytest_exit')}")
+          f"in {int(time.time() - t0)}s; exit {res.get('pytest_exit')}"
+          + (f"; interpreter {res.get('python')}" if a.python else ""))
     for tid in res.get("timed_out", []):
         print(f"   [nitric runner] TIMED OUT after {res.get('per_test_limit_s'):.0f}s: {tid}")
     sys.exit(0)

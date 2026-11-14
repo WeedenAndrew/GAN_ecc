@@ -174,6 +174,47 @@ A spec that builds into an existing codebase names it in `## Target` and
 records the plan in `## Steward` (`target.py`). `run.sh`, `rounds.sh` and
 `quest.sh` refuse such a spec when its plan is missing or stale.
 
+### A target spec is graded in the target's own environment
+
+Added 2026-11-14. Before this, every spec's code ran on GAN_ecc's own
+interpreter, so a package the target pins (numpy in pairs_Tracker) was missing
+when its code was graded.
+
+- **One interpreter per spec** (`target.py`, `grader()`). For a spec whose
+  `## Target` names a codebase in `steward/coverage.toml`, it is the first path
+  in that codebase's `python` list that exists under its root: the main
+  checkout's venv. `$HOST_PYTHON` in that list means GAN_ecc's interpreter. A
+  spec without `## Target` is graded by GAN_ecc's interpreter, as before.
+- **Where it is used:** everywhere the spec's code runs. Grading in every
+  round and the second reading's grading (`rounds.py`, `grade()`), the anchors
+  (`anchors.py`) and the mutation run (`mutation.py`, `overhead/mutate.py`).
+  `anchors.py` and `mutation.py` find it from the spec themselves, so they
+  use it under `quest.sh` too.
+- **What stays on GAN_ecc's interpreter:** the harness's own tools: the gate
+  (`ifc_check.py`), `classify.py`, the reviewer, the ledger, the loop itself.
+- **A spec that lists resources** still runs its tests inside `nitric start`.
+  The service starts on the runner's own venv (`harness/.venv-nitric`), and
+  `nitric_pytest.py --python <interpreter>` makes pytest inside it run on the
+  target's interpreter. That interpreter must hold the Nitric SDK as well as
+  pytest, because the code under test imports the SDK.
+- **Refused before any agent is called (exit 2),** in plain words: the
+  target's venv does not exist (the message names the paths looked for and
+  the commands that make it, from the codebase's gate); its interpreter does
+  not start; it has no pytest; or the spec lists resources and it has no
+  Nitric SDK. `gan.py` checks this with the spec's other checks, before the
+  worktree and the fix rounds; `rounds.py` checks it before round 1.
+- **Recorded:** `run/run.json` gets `python` and `python_version`, and the run
+  record (`run-<stamp>.md`) gets a `graded with` line under the spec.
+- **What the agents are told:** for a `## Target` spec, one more paragraph
+  after the house rules, starting `Packages:`. It quotes the spec's own
+  `## Non-functional` section, word for word, and says to import only what
+  that section allows (with no such section: the standard library only).
+  Nothing about the environment is added: no path, no Python version, no list
+  of installed packages. A spec without `## Target` gets no such paragraph.
+- **Not changed:** `run.sh` (v0) and `drill.sh` still grade on their own
+  interpreter.
+- The drill is `harness/test_target_venv.py`, run by `drill-rounds.sh`.
+
 `run.sh` is v0 and stays unchanged. **v1 is `rounds.sh` → `rounds.py`**
 (LangGraph's Functional API; the rules are in `ratchet.py`). Built
 2026-10-24 for the LangGraph-Link project. Its state between rounds is saved,

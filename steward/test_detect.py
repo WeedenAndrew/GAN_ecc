@@ -55,6 +55,9 @@ def tree(tmp_path):
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text)
     cov = detect.tomllib.loads((HERE / "coverage.toml").read_text())
+    # TODAY is a snapshot of these three codebases only. A codebase registered later
+    # (pairs_Tracker, 2026-11-13) has no copy here, so it gets its own test below.
+    cov = detect.only(cov, ["GAN_ecc", "docs_Chatbot", "custom_Database"])
     return tmp_path / "GAN_ecc", cov
 
 
@@ -67,6 +70,18 @@ def run(tree, environ=None, net=None, warnings=None):
 
 def by(findings, name, codebase=None):
     return [f for f in findings if f.name == name and (codebase is None or f.codebase == codebase)]
+
+
+def test_pairs_trackers_numpy_pin_is_read(tmp_path):
+    """pairs_Tracker (registered 2026-11-13, numpy pinned 2026-11-14): its requirements.txt
+    is read from its own folder, so the steward watches its one pin."""
+    (tmp_path / "pairs_Tracker").mkdir()
+    (tmp_path / "pairs_Tracker" / "requirements.txt").write_text("numpy==2.5.4\n")
+    cov = detect.only(detect.tomllib.loads((HERE / "coverage.toml").read_text()), ["pairs_Tracker"])
+    findings, problems = detect.collect(cov, {}, base=tmp_path / "GAN_ecc")
+    assert problems == []
+    assert [(f.codebase, f.kind, f.name, f.pinned, f.where) for f in findings] == \
+        [("pairs_Tracker", "library", "numpy", "2.5.4", "pairs_Tracker/requirements.txt:1")]
 
 
 # --- box 1: on today's pins it flags cryptography 46.0.7 and nothing current ---------------------

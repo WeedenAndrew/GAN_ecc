@@ -35,6 +35,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE / "overhead")]
 import anchors  # noqa: E402  (the loop's runner choice)
 import mutate as M  # noqa: E402
+import target  # noqa: E402
 
 BAR = 0.60
 LIMIT = 80
@@ -65,7 +66,7 @@ class Result:
                 f"(bar {threshold:.2f})")
 
 
-def kills_in_nitric(tests: str, original: str, sources: list[str]) -> dict:
+def kills_in_nitric(tests: str, original: str, sources: list[str], python: str | None = None) -> dict:
     with tempfile.TemporaryDirectory(prefix="gan-mutants-") as d:
         rd = Path(d)
         (rd / "impl").mkdir()
@@ -75,7 +76,8 @@ def kills_in_nitric(tests: str, original: str, sources: list[str]) -> dict:
         for n, src in enumerate(sources):
             (rd / "mutants" / f"m{n:03d}").mkdir(parents=True)
             (rd / "mutants" / f"m{n:03d}" / "feature.py").write_text(src, encoding="utf-8")
-        p = subprocess.run([sys.executable, str(HERE / "nitric_pytest.py"), "--run-dir", ".", "--mutants"], cwd=rd,
+        p = subprocess.run([sys.executable, str(HERE / "nitric_pytest.py"), "--run-dir", ".", "--mutants"]
+                           + (["--python", python] if python else []), cwd=rd,
                            capture_output=True, text=True, encoding="utf-8", errors="replace")
         out = rd / "mutants.json"
         if not out.is_file():
@@ -101,9 +103,14 @@ def measure(spec: Path, run_dir: Path, limit: int = LIMIT) -> Result:
     if not planted:
         return Result(problem="the accepted code has no place to plant a bug, so its tests cannot be graded")
     sources = [m["source"] for m in planted]
+    # the spec's own interpreter (target.grader): the target's venv for a ## Target spec
+    in_nitric = anchors.runner(spec) == "nitric"
+    g = target.grader(spec, nitric=in_nitric)
+    if g["problem"]:
+        return Result(planted=len(planted), problem=g["problem"])
     try:
-        k = (kills_in_nitric(suite, original, sources) if anchors.runner(spec) == "nitric"
-             else M.kills(suite, original, sources))
+        k = (kills_in_nitric(suite, original, sources, g["python"] if g["own"] else None) if in_nitric
+             else M.kills(suite, original, sources, python=g["python"]))
     except RuntimeError as exc:
         return Result(planted=len(planted), problem=str(exc))
     if k["tests"] == 0:

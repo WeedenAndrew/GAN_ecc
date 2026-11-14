@@ -440,6 +440,7 @@ def run_guarded(target: str, specs: list[Path], coverage: dict, base: Path = GAN
               file=sys.stderr)
         return 2
     rel_plan = plan_path.resolve()
+    graders: dict[Path, dict] = {}
     for s in specs:
         text = (s / "spec.md").read_text(encoding="utf-8")
         t = T.target_of(text)
@@ -452,6 +453,12 @@ def run_guarded(target: str, specs: list[Path], coverage: dict, base: Path = GAN
             anchors.examples(text)
         except anchors.ExampleError as exc:
             probs.append(str(exc))
+        if not probs:
+            # The interpreter that will grade this spec: the target's own venv (target.grader).
+            # A venv that is missing or cannot grade stops the run here, before any agent.
+            graders[s] = T.grader(s / "spec.md", coverage, base, nitric=anchors.runner(s / "spec.md") == "nitric")
+            if graders[s]["problem"]:
+                probs.append(graders[s]["problem"])
         if probs:
             print(f"REFUSED {s.name}: " + "; ".join(probs), file=sys.stderr)
             return 2
@@ -536,6 +543,8 @@ def run_guarded(target: str, specs: list[Path], coverage: dict, base: Path = GAN
             cmd = [sys.executable, str(HERE / "rounds.py"), str(s)] + (["--resume"] if resume else [])
             p = subprocess.run(cmd, env=env, **({"input": answers, "text": True} if answers is not None else {}))
             log.append(f"- spec `{s.name}`: rounds.py exit {p.returncode}")
+            log.append(f"  graded with `{graders[s]['python']}` (Python {graders[s]['version']})"
+                       + (f", {target}'s own environment" if graders[s]["own"] else ", the harness's interpreter"))
             if p.returncode != 0:
                 ok = False
                 raise Stop
