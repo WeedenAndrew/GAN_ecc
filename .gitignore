@@ -22,6 +22,10 @@ harness/spikes/*/.nitric/
 # docs_Chatbot sources: always local, never committed
 projectSources.yaml
 
+# The database drill's packages (harness/test_sql_spec.py): the Nitric SDK, asyncpg and
+# pytest, installed from PyPI once per Python version and reused without a network
+harness/.venv-sql-drill/
+
 # v1 round loop: its venv, and the state store's Nitric project (round state lives in its .nitric/)
 harness/.venv-rounds/
 harness/.state-project/

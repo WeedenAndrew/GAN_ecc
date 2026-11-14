@@ -45,8 +45,12 @@ pin_patterns = [
 ]
 # Its acceptance suite runs inside `nitric start`, one process per test.
 tests = [["$PY", "tools/nitric_pytest.py"]]
-python = ["$HOST_PYTHON"]
-venvs = [{ name = "tools-nitric", python = ["tools/.venv-nitric/Scripts/python.exe", "tools/.venv-nitric/bin/python"], pins = ["tools/nitric_pytest.py"] }]
+# Its own venv (2026-11-14), so a spec that targets custom_Database is graded there:
+# it holds the Nitric SDK and the PostgreSQL driver (asyncpg, requirements.txt). The
+# runner makes it on first use and installs requirements.txt into it; the gate below
+# starts on the host's Python for that reason, in a worktree that has no venv yet.
+python = ["tools/.venv-nitric/Scripts/python.exe", "tools/.venv-nitric/bin/python"]
+venvs = [{ name = "tools-nitric", python = ["tools/.venv-nitric/Scripts/python.exe", "tools/.venv-nitric/bin/python"], pins = ["tools/nitric_pytest.py", "requirements.txt"] }]
 gate = [["$HOST_PYTHON", "tools/nitric_pytest.py"]]
 
 [[codebase]]

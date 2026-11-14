@@ -215,6 +215,33 @@ when its code was graded.
   interpreter.
 - The drill is `harness/test_target_venv.py`, run by `drill-rounds.sh`.
 
+### SQL in a spec
+
+Added 2026-11-14. A spec may list a database under `## Resources`; its code
+declares it with `sql("<name>")` and asks Nitric for the connection string
+(`await <var>.connection_string()`).
+
+- **The preview flag.** Nitric's SQL page calls SQL databases a preview
+  feature, switched on by `preview: [sql-databases]` in `nitric.yaml`. The
+  runner writes that line into every grading project (`nitric_pytest.py`,
+  `project_yaml`). On Andrew's PC (CLI 1.61.1) `nitric start` takes the line
+  when no database is declared, and it also ran a database without the line;
+  it is written anyway, because the docs name it. `state_store.py` is
+  unchanged: it declares only a kv store.
+- **The local PostgreSQL.** Under `nitric start` the database is a PostgreSQL
+  17.6 container on `localhost:5432`. It is still starting when the service
+  starts, so when the code under test declares a database the runner waits
+  until it takes connections before any test runs. Its data is kept between
+  runs in a Docker volume named after the project, so tests must use names
+  nobody has used before (a fresh key per test).
+- **The driver lives in the target's venv.** Neither of GAN_ecc's venvs holds
+  a PostgreSQL driver. A spec that needs one names a `## Target` whose own
+  venv has it (custom_Database's `tools/.venv-nitric` holds `asyncpg`), and
+  is graded there, as the section above says.
+- The drill is `harness/test_sql_spec.py`, run by `drill-rounds.sh`. Its
+  fixture packages (the Nitric SDK, asyncpg, pytest) are installed from PyPI
+  once into `harness/.venv-sql-drill/`; later runs need no network.
+
 `run.sh` is v0 and stays unchanged. **v1 is `rounds.sh` → `rounds.py`**
 (LangGraph's Functional API; the rules are in `ratchet.py`). Built
 2026-10-24 for the LangGraph-Link project. Its state between rounds is saved,
