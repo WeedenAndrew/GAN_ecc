@@ -43,15 +43,19 @@ requirements = ["requirements.txt"]
 pin_patterns = [
   { file = "tools/nitric_pytest.py", regex = 'SDK_PIN = "(?P<pin>[^"]+)"' },
 ]
-# Its acceptance suite runs inside `nitric start`, one process per test.
-tests = [["$PY", "tools/nitric_pytest.py"]]
+# Its acceptance suite runs inside `nitric start`, one process per test. --strict
+# (2026-11-15): the runner exits 1 when a test fails; without it, it exits 0
+# whenever pytest ran, and this gate, which reads only exit codes, could not fail.
+# The held-out HTTP suite (tests_service/, box 5) runs too. tests_pg/ is left out:
+# its 4-process test needs NITRIC_TEST_TIMEOUT=180, longer than the runner's default.
+tests = [["$PY", "tools/nitric_pytest.py", "--strict"], ["$PY", "tools/nitric_pytest.py", "--strict", "--tests", "tests_service"]]
 # Its own venv (2026-11-14), so a spec that targets custom_Database is graded there:
 # it holds the Nitric SDK and the PostgreSQL driver (asyncpg, requirements.txt). The
 # runner makes it on first use and installs requirements.txt into it; the gate below
 # starts on the host's Python for that reason, in a worktree that has no venv yet.
 python = ["tools/.venv-nitric/Scripts/python.exe", "tools/.venv-nitric/bin/python"]
 venvs = [{ name = "tools-nitric", python = ["tools/.venv-nitric/Scripts/python.exe", "tools/.venv-nitric/bin/python"], pins = ["tools/nitric_pytest.py", "requirements.txt"] }]
-gate = [["$HOST_PYTHON", "tools/nitric_pytest.py"]]
+gate = [["$HOST_PYTHON", "tools/nitric_pytest.py", "--strict"], ["$HOST_PYTHON", "tools/nitric_pytest.py", "--strict", "--tests", "tests_service"]]
 
 [[codebase]]
 name = "pairs_Tracker"
