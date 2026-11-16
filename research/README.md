@@ -90,7 +90,7 @@ page fetch only, so anything they must read from disk has to be named here.
 | workers, pass a | claude | claude-haiku-5-5 | low | yes |
 | synthesis, pass a | claude | claude-opus-5-5 | high | no |
 | workers, pass b | codex | gpt-6-luna | low | yes (`--search`) |
-| synthesis, pass b | codex | gpt-6.1-sol | high | no |
+| synthesis, pass b | codex | gpt-6-astra | high | no |
 | reader | claude | claude-opus-5-5 | high | yes, for spot-checks |
 
 Edit `models.sh` to change one. The stub suite checks every stage against it.
