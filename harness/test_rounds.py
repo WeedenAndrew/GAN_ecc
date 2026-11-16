@@ -525,7 +525,11 @@ def test_rule29_gate_on_the_loops_own_state(tmp_path):
         shutil.copy(HERE / f, impl / f)
     (impl / "store_impl.py").write_text(state_store.SERVICE)
     spec = tmp_path / "spec.md"
-    spec.write_text("# the round loop's state\n\n## Resources\n\n- kv `custom-database` — the loop's round state\n")
+    # Since custom_Database's default became PostgreSQL (bcd9b76), the library also declares its sql
+    # database; the loop's state still uses kv only (state_store.store_env pins it), but the gate
+    # reads every file copied here, so both are listed.
+    spec.write_text("# the round loop's state\n\n## Resources\n\n- kv `custom-database` — the loop's round state\n"
+                    "- database `custom-database-sql` — the library's PostgreSQL backend, declared, unused by the loop\n")
     p = subprocess.run([sys.executable, str(HERE / "ifc_check.py"), "--spec", str(spec), "--run-dir", str(tmp_path / "run")],
                        capture_output=True, text=True)
     assert p.returncode == 0, p.stdout + p.stderr
