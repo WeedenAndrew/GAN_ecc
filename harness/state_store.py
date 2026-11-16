@@ -147,6 +147,20 @@ def _call_once(request: dict, timeout: int = 300) -> dict:
         raise StoreError(f"could not get a turn at nitric start: {exc}") from exc
 
 
+def store_env(base=None) -> dict:
+    """The environment of the state store's own `nitric start`: custom_Database on the path,
+    and its backend pinned to the kv store. The run state lives in Nitric's local kv files
+    (`<state folder>/.nitric/run/kv/`), which survive a restart; PostgreSQL's local container
+    is removed at every start. custom_Database's default became PostgreSQL on 2026-11-15
+    (its box 4), which silently moved this store there, and GAN_ecc's Nitric venv has no
+    asyncpg: every run that needed a second round stopped at its first save (found 2026-11-16,
+    run gan/GAN_ecc-20261116-084950). So the store says which backend it uses."""
+    env = dict(os.environ if base is None else base)
+    env["PYTHONPATH"] = str(CUSTOM_DATABASE) + os.pathsep + env.get("PYTHONPATH", "")
+    env["CUSTOM_DATABASE_BACKEND"] = "kv"
+    return env
+
+
 def _start_once(request: dict, timeout: int = 300) -> dict:
     if not (CUSTOM_DATABASE / "custom_database" / "__init__.py").is_file():
         raise StoreError(f"custom_Database not found at {CUSTOM_DATABASE} (set GAN_CUSTOM_DATABASE)")
@@ -169,7 +183,7 @@ def _start_once(request: dict, timeout: int = 300) -> dict:
     (PROJ / "nitric.yaml").write_text(f"name: {PROJECT}\nservices:\n  - match: services/*.py\n    start: {vp} $SERVICE_PATH\n",
                                       encoding="utf-8")
     np_.remove_container("left over from an earlier save", CONTAINER)
-    env = dict(os.environ, PYTHONPATH=str(CUSTOM_DATABASE) + os.pathsep + os.environ.get("PYTHONPATH", ""))
+    env = store_env()
     log = open(PROJ / "nitric-start.log", "w", encoding="utf-8", errors="replace")
     kw = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if np_.WIN else {"start_new_session": True}
     t0 = time.time()

@@ -43,3 +43,13 @@ def test_a_store_error_that_is_not_a_missing_answer_is_not_retried(monkeypatch):
     with pytest.raises(state_store.StoreError):
         state_store._call({"op": "get"})
     assert len(calls) == 1
+
+
+def test_the_store_always_runs_on_the_kv_backend():
+    """2026-11-16: custom_Database's default moved to PostgreSQL and took this store with it.
+    The store's own environment pins kv, whatever the caller's environment says."""
+    env = state_store.store_env({"CUSTOM_DATABASE_BACKEND": "postgres", "PYTHONPATH": "elsewhere"})
+    assert env["CUSTOM_DATABASE_BACKEND"] == "kv"
+    assert env["PYTHONPATH"].split(state_store.os.pathsep) == [str(state_store.CUSTOM_DATABASE), "elsewhere"]
+    assert state_store.store_env({})["CUSTOM_DATABASE_BACKEND"] == "kv"
+
