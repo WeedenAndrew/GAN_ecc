@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import classify
+import dart_units
 
 CAP = 5          # BUILD-V1.md § Termination: "Cap — 5 rounds."
 STALL_AFTER = 2  # "the same behaviour failure survives two consecutive builder rounds"
@@ -98,9 +99,19 @@ def own_code(o: Outcome) -> bool:
 
 # --- what may cross to the builder ---------------------------------------------
 
+def _dart(source: str) -> bool:
+    """A Dart test file or a Dart test call, as opposed to Python (dart_units.py)."""
+    if dart_units.is_dart(source):
+        return True
+    return not re.match(r"\s*(@|async\s+def\s|def\s|class\s)", source) and bool(
+        re.search(r"(?<![\w.$])test\s*\(", source))
+
+
 def string_literals(test_source: str) -> set[str]:
     """Every plain string literal in the test file. An f-string is not one:
     its finished text holds runtime values, so it never qualifies."""
+    if _dart(test_source):
+        return dart_units.string_literals(test_source)
     found: set[str] = set()
     try:
         tree = ast.parse(test_source)
@@ -174,6 +185,8 @@ def test_units(test_source: str) -> dict[str, tuple[int, int]]:
     frozen (decide() halts otherwise), so the freeze never meets an
     unparseable file it had units from. (2026-11-13: the
     first pairs_Tracker run crashed here instead.)"""
+    if _dart(test_source):
+        return dart_units.test_units(test_source)
     try:
         tree = ast.parse(test_source)
     except SyntaxError:
@@ -212,6 +225,8 @@ def splice(test_source: str, unit: str, replacement: str) -> str:
     Only top-level functions are replaced (a class method would need its
     class's indentation). The replacement must define exactly that function.
     """
+    if _dart(test_source):
+        return dart_units.splice(test_source, unit, replacement)
     if "." in unit:
         raise ValueError(f"cannot replace a method inside a class: {unit}")
     tree = ast.parse(replacement)
@@ -227,6 +242,8 @@ def splice(test_source: str, unit: str, replacement: str) -> str:
 def asserts_something(replacement: str) -> bool:
     """Does this test check anything: an assert, or a pytest.raises? A second
     reading that checks nothing would pass on any code, so it decides nothing."""
+    if _dart(replacement):
+        return dart_units.asserts_something(replacement)
     try:
         tree = ast.parse(replacement)
     except SyntaxError:
@@ -315,7 +332,9 @@ def prior_tests(spec_dir: Path, harness: Path) -> list[str]:
     them, and they test the same spec. run/ is not listed: a run wipes it."""
     name = spec_dir.name
     found = []
-    for pattern in (f"evidence/{name}-*/**/test_*.py", f"drills/{name}/**/test_*.py"):
+    for pattern in (f"evidence/{name}-*/**/test_*.py", f"drills/{name}/**/test_*.py",
+                    f"evidence/{name}-*/**/*_test.dart", f"drills/{name}/**/*_test.dart"):
         found += [str(p) for p in harness.glob(pattern)]
     found += [str(p) for p in (spec_dir / "stub").glob("test_*.py")]
+    found += [str(p) for p in (spec_dir / "stub").glob("test_*.dart")]
     return sorted(found)

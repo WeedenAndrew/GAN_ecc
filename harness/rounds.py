@@ -69,6 +69,7 @@ import agent_run  # noqa: E402
 import ifc_check  # noqa: E402
 import ledger  # noqa: E402
 import ratchet  # noqa: E402
+import dart_grade  # noqa: E402
 import reviewer  # noqa: E402
 import sealed  # noqa: E402
 import state_store as STORE  # noqa: E402
@@ -96,6 +97,50 @@ def strip_fences(code: str) -> str:
 
 # --- prompts ------------------------------------------------------------------------
 # Round 1's two prompts are run.sh's, word for word: round 1 is a v0 run.
+
+# The spec's language (dart_grade.language): "python" unless `## Language` says dart.
+# Set once per spec in run_spec(); every prompt, file name and grading step follows it.
+LANG = "python"
+DART_HOUSE = ("House rules: pure Dart only. Use no infrastructure: no files, network, databases, "
+              "timers that outlive a call, or platform channels.")
+# Python wording -> Dart wording. Applied to every prompt in call_agent(), so each prompt
+# function stays one text and the information budget is the same in both languages.
+_DART_WORDS = [
+    ("Write pytest tests for the specification below.\nPrint ONLY Python code.",
+     "Write Dart tests with package:test for the specification below: one `void main()` holding only "
+     "top-level `test('<name>', () { ... });` calls, every name unique and a plain string literal, no group().\n"
+     "Print ONLY Dart code."),
+    ("Import exactly the module path and names given in the Contract section.",
+     "Import the library exactly as the Contract gives it (package:feature/feature.dart) and package:test/test.dart."),
+    ("Implement the specification below.\nPrint ONLY Python code.",
+     "Implement the specification below in pure Dart: no Flutter, dart:io, network or file access.\n"
+     "Print ONLY Dart code."),
+    ("one pytest function with exactly that name", "one top-level `test(...)` call with exactly that name"),
+    ("Put any imports and any helper it needs inside the function body.",
+     "Use only the file's imports (package:feature/feature.dart, package:test/test.dart); put any helper it "
+     "needs inside the test's closure."),
+    ("Put any imports inside the function body.",
+     "Use only the file's imports (package:feature/feature.dart, package:test/test.dart)."),
+    ("Print ONLY that one function.", "Print ONLY that one test call."),
+    ("Print the whole corrected module.", "Print the whole corrected library file."),
+]
+
+
+def in_language(prompt: str) -> str:
+    if LANG != "dart":
+        return prompt
+    for a, b in _DART_WORDS:
+        prompt = prompt.replace(a, b)
+    return prompt
+
+
+def tfile() -> str:
+    return "feature_test.dart" if LANG == "dart" else "test_feature.py"
+
+
+def ifile() -> str:
+    return "feature.dart" if LANG == "dart" else "feature.py"
+
 
 def tests_prompt(house: str, spec: str) -> str:
     return ("Write pytest tests for the specification below.\n"
@@ -238,6 +283,7 @@ def call_agent(role: str, prompt: str, rnd: int, call: str, house: str, spec: st
     Its environment has none of the loop's variables (sealed.agent_env).
     Returns, beside the output, one ledger row: the prompt's size by part, and
     the CLI's own token report when it gives one (ledger.py). Numbers only."""
+    prompt = in_language(prompt)
     cmd = reader_cmd() if reader else os.environ["GAN_TESTER_CMD" if role == "tester" else "GAN_BUILDER_CMD"]
     shell = os.environ.get("GAN_BASH", "bash")
     box = tempfile.mkdtemp(prefix=f"gan-{role}-")
@@ -325,7 +371,7 @@ def clear_round(rdir: Path) -> list[str]:
                 continue
             shutil.rmtree(child, ignore_errors=True) if child.is_dir() else child.unlink(missing_ok=True)
         left = [str(c) for c in rdir.iterdir() if c.name != "impl"] if rdir.is_dir() else []
-        left += [str(c) for c in (rdir / "impl").rglob("*") if c.is_file() and c.name != "feature.py"]
+        left += [str(c) for c in (rdir / "impl").rglob("*") if c.is_file() and c.name != ifile()]
         if not left:
             return []
         time.sleep(1)                     # Windows: a file can stay locked for a moment after a process exits
@@ -339,8 +385,8 @@ def grade(ctx: dict, rnd: int, tests: str, impl: str, what: str = "grading") -> 
     banner(f"round {rnd}: IFC gate and {what} (tooling only)")
     run = Path(ctx["run_dir"]); rdir = run / f"round-{rnd}"
     (rdir / "tests").mkdir(parents=True, exist_ok=True); (rdir / "impl").mkdir(parents=True, exist_ok=True)
-    (rdir / "tests" / "test_feature.py").write_text(tests, encoding="utf-8")
-    (rdir / "impl" / "feature.py").write_text(impl, encoding="utf-8")
+    (rdir / "tests" / tfile()).write_text(tests, encoding="utf-8")
+    (rdir / "impl" / ifile()).write_text(impl, encoding="utf-8")
     py = sys.executable                    # the harness's own tools: the gate, the classifier
     gpy = ctx.get("python") or py          # the spec's code and tests: the target's venv for a ## Target spec
     out = {"ifc_blocked": False, "ifc": "", "ifc_exceptions": [], "results": None, "report": "", "classify": "",
@@ -348,7 +394,8 @@ def grade(ctx: dict, rnd: int, tests: str, impl: str, what: str = "grading") -> 
     try:
         # ctx["project"] is ['--project', DIR] when the spec's ## Target names its project, else []
         # (then the gate is as strict as ever). The project's AGENTS.md may hold an exception block.
-        ifc = subprocess.run([py, str(HERE / "ifc_check.py"), "--spec", ctx["spec"], "--run-dir", str(rdir)]
+        ifc = subprocess.run([py, str(HERE / "dart_grade.py"), "ifc", "--spec", ctx["spec"]] if LANG == "dart" else
+                             [py, str(HERE / "ifc_check.py"), "--spec", ctx["spec"], "--run-dir", str(rdir)]
                              + ctx.get("project", []),
                              capture_output=True, text=True, encoding="utf-8", errors="replace")
         say(ifc.stdout.strip())
@@ -358,9 +405,14 @@ def grade(ctx: dict, rnd: int, tests: str, impl: str, what: str = "grading") -> 
             out.update(ifc_blocked=True, ifc=ifc.stdout.strip(), results=[])
             return out
         # no --project: how the tests run depends on the spec alone, never on an exception
-        runner = subprocess.run([py, str(HERE / "ifc_check.py"), "--spec", ctx["spec"], "--runner"],
-                                capture_output=True, text=True).stdout.strip()
-        if runner == "nitric":
+        runner = "dart" if LANG == "dart" else subprocess.run(
+            [py, str(HERE / "ifc_check.py"), "--spec", ctx["spec"], "--runner"],
+            capture_output=True, text=True).stdout.strip()
+        if runner == "dart":
+            # pure Dart: dart test, converted to the same JUnit report (dart_grade.py)
+            p = subprocess.run([py, str(HERE / "dart_grade.py"), "grade", "--run-dir", str(rdir)], cwd=rdir,
+                               capture_output=True, text=True, encoding="utf-8", errors="replace")
+        elif runner == "nitric":
             # the runner itself stays on the harness; --python makes pytest inside it the target's
             p = subprocess.run([py, str(HERE / "nitric_pytest.py"), "--run-dir", "."]
                                + (["--python", gpy] if ctx.get("own_python") else []), cwd=rdir,
@@ -407,8 +459,8 @@ def finish(ctx: dict, final: dict) -> str:
     """The run is over and no agent will run again, so the full artefacts may land."""
     run = Path(ctx["run_dir"])
     (run / "tests").mkdir(exist_ok=True); (run / "impl").mkdir(exist_ok=True)
-    (run / "tests" / "test_feature.py").write_text(final["tests"] or "", encoding="utf-8")
-    (run / "impl" / "feature.py").write_text(final["impl"] or "", encoding="utf-8")
+    (run / "tests" / tfile()).write_text(final["tests"] or "", encoding="utf-8")
+    (run / "impl" / ifile()).write_text(final["impl"] or "", encoding="utf-8")
     if final.get("report"):
         (run / "report.xml").write_text(final["report"], encoding="utf-8")
     # Each agent's own CLI log (stderr). The builder's lists every command it ran;
@@ -423,8 +475,8 @@ def finish(ctx: dict, final: dict) -> str:
     # Token-Ledger: the same rows as rounds.json's "ledger", as a table. Numbers only.
     (run / "ledger.txt").write_text(ledger.table(final["summary"].get("ledger", [])) + "\n", encoding="utf-8")
     banner(f"{final['summary']['verdict']}  {final['summary']['reason']}")
-    say(f"tests    {run / 'tests' / 'test_feature.py'}")
-    say(f"impl     {run / 'impl' / 'feature.py'}")
+    say(f"tests    {run / 'tests' / tfile()}")
+    say(f"impl     {run / 'impl' / ifile()}")
     say(f"summary  {run / 'rounds.json'}")
     say(f"ledger   {run / 'ledger.txt'}")
     return final["summary"]["verdict"]
@@ -689,7 +741,7 @@ def ask(payload: dict, run_dir: Path, answer_stream) -> str:
     if payload.get("tests"):
         # BUILD-V1.md § Open: review round 1's tests before round 2. No agent
         # is running now; the file is removed before one runs again.
-        review = run_dir / "review" / "test_feature.py"
+        review = run_dir / "review" / tfile()
         review.parent.mkdir(exist_ok=True)
         review.write_text(payload["tests"], encoding="utf-8")
         say(f"round 1's tests, for review: {review}")
@@ -775,6 +827,10 @@ def run_spec(a: argparse.Namespace, spec_dir: Path, spec: Path) -> int:
     if graded_by["problem"]:
         print(f"REFUSED: {graded_by['problem']}", file=sys.stderr); return 2
     spec_text = spec.read_text(encoding="utf-8")
+    global LANG
+    LANG = dart_grade.language(spec)
+    if LANG == "dart":
+        house = DART_HOUSE                 # rule 29 for Dart: Resources must be none (dart_grade.py ifc)
     if target.target_of(spec_text):
         # Both agents are told which packages the code may import, from the spec's own words
         # only: nothing about the environment (a path, a version, what is installed) is added.

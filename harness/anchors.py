@@ -40,6 +40,18 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import target  # noqa: E402  (the spec's own interpreter)
+import dart_grade  # noqa: E402  (a `## Language` dart spec)
+
+# Errors a Dart example may name in `raises`, beside the Contract's own Public names.
+DART_ERRORS = {"ArgumentError", "StateError", "RangeError", "FormatException", "UnsupportedError",
+               "UnimplementedError", "Exception", "Error", "TypeError", "AssertionError",
+               "ConcurrentModificationError", "IntegerDivisionByZeroException"}
+_DART_WORDS = re.compile(r"(\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*')|\b(true|false|null)\b")
+
+
+def dart_to_python_literal(text: str) -> str:
+    """`true`/`false`/`null` outside strings -> True/False/None, so one strict literal check serves both."""
+    return _DART_WORDS.sub(lambda m: m.group(1) or {"true": "True", "false": "False", "null": "None"}[m.group(2)], text)
 
 FORM = "- `<call>` → `<value>`  or  - `<call>` raises `<Error>`"
 ARROW_RE = re.compile(r"^\s*[-*]\s+`([^`]+)`\s*(?:→|->)\s*`([^`]*)`\s*$")
@@ -97,8 +109,9 @@ def _check_call(src: str, public: set[str]) -> str | None:
     return None
 
 
-def examples(text: str) -> list[Example]:
-    """Every example under `## Examples`. Raises ExampleError, naming the first problem."""
+def examples(text: str, dart: bool = False) -> list[Example]:
+    """Every example under `## Examples`. Raises ExampleError, naming the first problem.
+    With dart=True, values may use true/false/null and `raises` may name a Dart core error."""
     body = section_lines(text, "Examples")
     if body is None:
         raise ExampleError(f"missing ## Examples section: list the worked examples, one per line, as {FORM}")
@@ -112,11 +125,15 @@ def examples(text: str) -> list[Example]:
         if not (m or r):
             raise ExampleError(f"## Examples line {num} `{ln.strip()[:120]}` is not in the form {FORM}")
         call = (m or r).group(1).strip()
+        if dart:
+            call = dart_to_python_literal(call)
         why = _check_call(call, public)
         if why:
             raise ExampleError(f"## Examples line {num}: `{call}` {why}")
         if m:
             value = m.group(2).strip()
+            if dart:
+                value = dart_to_python_literal(value)
             try:
                 ast.literal_eval(value)
             except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError):
@@ -125,7 +142,10 @@ def examples(text: str) -> list[Example]:
         else:
             err = r.group(2)
             known = getattr(builtins, err, None)
-            if not (err in public or (isinstance(known, type) and issubclass(known, BaseException))):
+            if dart and not (err in public or err in DART_ERRORS):
+                raise ExampleError(f"## Examples line {num}: `{err}` is not a Dart core error or a "
+                                   f"**Public** name of the Contract")
+            if not dart and not (err in public or (isinstance(known, type) and issubclass(known, BaseException))):
                 raise ExampleError(f"## Examples line {num}: `{err}` is not a built-in exception or a "
                                    f"**Public** name of the Contract")
             ex = Example(num, call, None, err)
@@ -178,6 +198,89 @@ class Result:
         return not self.problem and not self.failed and self.total > 0
 
 
+def to_dart(node: ast.AST) -> str:
+    """A checked example expression (Python form) as Dart source."""
+    if isinstance(node, ast.Expression):
+        return to_dart(node.body)
+    if isinstance(node, ast.Constant):
+        v = node.value
+        if isinstance(v, bool):
+            return "true" if v else "false"
+        if v is None:
+            return "null"
+        if isinstance(v, str):
+            esc = v.replace("\\", "\\\\").replace("'", "\\'").replace("$", "\\$").replace("\n", "\\n")
+            return f"'{esc}'"
+        return repr(v)
+    if isinstance(node, (ast.List, ast.Tuple)):
+        return "[" + ", ".join(to_dart(e) for e in node.elts) + "]"
+    if isinstance(node, ast.Set):
+        return "{" + ", ".join(to_dart(e) for e in node.elts) + "}"
+    if isinstance(node, ast.Dict):
+        return "{" + ", ".join(f"{to_dart(k)}: {to_dart(v)}" for k, v in zip(node.keys, node.values)) + "}"
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+        return "-" + to_dart(node.operand)
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        return f"{to_dart(node.value)}.{node.attr}"
+    if isinstance(node, ast.Call):
+        args = [to_dart(a) for a in node.args] + [f"{k.arg}: {to_dart(k.value)}" for k in node.keywords]
+        return f"{to_dart(node.func)}({', '.join(args)})"
+    raise ExampleError(f"`{ast.unparse(node)}` has no Dart form here")
+
+
+def render_dart(exs: list[Example], spec_name: str = "spec.md") -> str:
+    """The examples as package:test tests, one per example, named `anchor line N`."""
+    out = [f"// Generated by harness/anchors.py from {spec_name}: the spec's own worked examples.",
+           "import 'package:feature/feature.dart';", "import 'package:test/test.dart';", "", "void main() {"]
+    for ex in exs:
+        call = to_dart(ast.parse(ex.call, mode="eval"))
+        if ex.raises:
+            out.append(f"  test('anchor line {ex.line}', () {{ expect(() async => await Future.value({call}), "
+                       f"throwsA(isA<{ex.raises}>())); }});")
+        else:
+            value = to_dart(ast.parse(ex.value, mode="eval"))
+            out.append(f"  test('anchor line {ex.line}', () async {{ expect(await Future.value({call}), {value}); }});")
+    out.append("}")
+    return "\n".join(out) + "\n"
+
+
+def run_dart(spec: Path, impl: Path, text: str) -> "Result":
+    try:
+        exs = examples(text, dart=True)
+        tests = render_dart(exs, spec.name)
+    except ExampleError as exc:
+        return Result(problem=str(exc))
+    if not impl.is_file():
+        return Result(total=len(exs), problem=f"no accepted code at {impl}")
+    by_line = {ex.line: ex for ex in exs}
+    with tempfile.TemporaryDirectory(prefix="anchors-") as d:
+        rdir = Path(d)
+        (rdir / "impl").mkdir()
+        (rdir / "tests").mkdir()
+        shutil.copyfile(impl, rdir / "impl" / "feature.dart")
+        (rdir / "tests" / "feature_test.dart").write_text(tests, encoding="utf-8")
+        rc = dart_grade.grade(rdir)
+        report = rdir / "report.xml"
+        if rc != 0 or not report.is_file():
+            return Result(total=len(exs), problem="the anchors could not run (dart pub get or dart test failed)")
+        cases = list(ET.parse(report).getroot().iter("testcase"))
+    seen, failed = set(), []
+    for c in cases:
+        if c.find("error") is not None and not c.get("classname"):
+            return Result(total=len(exs), problem="the accepted code does not compile against the anchors: "
+                          + (c.find("error").get("message") or "")[:200])
+        m = re.search(r"anchor line (\d+)", c.get("name", ""))
+        if not m:
+            continue
+        seen.add(int(m.group(1)))
+        if c.find("failure") is not None or c.find("error") is not None:
+            failed.append(by_line[int(m.group(1))])
+    failed += [ex for ln, ex in by_line.items() if ln not in seen]
+    return Result(total=len(exs), failed=sorted(failed, key=lambda e: e.line))
+
+
 def runner(spec: Path) -> str:
     """The same runner choice as the loop: plain pytest, or pytest inside `nitric start`.
     No --project is passed: how the tests run depends on the spec alone, never on a
@@ -189,6 +292,8 @@ def runner(spec: Path) -> str:
 
 def run(spec: Path, impl: Path) -> Result:
     text = spec.read_text(encoding="utf-8")
+    if dart_grade.language(spec) == "dart":
+        return run_dart(spec, impl, text)
     try:
         exs = examples(text)
     except ExampleError as exc:

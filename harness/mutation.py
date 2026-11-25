@@ -36,6 +36,7 @@ sys.path[:0] = [str(HERE), str(HERE / "overhead")]
 import anchors  # noqa: E402  (the loop's runner choice)
 import mutate as M  # noqa: E402
 import target  # noqa: E402
+import dart_grade  # noqa: E402
 
 BAR = 0.60
 LIMIT = 80
@@ -90,7 +91,40 @@ def kills_in_nitric(tests: str, original: str, sources: list[str], python: str |
         return res
 
 
+DART_LIMIT = 40          # each Dart bug is one `dart test` compile, so fewer are planted
+
+
+def measure_dart(run_dir: Path, limit: int = DART_LIMIT) -> Result:
+    """A `## Language` dart spec: dart_mutate.py plants the bugs and runs `dart test` on each.
+    A bug that does not compile is neither caught nor missed, so it is not counted."""
+    import dart_mutate as D
+    impl, tests = run_dir / "impl" / "feature.dart", run_dir / "tests" / "feature_test.dart"
+    for f, what in ((impl, "accepted code"), (tests, "tester's tests")):
+        if not f.is_file():
+            return Result(problem=f"no {what} at {f}")
+    original, suite = impl.read_text(encoding="utf-8"), tests.read_text(encoding="utf-8")
+    try:
+        planted = D.mutants(original, limit)
+    except ValueError as exc:
+        return Result(problem=f"the accepted code cannot be read: {exc}")
+    if not planted:
+        return Result(problem="the accepted code has no place to plant a bug, so its tests cannot be graded")
+    try:
+        k = D.kills(suite, original, [m["source"] for m in planted])
+    except (RuntimeError, SystemExit) as exc:
+        return Result(problem=str(exc))
+    if k["tests"] == 0:
+        return Result(problem="no test ran against the accepted code")
+    pairs = [(m, x) for m, x in zip(planted, k["kills"]) if x is not None]
+    if not pairs:
+        return Result(problem="none of the planted bugs compiled, so the tests cannot be graded")
+    return Result(planted=len(pairs), killed=sum(1 for _, x in pairs if x), tests=k["tests"],
+                  wrong_tests=k["wrong_tests"], survivors=[m["what"] for m, x in pairs if not x])
+
+
 def measure(spec: Path, run_dir: Path, limit: int = LIMIT) -> Result:
+    if dart_grade.language(spec) == "dart":
+        return measure_dart(run_dir)
     impl, tests = run_dir / "impl" / "feature.py", run_dir / "tests" / "test_feature.py"
     for f, what in ((impl, "accepted code"), (tests, "tester's tests")):
         if not f.is_file():

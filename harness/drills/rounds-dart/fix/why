@@ -1,0 +1,1 @@
+a Dart behaviour failure (no lowercasing) regenerates the code in round 2; the builder sees the check's name and type only

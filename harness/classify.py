@@ -51,6 +51,7 @@ CONTRACT_EXCEPTIONS = (
     "ModuleNotFoundError",
     "AttributeError",
     "NameError",
+    "DartCompileError",   # dart_grade.py: a Dart suite that did not compile
 )
 
 # TypeError is ambiguous: it can be a signature mismatch (contract) or a real
@@ -199,6 +200,10 @@ def own_code_fault(detail: str, declared: set[str] | None,
     return None
 
 
+# dart_grade.py names the side whose file did not compile; nothing else to infer.
+_DART_COMPILE = re.compile(r"DartCompileError \((builder|tester)\): (.*)")
+
+
 def attribute_contract(detail: str, declared: set[str] | None,
                        tests: tuple[set[str], set[str]] | None = None) -> tuple[str, str]:
     """Whose fault is this contract failure?
@@ -212,6 +217,11 @@ def attribute_contract(detail: str, declared: set[str] | None,
     `tests` is test_file_defs() of the run's tests folder. Without it, the
     3.13 module prefix still identifies a test-file function.
     """
+    d = _DART_COMPILE.match(detail.lstrip())
+    if d:
+        if d.group(1) == "tester":
+            return "tester", f"{OWN_CODE}: the test file does not compile ({d.group(2)})"
+        return "builder", f"the implementation does not compile or is missing ({d.group(2)})"
     own = own_code_fault(detail, declared, tests)
     if own:
         return "tester", own

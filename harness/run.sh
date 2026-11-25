@@ -70,6 +70,23 @@ HOUSE_RULES="$("$PYBIN" "$HERE/ifc_check.py" --spec "$SPEC" --house-rules ${IFC_
 
 mkdir -p "$RUN_DIR/tests" "$RUN_DIR/impl"
 
+# A spec with `## Language` dart is built and graded as pure Dart (dart_grade.py).
+# Every other spec is Python, exactly as before.
+LANGUAGE="$("$PYBIN" "$HERE/dart_grade.py" lang --spec "$SPEC")"; LANGUAGE="${LANGUAGE%$'\r'}"
+if [[ "$LANGUAGE" == dart ]]; then
+  LANG_NAME="Dart"; EXT="dart"; TEST_FILE="feature_test.dart"; IMPL_FILE="feature.dart"
+  TEST_ASK="Write Dart tests with package:test for the specification below."
+  TEST_IMPORT="Import the library exactly as the Contract gives it (package:feature/feature.dart) and use only the names it declares."
+  BUILD_ASK="Implement the specification below in pure Dart: no Flutter, dart:io, network or file access."
+  # Rule 29 for Dart: no declared infrastructure, so the house rules are the plain ones.
+  HOUSE_RULES="House rules: pure Dart only. Use no infrastructure: no files, network, databases, timers that outlive a call, or platform channels."
+else
+  LANG_NAME="Python"; EXT="py"; TEST_FILE="test_feature.py"; IMPL_FILE="feature.py"
+  TEST_ASK="Write pytest tests for the specification below."
+  TEST_IMPORT="Import exactly the module path and names given in the Contract section."
+  BUILD_ASK="Implement the specification below."
+fi
+
 # --- the two agent commands ----------------------------------------------
 # Both read a prompt on stdin and must print ONLY code to stdout.
 # Verified 2026-10-17 against claude 2.1.302 and codex-cli 0.163.0.
@@ -130,13 +147,13 @@ fi
 banner "A  tester  (sees spec.md only — never the implementation)"
 
 if [[ "$MODE" == "--stub" ]]; then
-  TESTS_OUT="$(cat "$SPEC_DIR/stub/test_stub.py")"; TESTS_ERR=""; TESTS_RC=0
+  TESTS_OUT="$(cat "$SPEC_DIR/stub/test_stub.$EXT")"; TESTS_ERR=""; TESTS_RC=0
   echo "   [stub] canned tests held in memory"
 else
   RES="$( {
-    echo "Write pytest tests for the specification below."
-    echo "Print ONLY Python code. No prose, no markdown fences, no explanation."
-    echo "Import exactly the module path and names given in the Contract section."
+    echo "$TEST_ASK"
+    echo "Print ONLY $LANG_NAME code. No prose, no markdown fences, no explanation."
+    echo "$TEST_IMPORT"
     echo
     printf '%s\n\n' "$HOUSE_RULES"
     cat "$SPEC"
@@ -150,12 +167,12 @@ fi
 banner "B  builder  (fresh process — the tests do not exist on disk yet)"
 
 if [[ "$MODE" == "--stub" ]]; then
-  IMPL_OUT="$(cat "$SPEC_DIR/stub/impl_stub.py")"; IMPL_ERR=""; IMPL_RC=0
+  IMPL_OUT="$(cat "$SPEC_DIR/stub/impl_stub.$EXT")"; IMPL_ERR=""; IMPL_RC=0
   echo "   [stub] canned implementation held in memory"
 else
   RES="$( {
-    echo "Implement the specification below."
-    echo "Print ONLY Python code. No prose, no markdown fences, no explanation."
+    echo "$BUILD_ASK"
+    echo "Print ONLY $LANG_NAME code. No prose, no markdown fences, no explanation."
     echo "Use exactly the module path, names and signatures in the Contract section."
     echo
     printf '%s\n\n' "$HOUSE_RULES"
@@ -167,11 +184,11 @@ else
 fi
 
 # Both sides are done. Only now does either reach the disk.
-printf '%s\n' "$TESTS_OUT" | strip_fences > "$RUN_DIR/tests/test_feature.py"
+printf '%s\n' "$TESTS_OUT" | strip_fences > "$RUN_DIR/tests/$TEST_FILE"
 printf '%s\n' "$TESTS_ERR" > "$RUN_DIR/tests/.err"
-printf '%s\n' "$IMPL_OUT"  | strip_fences > "$RUN_DIR/impl/feature.py"
+printf '%s\n' "$IMPL_OUT"  | strip_fences > "$RUN_DIR/impl/$IMPL_FILE"
 printf '%s\n' "$IMPL_ERR"  > "$RUN_DIR/impl/.err"
-echo "   wrote tests $(wc -l < "$RUN_DIR/tests/test_feature.py") lines, impl $(wc -l < "$RUN_DIR/impl/feature.py") lines"
+echo "   wrote tests $(wc -l < "$RUN_DIR/tests/$TEST_FILE") lines, impl $(wc -l < "$RUN_DIR/impl/$IMPL_FILE") lines"
 if [[ "${TESTS_RC:-0}" != 0 || "${IMPL_RC:-0}" != 0 ]]; then
   echo "   AGENT FAILURE — tester exit ${TESTS_RC}, builder exit ${IMPL_RC}. See .err files. Not graded." >&2
   exit 3
@@ -179,7 +196,11 @@ fi
 
 # --- rule 29 gate: infrastructure from code, before any grading ------------
 banner "IFC  infrastructure gate  (rule 29 — tooling only)"
-IFC_OUT="$("$PYBIN" "$HERE/ifc_check.py" --spec "$SPEC" --run-dir "$RUN_DIR" ${IFC_PROJECT[@]+"${IFC_PROJECT[@]}"})"; IFC_RC=$?
+if [[ "$LANGUAGE" == dart ]]; then
+  IFC_OUT="$("$PYBIN" "$HERE/dart_grade.py" ifc --spec "$SPEC")"; IFC_RC=$?
+else
+  IFC_OUT="$("$PYBIN" "$HERE/ifc_check.py" --spec "$SPEC" --run-dir "$RUN_DIR" ${IFC_PROJECT[@]+"${IFC_PROJECT[@]}"})"; IFC_RC=$?
+fi
 printf '%s\n' "$IFC_OUT" | tee "$RUN_DIR/ifc.txt" | sed 's/^/   /'
 if [[ $IFC_RC -ne 0 ]]; then
   echo "   BLOCKED by rule 29 — blame: builder. Not graded." >&2
@@ -191,8 +212,12 @@ banner "C  grading  (tooling only — no model has a vote)"
 
 cd "$RUN_DIR" || exit 2
 # no --project here: how the tests run depends on the spec alone, never on an exception
-RUNNER="$("$PYBIN" "$HERE/ifc_check.py" --spec "$SPEC" --runner)"
-if [[ "$RUNNER" == nitric ]]; then        # spec lists resources: grade inside `nitric start`
+RUNNER=python
+[[ "$LANGUAGE" == dart ]] || RUNNER="$("$PYBIN" "$HERE/ifc_check.py" --spec "$SPEC" --runner)"
+if [[ "$LANGUAGE" == dart ]]; then         # pure Dart: dart test, converted to JUnit
+  "$PYBIN" "$HERE/dart_grade.py" grade --run-dir . 2>&1 | tail -20
+  [[ -f report.xml ]] || { echo "   could not grade with dart test (see above). Not graded." >&2; exit 3; }
+elif [[ "$RUNNER" == nitric ]]; then        # spec lists resources: grade inside `nitric start`
   "$PYBIN" "$HERE/nitric_pytest.py" --run-dir . 2>&1 | tail -20
   [[ -f report.xml ]] || { echo "   could not grade inside nitric start (see above). Not graded." >&2; exit 3; }
 else
@@ -204,8 +229,8 @@ fi
 CLASSIFY_EXIT=$?
 
 banner "artefacts"
-echo "   tests   $RUN_DIR/tests/test_feature.py"
-echo "   impl    $RUN_DIR/impl/feature.py"
+echo "   tests   $RUN_DIR/tests/$TEST_FILE"
+echo "   impl    $RUN_DIR/impl/$IMPL_FILE"
 echo "   report  $RUN_DIR/report.xml"
 
 exit $CLASSIFY_EXIT

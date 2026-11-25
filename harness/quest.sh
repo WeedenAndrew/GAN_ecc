@@ -69,6 +69,10 @@ fi
 [[ -n "$RUN_DIR" && -n "$SPEC" ]] || { echo "usage: quest.sh specs/<name> [--dry-run]" >&2; exit 2; }
 
 echo "== gated quest: $(basename "$(dirname "$SPEC")") $( [[ $DRY -eq 1 ]] && echo '(dry run)')"
+# A `## Language` dart spec is graded as pure Dart (dart_grade.py); every other spec is Python.
+LANGUAGE="$("$PYBIN" "$HERE/dart_grade.py" lang --spec "$SPEC" 2>/dev/null)"; LANGUAGE="${LANGUAGE%$'\r'}"
+if [[ "$LANGUAGE" == dart ]]; then IMPL_FILE=feature.dart; TEST_FILE=feature_test.dart
+else IMPL_FILE=feature.py; TEST_FILE=test_feature.py; fi
 
 # --- 0 preflight: say what is missing instead of failing somewhere later ----
 # PowerShell's `bash` is usually WSL, which does not see Windows node, python
@@ -96,6 +100,14 @@ if [[ $SELFCHECK -eq 1 ]]; then
   IFC_T="$("$PYBIN" -m pytest "$HERE/test_ifc_check.py" -q -p no:cacheprovider 2>&1)" \
     || fail "1 infra gate tests" "harness/test_ifc_check.py does not pass: $(printf '%s\n' "$IFC_T" | tail -1)"
   say "1 infra gate tests" "$(printf '%s\n' "$IFC_T" | tail -1 | sed 's/ in .*//')"
+  if [[ "$LANGUAGE" == dart ]]; then
+    command -v dart >/dev/null 2>&1 || fail "1 dart stub baseline" "dart not found on PATH"
+    STUB_TMP="$(mktemp -d)"; cp -r "$HERE/specs/wordcount-dart" "$STUB_TMP/"
+    STUB_OUT="$(cd "$HERE" && bash run.sh "$STUB_TMP/wordcount-dart" --stub 2>&1)"; rm -rf "$STUB_TMP"
+    counts="$(printf '%s\n' "$STUB_OUT" | awk '($1=="passed"||$1=="contract"||$1=="behaviour") && $2~/^[0-9]+$/ {printf "%s/", $2}')"
+    [[ "$counts" == "4/0/1/" ]] || fail "1 dart stub baseline" "wordcount-dart stub gave ${counts:-nothing}, expected 4/0/1/"
+    say "1 dart stub baseline" "4/0/1"
+  fi
 else
   say "1 self-check" "skipped (dry run only)"
 fi
@@ -107,7 +119,11 @@ fi
 # A spec without ## Target builds inside GAN_ecc: no project, and the gate is as strict as ever.
 PROJECT="$("$PYBIN" "$HERE/target.py" --spec "$SPEC" --root 2>/dev/null)"; PROJECT="${PROJECT%$'\r'}"
 IFC_PROJECT=(); [[ -n "$PROJECT" ]] && IFC_PROJECT=(--project "$PROJECT")
-IFC="$("$PYBIN" "$HERE/ifc_check.py" --spec "$SPEC" --run-dir "$RUN_DIR" ${IFC_PROJECT[@]+"${IFC_PROJECT[@]}"} 2>&1)"; IFC_RC=$?
+if [[ "$LANGUAGE" == dart ]]; then
+  IFC="$("$PYBIN" "$HERE/dart_grade.py" ifc --spec "$SPEC" 2>&1)"; IFC_RC=$?
+else
+  IFC="$("$PYBIN" "$HERE/ifc_check.py" --spec "$SPEC" --run-dir "$RUN_DIR" ${IFC_PROJECT[@]+"${IFC_PROJECT[@]}"} 2>&1)"; IFC_RC=$?
+fi
 [[ $IFC_RC -eq 0 ]] || fail "2a infra gate" "$(printf '%s\n' "$IFC" | head -1 | sed 's/^IFC: //'); $(printf '%s\n' "$IFC" | sed -n 's/^BUILDER: //p' | paste -sd';' -)"
 say "2a infra gate" "$(printf '%s\n' "$IFC" | sed 's/^IFC: //')"
 
@@ -120,7 +136,7 @@ read -r P C B < <(printf '%s\n' "$CLS" | awk '$2!~/^[0-9]+$/{next} $1=="passed"{
 say "2b run verdict" "clean ($P passed)"
 
 # --- 3 spec anchors (Quest-Checks box 2) -------------------------------------
-ANC="$("$PYBIN" "$HERE/anchors.py" --spec "$SPEC" --impl "$RUN_DIR/impl/feature.py" 2>&1)"; ANC_RC=$?
+ANC="$("$PYBIN" "$HERE/anchors.py" --spec "$SPEC" --impl "$RUN_DIR/impl/$IMPL_FILE" 2>&1)"; ANC_RC=$?
 [[ $ANC_RC -eq 0 ]] || fail "3 spec anchors" "$(printf '%s\n' "$ANC" | grep -E '^(REFUSED|ANCHOR FAILED): ' | sed -E 's/^(REFUSED|ANCHOR FAILED): //' | paste -sd';' -)$( [[ $ANC_RC -eq 1 ]] && printf ' (%s)' "$(printf '%s\n' "$ANC" | tail -1)")"
 say "3 spec anchors" "$(printf '%s\n' "$ANC" | tail -1 | sed 's/^anchors: //')"
 # --- 4 mutation score (Quest-Checks box 3) -----------------------------------
@@ -156,7 +172,7 @@ mkdir -p "$STAGE/$EV/impl" "$STAGE/$EV/tests" "$STAGE/$(dirname "$SPEC_REL")"
 cp "$SPEC" "$STAGE/$SPEC_REL"
 cp "$RUN_DIR/report.xml" "$STAGE/$EV/"
 printf '%s\n' "$IFC" > "$STAGE/$EV/ifc.txt"
-cp "$RUN_DIR/impl/feature.py" "$STAGE/$EV/impl/"; cp "$RUN_DIR/tests/test_feature.py" "$STAGE/$EV/tests/"
+cp "$RUN_DIR/impl/$IMPL_FILE" "$STAGE/$EV/impl/"; cp "$RUN_DIR/tests/$TEST_FILE" "$STAGE/$EV/tests/"
 for f in impl/.err tests/.err; do [[ -f "$RUN_DIR/$f" ]] && cp "$RUN_DIR/$f" "$STAGE/$EV/$f"; done
 printf '%s\n' "$CLS" > "$STAGE/$EV/classify.txt"
 printf '%s\n' "$ANC" > "$STAGE/$EV/anchors.txt"
