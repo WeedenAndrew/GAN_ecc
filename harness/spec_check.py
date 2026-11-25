@@ -19,6 +19,7 @@ import anchors
 import classify
 import ifc_check
 import target
+import edit_spec
 
 REQUIRED_PREFIXES = ("What it must do", "Errors", "Edge cases", "Non-functional")
 CONTRACT_FIELDS = ("Module", "Public", "Signature")
@@ -32,6 +33,11 @@ def problems(spec: Path) -> list[str]:
         for name in REQUIRED_PREFIXES
         if not any(heading.startswith(name) for heading in headings)
     ]
+    edit = None
+    try:
+        edit = edit_spec.read(spec)
+    except (ValueError, OSError) as exc:
+        out.append(str(exc))
 
     try:
         ifc_check.resources(text, ifc_check.load_policy()["kinds"])
@@ -55,7 +61,10 @@ def problems(spec: Path) -> list[str]:
         # (they call the Public names, so they are read once those are declared)
         if "Public" in declared:
             try:
-                anchors.examples(text)
+                if edit:
+                    anchors.examples(text, dart=True)
+                else:
+                    anchors.examples(text)
             except anchors.ExampleError as exc:
                 out.append(str(exc))
 

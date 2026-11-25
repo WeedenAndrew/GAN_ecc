@@ -132,6 +132,8 @@ if reading:   # a second reading (Wrong-Tests box 2): only its own canned answer
     cands = [case / f"{role}_{rnd}_read_{reading.group(1)}.py"]
 else:
     cands = ([case / f"{role}_{rnd}_{unit.group(1)}.py"] if unit else []) + [case / f"{role}_{rnd}.py"]
+if "\nSignature map chunks:\n" in prompt:
+    cands = [case / f"{role}_{rnd}_seams.py"]
 # A Dart drill's canned files end in .dart (drills/rounds-dart); prefer one when it exists.
 cands = [d for c in cands for d in (c.with_name(c.name[:-3] + ".dart"), c)]
 for c in cands:

@@ -75,6 +75,9 @@ import sealed  # noqa: E402
 import state_store as STORE  # noqa: E402
 import tandem  # noqa: E402
 import target  # noqa: E402
+import edit_spec  # noqa: E402
+import edit_rounds  # noqa: E402
+import edit_slice  # noqa: E402
 
 EXIT = {"PASS": 0, "AGENT": 3, "HALT": 5, "STALL": 6, "CAP": 7, "STOPPED": 8}
 
@@ -101,6 +104,7 @@ def strip_fences(code: str) -> str:
 # The spec's language (dart_grade.language): "python" unless `## Language` says dart.
 # Set once per spec in run_spec(); every prompt, file name and grading step follows it.
 LANG = "python"
+EDIT_MODE = False
 DART_HOUSE = ("House rules: pure Dart only. Use no infrastructure: no files, network, databases, "
               "timers that outlive a call, or platform channels.")
 # Python wording -> Dart wording. Applied to every prompt in call_agent(), so each prompt
@@ -131,6 +135,9 @@ def in_language(prompt: str) -> str:
         return prompt
     for a, b in _DART_WORDS:
         prompt = prompt.replace(a, b)
+    if EDIT_MODE:
+        prompt = prompt.replace("(package:feature/feature.dart)", "(using the Contract's package URI)")
+        prompt = prompt.replace("package:feature/feature.dart, package:test/test.dart", "the Contract's libraries and package:test/test.dart")
     return prompt
 
 
@@ -283,6 +290,16 @@ def call_agent(role: str, prompt: str, rnd: int, call: str, house: str, spec: st
     Its environment has none of the loop's variables (sealed.agent_env).
     Returns, beside the output, one ledger row: the prompt's size by part, and
     the CLI's own token report when it gives one (ledger.py). Numbers only."""
+    if EDIT_MODE and role == "tester":
+        def permitted(names):
+            choices = [tests_prompt(house, spec), own_code_file_prompt(house, spec, rnd)]
+            for name in names:
+                choices += [own_code_prompt(house, spec, rnd, name), reading_prompt(house, spec, rnd, name),
+                            judged_prompt(house, spec, rnd, name), whole_file_prompt(house, spec, rnd, name)]
+                for invented in names:
+                    choices.append(rewrite_prompt(house, spec, rnd, name, invented))
+            return choices
+        edit_rounds.check_tester(prompt, spec, house, rnd, permitted)
     prompt = in_language(prompt)
     cmd = reader_cmd() if reader else os.environ["GAN_TESTER_CMD" if role == "tester" else "GAN_BUILDER_CMD"]
     shell = os.environ.get("GAN_BASH", "bash")
@@ -382,6 +399,8 @@ def clear_round(rdir: Path) -> list[str]:
 def grade(ctx: dict, rnd: int, tests: str, impl: str, what: str = "grading") -> dict:
     """Write the round to disk, gate it, grade it, read the report, then take
     everything but the code off the disk again. No agent runs meanwhile."""
+    if ctx.get("edit"):
+        return edit_rounds.grade(ctx["edit"], ctx["edit_built"], tests, ctx["spec"], Path(ctx["run_dir"]))
     banner(f"round {rnd}: IFC gate and {what} (tooling only)")
     run = Path(ctx["run_dir"]); rdir = run / f"round-{rnd}"
     (rdir / "tests").mkdir(parents=True, exist_ok=True); (rdir / "impl").mkdir(parents=True, exist_ok=True)
@@ -506,19 +525,52 @@ def summarise(rnd: int, g: dict, builder_actions: list[str]) -> dict:
         # rule 29 exceptions this round's build used (from the project's AGENTS.md). The key is
         # only present when one was used, so a round with none is recorded exactly as before.
         out["ifc_exceptions"] = list(g["ifc_exceptions"])
+    if g.get("outside"):
+        out["outside_slice"] = g["outside"]
     return out
+
+
+@task
+def edit_build(ctx: dict, rnd: int, impl: str) -> dict:
+    return edit_rounds.build(ctx["edit"], impl, Path(ctx["run_dir"]), rnd)
+
+
+@task
+def edit_finish(ctx: dict, s: dict) -> dict:
+    return edit_rounds.cleanup_commit(ctx["edit"], s["edit_built"], s["tests"],
+                                     ctx["spec"], Path(ctx["run_dir"]), s["history"])
+
+
+@task
+def widen_edit(config: dict) -> dict:
+    config = copy.deepcopy(config)
+    config["rings"] += 1
+    config["spans"] = edit_slice.slice(config["baseline"], config["edits"], config["rings"])
+    return config
 
 
 @entrypoint(checkpointer=InMemorySaver())
 def loop(ctx: dict) -> dict:
     """One run. `ctx["resume"]` is the state saved at the end of a round, or
     None for a new run. A resumed run starts at that round's sign-off."""
+    # LangGraph replays from the input after a sign-off. Widening belongs to
+    # that replay's state, not to a mutable input reused by the next replay.
+    if ctx.get("edit"):
+        ctx = copy.deepcopy(ctx)
     house, spec = ctx["house"], ctx["spec_text"]
 
     def stop(verdict: str, reason: str, s: dict, g: dict | None) -> dict:
         summary = {"verdict": verdict, "reason": reason, "rounds": s.get("history", []),
                    "frozen": sorted(s.get("frozen", {})), "ledger": s.get("ledger", []),
                    "decisions": s.get("decisions", []), "wrong_tests": s.get("wrong_tests", [])}
+        if ctx.get("edit"):
+            summary["edit"] = {"passed_before": ctx["edit"]["passed_before"],
+                               "rings": ctx["edit"]["rings"], "build": s.get("edit_built")}
+            if verdict == "PASS":
+                cleaned = edit_finish(ctx, s).result()
+                summary["edit"]["cleanup"] = cleaned
+                if cleaned["verdict"] != "PASS":
+                    summary.update(verdict="HALT", reason=cleaned["reason"])
         finish(ctx, {"tests": s.get("tests", ""), "impl": s.get("impl", ""), "report": (g or {}).get("report", ""),
                      "round1_classify": s.get("round1_classify", ""), "summary": summary,
                      "logs": s.get("logs", [])}).result()
@@ -585,12 +637,15 @@ def loop(ctx: dict) -> dict:
 
     if ctx.get("resume"):
         s = copy.deepcopy(ctx["resume"])
+        if s.get("edit"):
+            ctx["edit"], ctx["edit_built"] = s["edit"], s["edit_built"]
         note(f"resumed: round {s['rnd']} was the last one saved; its sign-off is asked again").result()
         graded = True
     else:
         # Round 1: a v0 run. Tester, then builder; neither sees the other.
         t = call_agent("tester", tests_prompt(house, spec), 1, "tests", house, spec).result()
-        b = call_agent("builder", build_prompt(house, spec), 1, "build", house, spec).result()
+        prompt = edit_rounds.build_prompt(ctx["edit"], spec, 1) if ctx.get("edit") else build_prompt(house, spec)
+        b = call_agent("builder", prompt, 1, "build", house, spec).result()
         logs = [{"round": 1, "role": "tester", "n": 1, "err": t["err"]},
                 {"round": 1, "role": "builder", "n": 1, "err": b["err"]}]
         rows = [t["ledger"], b["ledger"]]
@@ -602,6 +657,20 @@ def loop(ctx: dict) -> dict:
 
     while True:
         if not graded:
+            if ctx.get("edit") and not s.get("edit_built"):
+                s["edit_built"] = edit_build(ctx, s["rnd"], s["impl"]).result()
+                ctx["edit_built"] = s["edit_built"]
+                if not s["edit_built"]["refusal"]:
+                    t = call_agent("tester", edit_rounds.seam_prompt(spec, s["rnd"], s["edit_built"]["map"]),
+                                   s["rnd"], "seams", house, spec).result()
+                    s["logs"].append({"round": s["rnd"], "role": "tester", "n": len(s["logs"]) + 1, "err": t["err"]})
+                    s["ledger"].append(t["ledger"])
+                    if t["rc"]:
+                        return stop("AGENT", "seam tester failed", s, None)
+                    try:
+                        s["tests"] = edit_rounds.merge_tests(s["tests"], strip_fences(t["out"]))
+                    except ValueError as exc:
+                        return stop("HALT", str(exc), s, None)
             g = grade(ctx, s["rnd"], s["tests"], s["impl"]).result()
             if g["leftover"]:
                 return stop("HALT", f"harness: grading left files it could not remove: {g['leftover']}", s, g)
@@ -645,6 +714,8 @@ def loop(ctx: dict) -> dict:
             if verdict != "CONTINUE":
                 return stop(verdict, reason, s, g)
             s["g"] = g
+            if ctx.get("edit"):
+                s["edit"] = ctx["edit"]
             save(ctx, s["rnd"], s).result()
         graded = False
         g = s["g"]
@@ -714,8 +785,15 @@ def loop(ctx: dict) -> dict:
         if reran:
             note(f"round {rnd}: builder gets {len(feedback)} check name(s)"
                  + (" and the IFC block" if g["ifc_blocked"] else "")).result()
-            b = call_agent("builder", fix_prompt(house, spec, rnd, s["impl"], feedback,
-                                                 g["ifc"] if g["ifc_blocked"] else None), rnd,
+            if ctx.get("edit"):
+                if g.get("outside"):
+                    ctx["edit"] = widen_edit(ctx["edit"]).result()
+                    s["history"][-1]["widening"] = {"files": g["outside"], "rings": ctx["edit"]["rings"]}
+                prompt = edit_rounds.build_prompt(ctx["edit"], spec, rnd, feedback, g["ifc"])
+                s.pop("edit_built", None)
+            else:
+                prompt = fix_prompt(house, spec, rnd, s["impl"], feedback, g["ifc"] if g["ifc_blocked"] else None)
+            b = call_agent("builder", prompt, rnd,
                            "fix", house, spec, s["impl"].rstrip()).result()
             s["logs"].append({"round": rnd, "role": "builder", "n": 1, "err": b["err"]})
             s.setdefault("ledger", []).append(b["ledger"])
@@ -806,6 +884,11 @@ def main(argv: list[str]) -> int:
 def run_spec(a: argparse.Namespace, spec_dir: Path, spec: Path) -> int:
     """One spec's run, from its checks to its verdict. main() holds the spec's guard meanwhile."""
     py = sys.executable
+    try:
+        edit = edit_spec.read(spec)
+    except (OSError, ValueError) as exc:
+        print(f"REFUSED: {exc}", file=sys.stderr)
+        return 2
     tchk = subprocess.run([py, str(HERE / "target.py"), "--spec", str(spec)], capture_output=True, text=True)
     if tchk.returncode != 0:           # a ## Target spec needs a current steward plan (Steward-Installed box 3)
         print(tchk.stderr.strip(), file=sys.stderr); return 2
@@ -827,8 +910,9 @@ def run_spec(a: argparse.Namespace, spec_dir: Path, spec: Path) -> int:
     if graded_by["problem"]:
         print(f"REFUSED: {graded_by['problem']}", file=sys.stderr); return 2
     spec_text = spec.read_text(encoding="utf-8")
-    global LANG
+    global LANG, EDIT_MODE
     LANG = dart_grade.language(spec)
+    EDIT_MODE = edit is not None
     if LANG == "dart":
         house = DART_HOUSE                 # rule 29 for Dart: Resources must be none (dart_grade.py ifc)
     if target.target_of(spec_text):
@@ -875,12 +959,23 @@ def run_spec(a: argparse.Namespace, spec_dir: Path, spec: Path) -> int:
         tidy_for_resume(run_dir, last)
         ctx["resume"] = state
     else:
-        shutil.rmtree(run_dir, ignore_errors=True)
+        if edit and run_dir.exists():
+            archive = HERE.parent / "_to_delete" / "gan-edit-mode" / uuid.uuid4().hex
+            archive.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(run_dir), str(archive))
+        elif not edit:
+            shutil.rmtree(run_dir, ignore_errors=True)
         run_dir.mkdir(parents=True)
         ctx["run_id"] = uuid.uuid4().hex[:12]
         STORE.for_run(ctx["run_id"])                   # a state folder of its own, so two runs share nothing
         (run_dir / "run.json").write_text(json.dumps({"run_id": ctx["run_id"], "spec": str(spec),
                                                       "prior_tests_on_disk": priors, **grading}, indent=2) + "\n")
+    if edit:
+        try:
+            ctx["edit"] = ctx["resume"]["edit"] if a.resume else edit_rounds.prepare(edit, run_dir)
+        except (ValueError, OSError, RuntimeError) as exc:
+            print(f"REFUSED: {exc}", file=sys.stderr)
+            return 2
     say(f"this spec's code and tests run on {grading['python']} (Python {grading['python_version']})"
         + (f": {graded_by['target']}'s own environment" if graded_by["own"] else ""))
 

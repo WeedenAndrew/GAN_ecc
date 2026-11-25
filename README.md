@@ -86,6 +86,36 @@ is in `harness/specs/`; the loop's own plans for each project are in
   (`policy/scopes.json`). A denied read or write is refused, and the agent is
   told why.
 
+### Edit mode (Dart only, opt-in with `## Edit`)
+
+`## Edit` names an existing Dart project, its files and the symbols to change.
+Specs without it, and every Python spec, run exactly as above.
+- **The slice.** Tooling (the Dart analyzer, `harness/dart_tools`) finds each
+  symbol's declaration plus one ring of connections: its callers, its callees
+  and the types in its signature, as line spans.
+- **Rule 2, amended for edit specs only.** The builder sees the existing code
+  inside its slice and returns replacements for those spans only. It still
+  never sees a test. The tester never sees the new code.
+- **The slice gate** refuses any edit whose changed lines fall outside the
+  slice, and names them. The change goes to a fresh worktree on a new `gan/`
+  branch, never into the project's own checkout.
+- **The blind-spot map.** After each build, tooling records every seam the
+  change touched (the symbol, its callers and callees, their signatures).
+  Signatures only: an entry holding a body is refused. It is cached in
+  custom_Database by file content hash and given to the tester in chunks.
+- **Seam tests.** The tester writes behavior tests from the spec before the
+  build and seam tests from the spec plus the map after it. Grading runs the
+  project's own suite frozen (every test that passed before must still pass),
+  then the behavior tests, then the seam tests.
+- **Widening.** A seam or frozen test failing in a file outside the slice
+  widens the slice one ring for the next round. Tooling decides, and the
+  widening is recorded in `rounds.json`.
+- **The cleanup commit.** After a PASS: `dart fix --apply`, removal of the
+  dead code the analyzer reports, `dart format` and `dart analyze` on every
+  touched file, then the full re-grade. Only if that is green, one commit on
+  the run's branch. If the re-grade fails, nothing is committed. Never a push.
+  Drills: `harness/check-edit-mode.cmd` (stub agents, real `dart test`).
+
 ## The reviewer
 
 After the verdict is recorded, a higher-tier model reads **both** sides and
