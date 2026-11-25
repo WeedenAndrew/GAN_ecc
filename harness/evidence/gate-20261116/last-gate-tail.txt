@@ -1,0 +1,3 @@
+harness/test_sql_spec.py::test_the_round_trip_inside_nitric_start_and_not_without_the_driver PASSED [100%]
+
+====================== 149 passed in 3451.52s (0:57:31) =======================

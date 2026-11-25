@@ -18,7 +18,10 @@ function emit(id, head, from, to,    j, out, c, first) {
     if (first == "" && L[j] ~ /[^[:space:]]/ && L[j] !~ /^#+ /) first = L[j]
   }
   close(out)
-  first = substr(first, 1, 100); gsub(/[\t|]/, " ", first); gsub(/[\t|]/, " ", head)
+  # run.sh runs this under LC_ALL=C, so lengths are bytes: when the cut lands inside
+  # a UTF-8 character, drop that partial character (codex refuses invalid UTF-8).
+  if (length(first) > 100) { first = substr(first, 1, 100); sub(/[\300-\377][\200-\277]*$/, "", first) }
+  gsub(/[\t|]/, " ", first); gsub(/[\t|]/, " ", head)
   printf "%s\t%s\t%s\t%d\t%s\n", id, LABEL, head, c, first >> (D "/catalog.tsv")
   close(D "/catalog.tsv")
 }

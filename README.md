@@ -1,13 +1,15 @@
 # GAN_ecc
 
-One AI writes the code. A different AI writes the tests. Neither ever sees
+**One AI writes the code. A different AI writes the tests. Neither ever sees
 the other's work. Plain tooling, with no model involved, decides who was
-right.
+right.**
 
-That is the whole idea, built on two rules:
+GAN_ecc is a build loop for AI coding agents (Claude Code and Codex) that
+lets them build features mostly unsupervised, and pulls a human in only for
+decisions that need one. It rests on two rules:
 
-1. **Nothing grades its own work.** The thing that writes the code is not the
-   thing that checks it.
+1. **Nothing grades its own work.** The agent that writes the code is not the
+   agent that checks it.
 2. **Nothing can see what it is graded against.** The builder never sees the
    tests, so it cannot write code that merely passes them.
 
@@ -15,7 +17,35 @@ The name: a builder and a tester pulling against each other, like the two
 halves of a GAN, built on the [ECC](https://github.com/affaan-m/ecc) agent
 harness. See `NOTICE.md`.
 
----
+## What it has measured
+
+Every number below comes from a kept run in this repository, not from an
+estimate.
+
+| result | evidence |
+|---|---|
+| First real spec, built and tested blind from the spec alone: **65 passed, 0 contract, 0 behaviour** | `harness/evidence/iaa-margin-2026-10-23/` |
+| Weak tests plus wrong code once graded clean. The Gated Quest now **blocks** that case with spec anchors and a mutation score | `harness/drill.sh`, `harness/anchors.py`, `harness/mutation.py` |
+| Lean prompts ("tickets") vs the full prompts, tester cost as the CLI reports it: **−45%** on the hard spec, about **−75%** on iaa-margin (5 runs each, small samples) | `harness/evidence/wrong-tests-measure-20261028-110113/` |
+| Research runner with a shared source cache: **178,224 → 64,649 input tokens** (−64%) for the same question | `research/evidence/cache-proof7-vs-12/` |
+| Harness test gate: **149 passed** | `harness/evidence/gate-20261116/` |
+
+The runs also record what they do **not** prove. Each evidence folder has a
+README saying so.
+
+## What the loop has built
+
+19 specs across five projects, and two that are not code at all. Every spec
+is in `harness/specs/`; the loop's own plans for each project are in
+`harness/plans/`.
+
+| target | specs | what they show |
+|---|---|---|
+| **custom_Database**, a Redis-style cache | `custom-database-core` → `-structures` → `-postgres` → `-service` | one system grown spec by spec: a key-value store on Nitric, then hashes and lists, then PostgreSQL storage, then an HTTP API. It is the cache the research runner uses (below) |
+| **pairs_Tracker**, statistical-arbitrage research | `pairs-lrpairs`, `pairs-halflife-v1`, `pairs-arp-check`, `pairs-eigen-residuals`, `pairs-volume-floor`, `pairs-carry` | numerical code (regression pairs, half-life and AR(p) estimators, eigenportfolio residuals) graded in the target project's own venv |
+| **Vehicle pricing** | `iaa-margin`, `vincheck-normalize`, `ifc-vehicles` | the first real runs (65 and clean verdicts), and the rule-29 drills on a declared database |
+| **GAN_ecc itself** | `queue-core`, `huffman-prompt`, `prompt-compression-experiment`, `wordcount` | the loop building parts of its own research runner, and its own experiments |
+| **auto_Interner**, not code | `demo-gif`, `repo-audit` | the same two rules on a recorded GIF and a repository audit, graded by stdlib checkers |
 
 ## How a run works
 
@@ -58,82 +88,68 @@ harness. See `NOTICE.md`.
 
 ## The reviewer
 
-After the verdict is recorded, a final, higher-tier model reads **both**
-sides, the tests and the code, and breaks the round down: what was built,
-where the two sides read the spec differently, architectural drift, dead
-code, accumulated cruft. Its report goes to a human.
+After the verdict is recorded, a higher-tier model reads **both** sides and
+breaks the round down: where the two sides read the spec differently,
+architectural drift, dead code. Its report goes to a human, never to an agent
+still in the loop, and it does not grade: the verdict stays with tooling. It
+runs once per round from `harness/rounds.py` (`GAN_REVIEWER=0` turns it off).
 
-It may see both sides because it runs **after** grading, so it cannot change
-how either side was written. Its limit is about timing, not access. It runs
-in a fresh session that ends when the report is written, and it never runs
-mid-round. Its report is never handed to an agent still in the loop. It does
-not grade either: the verdict stays with tooling. See the `reviewer` role in
-`policy/scopes.json`.
-
-**It can resize the models, by proposal.** Based on the project's scope and
-on what the round showed, the reviewer may propose changing any role's model
-or effort: raise the tester's effort after repeated failures on one rule,
-lower effort for small clean specs, step up a tier only for large specs with
-evidence. It writes the proposal to `review/<spec>/models.proposed.sh`, one
-line per change with a reason. You apply it with
-`bash harness/models-apply.sh <file>`, which checks every line, shows the
-change and asks first. The reviewer cannot edit `models.sh` itself: that file
-is run as code by `run.sh`, so the policy only lets the reviewer write under
-`review/`.
-
-**Status: designed, not wired.** The role, its model and its proposal route
-are fixed and tested; no script runs the reviewer yet.
+It may also **propose** model changes (raise the tester's effort after
+repeated failures, lower it for small clean specs). The proposal goes to
+`review/<spec>/models.proposed.sh`, and a human applies it with
+`bash harness/models-apply.sh <file>`, which shows every change and asks
+first. The reviewer cannot edit `models.sh` itself.
 
 ## Models
 
-Every role has a pinned model and effort, chosen to be strong but
-token-efficient, in one file: `harness/models.sh`. Changing a model is one
-line there, or an environment variable at run time. Roles are bound to
-positions, not to vendors.
+Every role has a pinned model and effort in one file, `harness/models.sh`.
+Roles are bound to positions, not vendors, so changing a model is one line.
 
-| role | model | effort | why |
-|---|---|---|---|
-| builder | `gpt-6.1-sol` (Codex) | medium | OpenAI's recommended Codex model; ties GPT-6 Astra on Terminal-Bench 4.0 at one fifth of the price |
-| tester | `claude-sonnet-5-5` (Claude Code) | medium | close to Opus on the same board, at lower cost |
-| reviewer | `claude-opus-5-5` (Claude Code) | high | the higher tier, used once per round |
+| role | model | effort |
+|---|---|---|
+| builder | `gpt-6.1-sol` (Codex) | medium |
+| tester | `claude-sonnet-5-5` (Claude Code) | medium |
+| reviewer | `claude-opus-5-5` (Claude Code) | high |
 
-The two real runs below used Codex's default at the time, `gpt-6-astra`; the
-pins took effect afterwards.
+## The custom cache: token efficiency for research
 
-## A real run
+Before a spec is written, `bash research/run.sh <question-file>` runs a
+research pass. A strong model plans the brief, cheap models read the sources,
+and a strong model writes a map that ends at **YOUR CALL**: the decision goes
+back to a human. Readers are the expensive part, because each one reads whole
+papers. So they read through a cache instead of the open web.
 
-The first real spec, `harness/specs/iaa-margin`, is a vehicle-profit
-calculation for a separate project. Codex built it, Claude tested it, both
-from the spec alone, on 2026-10-23:
+**The cache is custom_Database, which this loop built** (the four specs
+above), run as a local Nitric service on PostgreSQL. `research/research_cache_mcp.py`
+puts it in front of the readers as three MCP tools:
+
+| tool | what it saves |
+|---|---|
+| `prior_findings` | answers from earlier maps, so a settled point is not researched twice |
+| `cached_fetch` | a page or PDF's extracted text, fetched once and shared by every reader (7-day TTL) |
+| `cached_chunks` | only the passages that matter: BM25 ranking over the cached text (`research/chunk_search.py`), within a fixed character budget |
+
+Readers never write to it; only the runner publishes after a run. Sources off
+the allowlist (`research/cache-allowlist.txt`) are read in memory and never
+stored, so a reader can follow a citation without the cache keeping unvetted
+pages.
+
+**Measured, same question before and after** (`research/evidence/cache-proof7-vs-12/`):
 
 ```
-  passed      65
-  contract     0   names/signatures did not line up
-  behaviour    0   ran, but the answer was wrong
-
-  VERDICT  clean. Spec-only building worked for this feature.
+  proof 7   (before)   178,224 input tokens
+  proof 12  (after)     64,649 input tokens    −64%
 ```
 
-The full evidence is in `harness/evidence/iaa-margin-2026-10-23/`: both
-sides' output, both logs, the JUnit report, and a README listing what the run
-does **not** prove. A second spec, `vincheck-normalize`, also graded clean;
-its evidence is next to it.
+Most of the cut comes from a prefetched reader: it gets its ranked passages up
+front and makes no tool calls at all. The limit is recorded too. The cut only
+applies to sources the cache may hold. Runs that leaned on off-allowlist pages
+still cost 500k–670k tokens. Along the way, a 3-second stall on every cache
+call was traced to the local Nitric dashboard rewriting a 1.2 MB history file
+on each request. It is now cleared before every run.
 
-## Running it
-
-From **Git Bash**, not PowerShell's `bash`, which is usually WSL and does not
-see Windows tools. You need `claude` and `codex` signed in, Node, and Python
-with pytest.
-
-```bash
-cd harness
-bash run.sh specs/<name>                 # one round: tester, builder, grade
-bash run.sh specs/wordcount --stub       # no agents; must print 4 / 1 / 2
-bash drill.sh drills/vincheck-normalize  # break each side on purpose
-bash quest.sh specs/<name> --dry-run     # would this run be published?
-bash quest.sh specs/<name>               # publish it, if it earned it
-```
-
+`research/test/gate.sh` runs the runner's suites before and after every change
+and reports only new failures. Details are in `research/README.md`.
 ## The Gated Quest
 
 `quest.sh` publishes a run only if it passes, and stops at the first failure:
@@ -157,95 +173,66 @@ spec's exact-half example now blocks it. Step 4 grades the tests themselves:
 the same weak tests against correct code are blocked because they catch too few
 planted bugs. `gan.py` runs both checks before it places a module on its branch.
 
-## Infrastructure from code — rule 29
+## Infrastructure from code
 
-Every agent that writes code declares the infrastructure it uses in the code
-itself: the database, queue, scheduled job, storage or secret. Nothing gets
-created any other way. In this loop:
+Every agent that writes code declares the infrastructure it uses (database,
+queue, schedule, storage, secret) in the code itself, through
+[Nitric](https://nitric.io). Nothing gets created any other way.
+`harness/ifc_check.py` blocks a build that hand-rolls infrastructure, ships an
+infrastructure file, or declares a resource the spec did not list. A spec that
+lists resources is graded with pytest running inside `nitric start`.
+`nitric up` is banned for every agent. The full rule is in
+`policy/house-rules.md`.
 
-- **Every spec has a `## Resources` section.** Each resource is listed as
-  ``- database `vehicles` — stores each price by VIN``, or the section says
-  `none`. `run.sh` refuses a spec without one before any agent runs.
-- **The builder and the tester get the same house rules with the spec.**
-  The rules are `policy/house-rules.md` plus the declaration syntax of the
-  active profile in `policy/ifc.json`.
-- **`harness/ifc_check.py` checks the build after it is written, before
-  grading.** It blocks the round, blaming the builder, if the code:
-  - contains an infrastructure file (Terraform, compose and similar);
-  - makes infrastructure by hand (opens a database, calls a cloud SDK, reads
-    a connection string);
-  - fails to declare a listed resource; or
-  - declares an unlisted one.
+## Running it
 
-  The Gated Quest checks it again at step 2a.
-- **The active profile is Nitric** (Python SDK 1.2.4), picked from a research
-  run after `harness/spikes/nitric-pytest` passed on Windows. A spec that
-  lists resources is graded with pytest running inside `nitric start`
-  (`harness/nitric_pytest.py`; Docker Desktop must be running). A `none`
-  spec stays plain pytest. `nitric up` is banned for every agent. The old
-  stand-in profile stays only so the gate's own tests can prove profile
-  switching.
-- **Prove it without models:**
-  - `python -m pytest harness/test_ifc_check.py` runs 48 unit tests, against both profiles;
-  - `bash harness/test-ifc-loop.sh` checks the refusal and the house rules
-    through `run.sh`;
-  - `bash harness/drill.sh harness/drills/ifc-vehicles` runs three builds
-    whose tests all pass, and the gate still blocks each;
-  - `bash scripts/ifc-rule-check.sh` confirms every agent file in every repo
-    carries the rule.
+From **Git Bash** on Windows (not WSL). You need `claude` and `codex` signed
+in, Node, Python with pytest, and Docker Desktop for specs that use
+resources.
 
-## Research before a spec — `research/`
+```bash
+cd harness
+bash run.sh specs/wordcount --stub       # no agents; must print 4 / 1 / 2
+bash run.sh specs/<name>                 # one round: tester, builder, grade
+bash rounds.sh specs/<name>              # several rounds with a frozen ratchet
+bash drill.sh drills/vincheck-normalize  # break each side on purpose
+bash quest.sh specs/<name> --dry-run     # would this run be published?
+```
 
-`bash research/run.sh [--pair] <question-file>` runs one whole
-`/deep-research` pass. A strong model writes the tool brief, cheap models
-read, and a strong model writes the map. With `--pair`, a second pass runs on
-the other CLI, and a fresh reader merges the two blind. It stops at YOUR
-CALL, and each map's concepts go into a small index that the next run reads.
-How it works, its models and its stub suite are in `research/README.md`.
+## Honest limits
 
-**Planned next, not built:** one layer over research → `/grill-me` → this
-loop → the Gated Quest, from "what do I want" to a pushed branch.
-
-## What is not built
-
-- **The reviewer.** Designed and its model pinned; not yet run by any script
-  (GAN_ecc's Finish DoD, box 3).
-- **Container isolation.** The ranked options are in the author's notes.
-
-*(Updated 2026-11-12, pruning audit F02: "more than one round" was listed
-here, but the round loop is built: `harness/rounds.sh` / `rounds.py`, with
-`harness/drill-rounds.sh` as its proof, 104 passed on 2026-11-12.)*
+- **No container isolation yet.** Each side runs in its own process and empty
+  folder, with file tools off and a scope-guard hook, not in a sandboxed
+  container.
+- **The cache lives in a sibling repository.** The research tools import
+  `custom_Database` from a folder next to this one.
+- **Built for one machine.** Windows and Git Bash, with personal model
+  subscriptions. It has not been packaged for anyone else.
+- **Built with AI agents.** The design, the rules and the review of every
+  change are the author's. Much of the code was written through this loop
+  and the agents it runs.
 
 ## Repository map
 
 ```
-harness/run.sh         one round
-harness/models.sh      which model fills each role
-harness/models-apply.sh  apply a reviewer's model proposal, after you see it
-harness/classify.py    the three-way verdict and contract blame
-harness/quest.sh       the Gated Quest
-harness/drill.sh       deliberate breaks, one side at a time
-harness/specs/         specs; run/ output is not tracked
-harness/evidence/      kept runs, each with its own README
-harness/drills/        the canned breaks
-policy/scopes.json     who may read and write what (data)
-scripts/scope-guard.js the hook that enforces it (code)
-docs/archive/          the earlier plan-README and design history
-research/run.sh        one /deep-research run: brief, workers, map, pair, reader
-research/models.sh     which model fills each research stage
-research/concepts.md   the concept index each finished map adds to
-research/test/stubs.sh proves the research DoD boxes 1–4 with stand-in CLIs
+harness/run.sh          one round
+harness/rounds.sh       several rounds with a frozen ratchet
+harness/classify.py     the three-way verdict and contract blame
+harness/reviewer.py     the post-verdict reviewer
+harness/quest.sh        the Gated Quest
+harness/drill.sh        deliberate breaks, one side at a time
+harness/models.sh       which model fills each role
+harness/specs/          specs (run output is not tracked)
+harness/evidence/       kept runs, each with its own README
+policy/scopes.json      who may read and write what
+scripts/scope-guard.js  the hook that enforces it
+research/run.sh         one research pass: brief, readers, map
+research/research_cache_mcp.py  the cache's MCP tools for readers
+research/chunk_search.py        BM25 passage ranking
+research/questions/     the questions the runner has been asked
+research/evidence/      kept research runs, including the cache proof
+research/test/gate.sh   the research test gate
+docs/                   design history and build-session rules
 ```
 
 MIT licensed. See `LICENSE` and `NOTICE.md`.
-
-## Build sessions and the scope guard (Andrew, 2026-11-14)
-
-The scope guard (`scripts/scope-guard.js`, `policy/scopes.json`, loaded by
-`.claude/settings.json`) governs the round loop's own agents: the generator,
-verifier, grader and reviewer. A build session that Andrew starts himself to
-change the harness is not one of them. He starts it in
-`C:\Users\andre\Desktop\projects`, outside GAN_ecc, where the guard is not
-loaded. Such a session never sets `GAN_ROLE`, and never edits `policy/`,
-`scripts/scope-guard*.js`, `.claude/` or `hooks/`. Andrew checks every commit
-it makes (`git show --stat`) for those paths before it is pushed.

@@ -35,3 +35,12 @@ harness/.tandem/
 
 # Token-Ledger: tiktoken's vocabulary, downloaded once per machine (harness/ledger.py)
 harness/.tiktoken-cache/
+
+# Working folders: things moved aside instead of deleted, never published
+_to_delete/
+research/_to_delete/
+
+# The handoff job queue: per-job prompts, Codex logs and the author's signed
+# approvals. Kept on the author's machine; the watcher itself is published.
+research/handoffs/
+research/signed-data-runs.txt

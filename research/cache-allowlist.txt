@@ -1,0 +1,17 @@
+# Public documentation and research hosts; www aliases allowed. No other subdomains.
+docs.python.org
+nber.org
+bis.org
+arxiv.org
+federalreserve.gov
+stern.nyu.edu
+w4.stern.nyu.edu
+pages.stern.nyu.edu
+summerhavenim.com
+cmegroup.com
+docs.cdp.coinbase.com
+docs.kraken.com
+raw.githubusercontent.com
+github.com
+pypi.org
+iana.org

@@ -1,0 +1,23 @@
+01:38:43 question=/c/Users/andre/Desktop/projects/GAN_ecc/research/runs/cache-proof7-20261120-013841/asked.md pair=0 out=/c/Users/andre/Desktop/projects/GAN_ecc/research/runs/cache-proof7-20261120-013841
+01:38:43 tool=fetch python=C:\Users\andre\AppData\Local\Python\pythoncore-3.15-64\python.exe (workers only)
+01:38:43 pinned source=https://w4.stern.nyu.edu/facdir/lpederse/papers/Carry.pdf
+01:38:49 queue: 
+01:38:54 cache=on (workers only)
+01:38:54 sources=0 sections=0 chars=0 section_cap=12000 worker_cap=30000
+01:38:55 prior_rows=20
+01:38:55 numbered_questions=2
+01:39:32 usage stage=planner in=22799 cached=13696 out=1535 searches=0 pages=0 finds=0 mcp=0
+01:39:32 stage=planner cli=codex model=gpt-6-astra effort=medium web rc=0 secs=37
+01:39:32 workers=2
+01:39:32 coverage: owned=0 not_needed=0 of 0; numbered questions with a worker=2 of 2
+01:39:33 pinned reader worker-a1 source=https://w4.stern.nyu.edu/facdir/lpederse/papers/Carry.pdf
+01:39:33 pinned reader worker-a2 source=https://w4.stern.nyu.edu/facdir/lpederse/papers/Carry.pdf
+01:39:49 usage stage=worker-a1-read1 in=57306 cached=50560 out=269 searches=0 pages=0 finds=0 mcp=1
+01:39:50 stage=worker-a1-read1 cli=codex model=gpt-6-luna effort=low noweb rc=0 secs=17
+01:39:58 usage stage=worker-a2-read1 in=76379 cached=69504 out=303 searches=0 pages=0 finds=0 mcp=2
+01:39:58 stage=worker-a2-read1 cli=codex model=gpt-6-luna effort=low noweb rc=0 secs=25
+01:40:31 usage stage=synth-a in=21740 cached=13696 out=1322 searches=0 pages=0 finds=0 mcp=0
+01:40:31 stage=synth-a cli=codex model=gpt-6-astra effort=medium noweb rc=0 secs=33
+01:40:31 usage total stages=4 in=178224 cached=147456 out=3429 searches=0 pages=0 finds=0 mcp=3
+cache published: 2
+01:44:07 concepts_indexed=3

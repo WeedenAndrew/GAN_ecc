@@ -24,6 +24,9 @@
 #   watch.exit   run.sh's exit code; written last, so it means "finished"
 # research/runs/_watch.alive is rewritten every few seconds while this runs.
 # research/runs/_watch.log gets one line per run.
+# After a run that wrote a map, trail.sh queues ONE follow-up on its RECOMMENDED
+# route (research trailing; a follow-up is never followed again; a question opts
+# out with a line "trail: no"; RESEARCH_TRAIL=0 turns it off, as the tests do).
 # Exit: 0 stopped normally · 2 usage · 4 another watcher is already running.
 
 set -uo pipefail
@@ -68,6 +71,10 @@ run_one() {  # a question file in the inbox
   bash "$HERE/run.sh" $PAIRFLAG --out "$out" "$out/asked.md" 2>&1 | tee "$out/watch.log"
   rc=${PIPESTATUS[0]}
   printf '%s | %s | %s | exit %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$name" "$out" "$rc" >> "$WLOG"
+  if [ "$rc" = 0 ] && [ "${RESEARCH_TRAIL:-1}" = 1 ]; then   # research trailing: one follow-up per map
+    local t; t="$(bash "$HERE/trail.sh" "$out" "$INBOX" 2>&1)"
+    printf '%s\n' "$t" >> "$out/watch.log"; say "$t"
+  fi
   printf '%s\n' "$rc" > "$out/watch.exit"
   say "$name finished, exit $rc"
 }

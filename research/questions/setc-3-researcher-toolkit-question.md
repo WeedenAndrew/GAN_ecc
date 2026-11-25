@@ -1,0 +1,21 @@
+# Set C3: which tools should Andrew's deep researcher switch on first, wired exactly, and how would he measure that each one helped?
+
+Andrew, 2026-11-18 00:12: "we can run another one for tools for the deep researcher". His research runner (`GAN_ecc/research/`, README attached) is Codex-only: one planner (gpt-6-astra, high), up to 4 workers (gpt-6-luna, low, built-in web search and page fetch) and one overview (gpt-6-astra, high), each in an empty folder in a read-only sandbox, run by `codex exec` from Git Bash on Windows 11. As of tonight each run logs its tokens per stage and every search query and page it opened (`run.log`, `sources.tsv`), and the planner must give every numbered question a worker. Sets C and C2 (C2's map and follow-up attached) and data run 1 (attached) found: MCP Fetch ranked first, but it needs uv, which is not installed; SEC's data.sec.gov API needs a declared User-Agent; FRED's API needs a key; OpenAlex and Unpaywall find open-access papers, but Unpaywall wants an email, and Andrew's email must not be sent to any outside service without his say-so; the built-in tools read 10-K HTML, free working-paper PDFs and the NYMEX rulebook, but failed on data.sec.gov JSON and FRED CSV. npm and Node are installed; Python is installed; Git Bash has perl. He works alone and prefers free tools.
+
+**Hard limit:** open, download or compute no market data or data series. Install and run nothing. Describe each tool from its own repository, licence, documentation and issue tracker, with the date each was read.
+
+What to answer:
+
+1. **Fetch without uv.** MCP fetch servers that install through npm or pip instead of uv (or uv's own Windows install without admin rights), each with maintainer, licence, last release, what it returns for JSON, CSV, PDF and HTML, robots.txt and User-Agent handling, and known Windows issues. Give the exact `codex exec -c 'mcp_servers.<name>...'` settings that switch one on for research workers only, leaving the user-wide Codex config (which the GAN harness also reads) untouched, and how tool approval behaves for MCP calls under `codex exec` in a read-only sandbox.
+2. **A paper pipeline.** From a topic to quotable text: OpenAlex (or Semantic Scholar, Crossref, CORE) to find the paper, an open-access copy without sending an email, and PDF to text. Which steps a worker can do itself through a tool, and which are better done by the script before the workers start (a pre-fetch step that saves text beside the question, like a `file:` line), with each API's rate limits and terms.
+3. **Script-side pre-fetch.** A `url:` line in the question that the runner fetches before any agent runs, saved as a source section: what it would need (User-Agent for SEC, keys kept out of question files and logs, a cache shared across runs, size caps), what it does to isolation between runs and to the signed-data-run rule, and which failures it fixes that a worker tool would not.
+4. **Measuring a tool.** With per-stage tokens and `sources.tsv` now logged, the metrics that show a tool helped (for example tokens per primary source, the share of the map's claims with a primary URL, the count of [unverified] tags, pages that failed to open), and a fair before-and-after test on one fixed question, with how many runs it needs given that runs vary.
+5. **Safety.** Prompt injection through fetched pages and PDFs reaching workers and the overview; per-server tool allowlists (`enabled_tools`); network reach; secrets in logs; and a minimal safe setup for each tool in the top three.
+6. **Ranking.** At most six tools or changes, ranked by value per unit of setup cost and risk, with the first three to switch on, the exact config or install for each, a smoke test that touches no market data, and how to undo it.
+
+Out of scope: trading, markets, prices; installing or running anything.
+
+file: C:/Users/andre/Desktop/projects/GAN_ecc/research/README.md
+file: C:/Users/andre/Desktop/projects/~~vaults~~/engineering_Journal/Misc/SetC2-Retrieval-And-Depth.md
+file: C:/Users/andre/Desktop/projects/~~vaults~~/engineering_Journal/Misc/SetC2-Retrieval-And-Depth-Followup.md
+file: C:/Users/andre/Desktop/projects/~~vaults~~/engineering_Journal/Misc/DataRun-1-Tool-Trial.md

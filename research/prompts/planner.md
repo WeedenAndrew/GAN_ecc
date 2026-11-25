@@ -24,13 +24,20 @@ below, owns a share of the files, and gets 3 to 6 questions.
 Directly under each worker's heading, write one line naming the sections it
 owns, using the ids from CATALOG:
 `- **Owns:** F1.S2, F1.S3, F3.*`
+On the next line, name the numbered questions in QUESTION that this worker
+answers (the items that start "1.", "2.", ... at the start of a line):
+`- **Answers:** 1, 4`
+Every numbered question is named on at least one worker's Answers line; a
+question that needs two workers is named on both. Write `- **Answers:** (none)`
+if QUESTION has no numbered questions. The script checks this too.
+
 A worker reads its owned sections in full, and no other worker sees them. So
 give each worker the sections its vectors need. GROUND and GATES usually own
 the plans and handoffs; COST and SOURCES own the money and asset parts.
 
 Ownership rules. The script checks them and sends the brief back if any fail:
 - Every section in CATALOG is owned by exactly one worker, or is listed
-  under "Sections not needed".
+  under "Sections not needed", never both. Worker-to-worker overlap is invalid.
 - `F3.*` means every section of file 3. `F2.S6` covers all of its parts
   (`F2.S6.1`, `F2.S6.2`, ...).
 - The sections one worker owns total at most the per-worker cap, in the
@@ -70,7 +77,11 @@ Vectors that do not apply, one line each, with the reason.
 Sections no worker should read, one line each with the reason, for example
 `- F2.S9 — changelog, nothing about this task`. Use this rarely. When in
 doubt, give the section to a worker. Write `(none)` if every section is
-owned.
+owned. Put only excluded IDs before the reason; use ` — ` to separate it.
+An ID mentioned in the reason is only a reference (for example,
+`- F2.S2 — duplicates F1.S2, which Worker A owns`). Do not exclude F1.S2
+in that example. If an owned section is also explicitly excluded, the
+script keeps its worker assignment and logs the dropped exclusion.
 
 ## Return format, for every worker
 Copy this block verbatim:
