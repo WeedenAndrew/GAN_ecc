@@ -26,6 +26,16 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=models.sh
 source "$HERE/models.sh"
+# A machine's temporary pins (models.local.sh, gitignored) override models.sh; the test gate sets
+# RESEARCH_IGNORE_LOCAL=1 so the suites always check the shipped pins.
+if [ "${RESEARCH_IGNORE_LOCAL:-0}" != 1 ] && [ -f "$HERE/models.local.sh" ]; then
+  # shellcheck source=/dev/null
+  source "$HERE/models.local.sh"
+fi
+# 2026-11-26: one pass. Pins without pass-b lines (models.sh, models.local.sh) give pass b pass a's
+# pins, so --pair always falls back to one pass. A pins file that sets them (test/pair-pins.sh) wins.
+: "${WORKER_B_CLI:=$WORKER_A_CLI}" "${WORKER_B_MODEL:=$WORKER_A_MODEL}" "${WORKER_B_EFFORT:=$WORKER_A_EFFORT}"
+: "${SYNTH_B_CLI:=$SYNTH_A_CLI}" "${SYNTH_B_MODEL:=$SYNTH_A_MODEL}" "${SYNTH_B_EFFORT:=$SYNTH_A_EFFORT}"
 INDEX="${RESEARCH_INDEX:-$HERE/concepts.md}"
 SECTION_CAP="${RESEARCH_SECTION_CAP:-12000}"   # max chars per section; longer ones are cut again
 WORKER_CAP="${RESEARCH_WORKER_CAP:-30000}"     # max chars of sections one worker may own
@@ -301,6 +311,7 @@ if [ "${RESEARCH_NITRIC_HISTORY_CLEAR:-1}" != 0 ] && [ "${RESEARCH_CACHE:-1}" !=
   else log "nitric history clear failed (run continues): curl exit $nh_rc, http ${nh_code:-none}"; fi
 fi
 CACHE_ON=0 CACHE_ARGS=()
+CLAUDE_MCP="" CLAUDE_CACHE_TOOLS=""  # set here, before the cache block (a later reset blanked them until 2026-11-26)
 CACHE_STATUS='disabled or cache runtime missing'
 CACHE_HELPER="$HERE/../../custom_Database/tools/cache_helper.py"
 if [ "${RESEARCH_CACHE:-1}" != 0 ] && [ "$DATARUN" = 0 ] && [ -n "$RESEARCH_PY" ] && [ -f "$CACHE_HELPER" ] && [ -f "$HERE/research_cache_mcp.py" ]; then
@@ -323,6 +334,12 @@ if [ "${RESEARCH_CACHE:-1}" != 0 ] && [ "$DATARUN" = 0 ] && [ -n "$RESEARCH_PY" 
       -c "mcp_servers.research_cache.enabled_tools=[\"prior_findings\",\"cached_fetch\"$CHUNK_TOOL]"
       -c 'mcp_servers.research_cache.default_tools_approval_mode="approve"')
     CACHE_ON=1; log 'cache=on (workers only)'
+    # 2026-11-26: claude workers get the same research_cache server, as an --mcp-config file
+    # (before this they ran with --strict-mcp-config and no config, so no cache tools at all).
+    CLAUDE_MCP="$OUT/claude-mcp.json"
+    "$RESEARCH_PY" "$HERE/research_cache_mcp.py" claude-config "$RESEARCH_PY" "$CACHE_SCRIPT" > "$CLAUDE_MCP"
+    CLAUDE_CACHE_TOOLS="mcp__research_cache__prior_findings mcp__research_cache__cached_fetch"
+    [ -z "$CHUNK_TOOL" ] || CLAUDE_CACHE_TOOLS+=" mcp__research_cache__cached_chunks"
   fi
   [ "$CACHE_ON" = 1 ] || log "cache skipped: $CACHE_STATUS"
 fi
@@ -442,6 +459,31 @@ usage_total() {  # run.log -> one line summing every stage
 # ---------- one agent call ----------
 NOFILE="Read Write Edit Bash Glob Grep NotebookEdit Agent Task"
 STAGE_NOTOOLS=0  # cache-fix 8A: 1 only inside a prefetched reader's subshell (no tools at all)
+# One claude call: --output-format json, then the answer to answer.md and its tokens to CLAUDE_USAGE
+# (claude_usage.py; non-JSON output, as from a stub, passes through as the answer).
+# 2026-11-26 (Andrew: "build one through 4"): lean claude calls. Every call carried Claude Code's own
+# system prompt, tool list and skills (~70k tokens before the brief). A short system prompt, only the
+# built-in tools the stage uses (--tools) and no skills cut that. A claude that lacks one of these
+# flags exits at once, and the preflight below stops the run before any spend.
+# (No `claude --help` probe: the stub suites count every claude call.) RESEARCH_CLAUDE_LEAN=0 turns it off.
+CLAUDE_LEAN=() CLAUDE_HAS_TOOLS=1
+[ "${RESEARCH_CLAUDE_LEAN:-1}" = 1 ] && CLAUDE_LEAN=(--system-prompt "You are one stage of a research script. Do exactly what the user message says, using only the tools you have. Answer in the format it asks for." --disable-slash-commands)
+lean_tools() {  # BUILTINS (comma list, may be empty) -> --tools args when supported
+  [ "${#CLAUDE_LEAN[@]}" -gt 0 ] && [ "$CLAUDE_HAS_TOOLS" = 1 ] && printf '%s\0%s\0' --tools "$1"
+}
+claude_run() {  # DIR ARGS... ; prompt on stdin
+  local d=$1 r; shift
+  # ENABLE_TOOL_SEARCH=false: Claude Code otherwise defers MCP tools and WebFetch behind ToolSearch,
+  # which the worker brief rules out (setb-docs-pass-claude-cache-20261126: no worker could load them).
+  (cd "$d/cwd" && ENABLE_TOOL_SEARCH="${RESEARCH_CLAUDE_TOOL_SEARCH:-false}" "$CLAUDE_BIN" -p --output-format json "${CLAUDE_LEAN[@]}" "$@") > "$d/claude.json" 2> "$d/err"; r=$?
+  CLAUDE_USAGE=""
+  if [ -n "${RESEARCH_PY:-}" ]; then
+    CLAUDE_USAGE="$("$RESEARCH_PY" "$HERE/claude_usage.py" "$d/claude.json" "$d/answer.md" 2>> "$d/err")" || { [ "$r" = 0 ] && r=1; }
+  else
+    cp "$d/claude.json" "$d/answer.md"
+  fi
+  return $r
+}
 run_stage() {  # NAME CLI MODEL EFFORT web|noweb PARENT ; prompt on stdin -> answer on stdout
   # The agent runs in $dir/cwd, which is empty. Its answer and stderr are
   # captured beside it in $dir, never inside the folder the agent can see.
@@ -450,22 +492,34 @@ run_stage() {  # NAME CLI MODEL EFFORT web|noweb PARENT ; prompt on stdin -> ans
   say "$name running ($cli $model, $effort effort)..."
   case "$cli" in
     claude)
+      local cc=() ct="" lt=()
+      # Claude workers read through the research cache, as codex workers do (not scouts; not a
+      # prefetched reader, which gets no tools at all).
+      case "$name" in *-scout) ;; worker-*) if [ "$CACHE_ON" = 1 ] && [ "$STAGE_NOTOOLS" != 1 ] && [ -s "$CLAUDE_MCP" ]; then
+        cc=(--mcp-config "$CLAUDE_MCP"); ct="$CLAUDE_CACHE_TOOLS"; fi ;; esac
       if [[ "$name" = *-scout ]]; then
-        (cd "$dir/cwd" && "$CLAUDE_BIN" -p --model "$model" --effort "$effort" --strict-mcp-config \
-          --allowedTools WebSearch --disallowedTools $NOFILE WebFetch) > "$dir/answer.md" 2> "$dir/err"
+        mapfile -d '' lt < <(lean_tools WebSearch)
+        claude_run "$dir" --model "$model" --effort "$effort" --strict-mcp-config "${lt[@]}" \
+          --allowedTools WebSearch --disallowedTools $NOFILE WebFetch
       elif [[ "$name" = worker-*-read[0-9]* ]] && [ "$STAGE_NOTOOLS" = 1 ]; then  # 8A: prefetched, no tools
-        (cd "$dir/cwd" && "$CLAUDE_BIN" -p --model "$model" --effort "$effort" --strict-mcp-config \
-          --disallowedTools $NOFILE WebSearch WebFetch) > "$dir/answer.md" 2> "$dir/err"
+        mapfile -d '' lt < <(lean_tools "")
+        claude_run "$dir" --model "$model" --effort "$effort" --strict-mcp-config "${lt[@]}" \
+          --disallowedTools $NOFILE WebSearch WebFetch
       elif [[ "$name" = worker-*-read[0-9]* ]]; then
-        (cd "$dir/cwd" && "$CLAUDE_BIN" -p --model "$model" --effort "$effort" --strict-mcp-config \
-          --allowedTools WebFetch --disallowedTools $NOFILE WebSearch) > "$dir/answer.md" 2> "$dir/err"
+        mapfile -d '' lt < <(lean_tools WebFetch)
+        claude_run "$dir" --model "$model" --effort "$effort" --strict-mcp-config "${cc[@]}" "${lt[@]}" \
+          --allowedTools WebFetch $ct --disallowedTools $NOFILE WebSearch
       elif [ "$web" = web ]; then
-        (cd "$dir/cwd" && "$CLAUDE_BIN" -p --model "$model" --effort "$effort" --strict-mcp-config \
-          --allowedTools WebSearch WebFetch --disallowedTools $NOFILE) > "$dir/answer.md" 2> "$dir/err"
+        mapfile -d '' lt < <(lean_tools WebSearch,WebFetch)
+        claude_run "$dir" --model "$model" --effort "$effort" --strict-mcp-config "${cc[@]}" "${lt[@]}" \
+          --allowedTools WebSearch WebFetch $ct --disallowedTools $NOFILE
       else
-        (cd "$dir/cwd" && "$CLAUDE_BIN" -p --model "$model" --effort "$effort" --strict-mcp-config \
-          --disallowedTools $NOFILE WebSearch WebFetch) > "$dir/answer.md" 2> "$dir/err"
-      fi; rc=$? ;;
+        mapfile -d '' lt < <(lean_tools "")
+        claude_run "$dir" --model "$model" --effort "$effort" --strict-mcp-config "${cc[@]}" "${lt[@]}" \
+          ${ct:+--allowedTools $ct} --disallowedTools $NOFILE WebSearch WebFetch
+      fi; rc=$?
+      USAGE="$CLAUDE_USAGE"
+      [ -n "$USAGE" ] && log "usage stage=$name $USAGE" ;;
     codex)
       local search=() extra=(); [ "$web" = web ] && search=(--search)
       # cache-fix 8A: a prefetched reader gets no MCP server and no web search; its passages are in the prompt.
@@ -919,11 +973,58 @@ check_brief() {  # prints one problem per line; empty means the brief is valid
     }' "$WORK/questions.tsv" "$WORK/brief.txt"
 }
 plan() {  # STAGE INPUT -> sets BRIEF, N; returns problems in $WORK/problems
+  if [ "$1" = planner ] && reuse_plan "$2"; then
+    split_brief; check_brief > "$WORK/problems"
+    if [ -s "$WORK/problems" ]; then log "reused plan rejected: $(tr '\n' ';' < "$WORK/problems"), planner runs"; PLAN_REUSED=0; else
+      while IFS= read -r note; do log "$note"; done < "$WORK/brief-notes"; return 0; fi
+  fi
   BRIEF="$(run_stage "$1" "$PLANNER_CLI" "$PLANNER_MODEL" "$PLANNER_EFFORT" web "$WORK" < "$2" 2> "$WORK/$1.err")" \
     || fail "$1" "$(cat "$WORK/$1.err")"
   split_brief; check_brief > "$WORK/problems"
   while IFS= read -r note; do log "$note"; done < "$WORK/brief-notes"
+  if [ "$1" = planner ] && [ ! -s "$WORK/problems" ] && mkdir -p "$PLAN_DIR" 2>/dev/null; then
+    printf '%s\n' "$BRIEF" > "$PLAN_DIR/$(sha256sum < "$2" | cut -c1-64).md" || true
+  fi
 }
+# 2026-11-26 (Andrew: "build one through 4"), plan reuse. A question with a line
+#   reuse-plan: <run folder under research/runs>   reuses that run's brief.md
+#   reuse-plan: auto                               reuses the brief saved for an identical planner input
+# and skips the planner. A reused brief still goes through check_brief; if it fails, the planner runs.
+# Without the line nothing changes. Every accepted first brief is saved in runs/_plans/<sha>.md.
+PLAN_DIR="${RESEARCH_PLAN_DIR:-$HERE/runs/_plans}" PLAN_REUSED=0
+reuse_plan() {  # INPUT -> 0 with BRIEF set when a saved brief applies
+  local from src=""
+  from="$(sed -n 's/^reuse-plan:[[:space:]]*\([A-Za-z0-9._-]*\)[[:space:]]*$/\1/p' "$Q" | head -1)"
+  [ -n "$from" ] || return 1
+  if [ "$from" = auto ]; then src="$PLAN_DIR/$(sha256sum < "$1" | cut -c1-64).md"
+  else src="$HERE/runs/$from/brief.md"; fi
+  [ -s "$src" ] || { log "plan reuse: nothing at $src, planner runs"; return 1; }
+  BRIEF="$(cat "$src")"; PLAN_REUSED=1; log "plan reused from $src (planner skipped)"; say "planner skipped: plan reused from $(basename "$(dirname "$src")")/$(basename "$src")"
+}
+# 2026-11-26 (Andrew: "park it and tell me"), Claude preflight. Before any planner or worker spend,
+# one tiny call on the worker model with a reader's exact flags must show the research_cache server
+# connected, its tools listed and one prior_findings call answered. If not, the run is parked:
+# PARKED + FAILED written, nothing else runs. A question line "preflight-only: yes" stops after it.
+# RESEARCH_CLAUDE_PREFLIGHT=0 skips it.
+if [ "$WORKER_A_CLI" = claude ] && [ "$CACHE_ON" = 1 ] && [ "${RESEARCH_CLAUDE_PREFLIGHT:-1}" = 1 ] && [ -n "${RESEARCH_PY:-}" ]; then
+  pd="$(mktemp -d "$WORK/preflight.XXXX")"; mkdir "$pd/cwd"; t0=$(date +%s)
+  say "preflight: checking the research cache reaches a $WORKER_A_MODEL worker..."
+  mapfile -d '' lt < <(lean_tools WebFetch)
+  printf 'Call the tool mcp__research_cache__prior_findings exactly once, with the query "preflight check". Call nothing else. Then reply with the single word DONE.\n' | \
+    (cd "$pd/cwd" && ENABLE_TOOL_SEARCH="${RESEARCH_CLAUDE_TOOL_SEARCH:-false}" "$CLAUDE_BIN" -p --output-format stream-json --verbose \
+      "${CLAUDE_LEAN[@]}" --model "$WORKER_A_MODEL" --effort low --strict-mcp-config --mcp-config "$CLAUDE_MCP" "${lt[@]}" \
+      --allowedTools WebFetch $CLAUDE_CACHE_TOOLS --disallowedTools $NOFILE WebSearch) > "$pd/stream.jsonl" 2> "$pd/err"
+  cp "$pd/stream.jsonl" "$OUT/preflight.jsonl" 2>/dev/null; cp "$pd/err" "$OUT/preflight.err" 2>/dev/null
+  PF="$("$RESEARCH_PY" "$HERE/claude_preflight.py" "$OUT/preflight.jsonl" $CLAUDE_CACHE_TOOLS 2>&1)"; pf_rc=$?
+  log "preflight $PF secs=$(( $(date +%s) - t0 ))"; say "preflight: $PF"
+  if [ "$pf_rc" != 0 ]; then
+    printf 'parked %s: Claude workers cannot reach the research cache.\n%s\nstderr: %s\n' "$(date '+%Y-%m-%d %H:%M')" "$PF" "$(tail -c 400 "$pd/err" | tr '\n' ' ')" > "$OUT/PARKED"
+    fail preflight "parked: $PF"
+  fi
+  if grep -qiE '^preflight-only:[[:space:]]*yes[[:space:]]*$' "$Q"; then
+    cp "$LOGF" "$OUT/run.log"; echo "PREFLIGHT OK: $PF"; exit 0
+  fi
+fi
 plan planner "$WORK/planner.in"
 if [ -s "$WORK/problems" ]; then
   log "brief rejected: $(tr '\n' ';' < "$WORK/problems")"

@@ -8,6 +8,9 @@
 #     which hung cache-pivot-stubs); reads "label: P/T" summaries as well as "RESULT:" lines;
 #     takes the unit-test count from "Ran N tests" only.
 set -uo pipefail
+# The gate always tests the shipped models.sh, never a machine's temporary models.local.sh.
+export RESEARCH_IGNORE_LOCAL=1
+export RESEARCH_CLAUDE_PREFLIGHT=0  # stub claudes print no stream-json init; the preflight is proven on the PC instead
 HERE="$(cd "$(dirname "$0")/.." && pwd)"; cd "$HERE"
 LABEL="${1:?baseline or after}"; PART="${2:-part}"
 OUT="$HERE/_to_delete/scratch/gate-$PART-$LABEL"
@@ -18,8 +21,9 @@ PY=""; for c in "${PYTHON:-}" "py -3" python3; do [ -n "$c" ] && $c -c 'import s
 printf 'suite | passed | failed\n'
 for s in ${GATE_SUITES:-stubs watch-stubs cache-pivot-stubs cache-watcher-stubs cache-wiring-stubs handoff-watch-stubs}; do
   case "$s" in stubs|watch-stubs) pre=("${OLDENV[@]}") ;; *) pre=(env) ;; esac
-  "${pre[@]}" timeout "$T" bash "test/$s.sh" > "$OUT/$s.log" 2>&1; rc=$?
-  [ "$rc" = 124 ] && echo "  FAIL $s: timed out after ${T}s" >> "$OUT/$s.log"
+  st="$T"; [ "$s" = cache-wiring-stubs ] && st="${GATE_TIMEOUT_WIRING:-1800}"   # 118 checks took ~810s of 900 on 2026-11-25
+  "${pre[@]}" timeout "$st" bash "test/$s.sh" > "$OUT/$s.log" 2>&1; rc=$?
+  [ "$rc" = 124 ] && echo "  FAIL $s: timed out after ${st}s" >> "$OUT/$s.log"
   r="$(grep -E '^RESULT: [0-9]+ passed, [0-9]+ failed' "$OUT/$s.log" | tail -1)"
   if [ -n "$r" ]; then p="$(sed -E 's/^RESULT: ([0-9]+) passed.*/\1/' <<<"$r")"; f="$(sed -E 's/.* ([0-9]+) failed.*/\1/' <<<"$r")"
   else r="$(grep -E ': [0-9]+/[0-9]+' "$OUT/$s.log" | tail -1)"

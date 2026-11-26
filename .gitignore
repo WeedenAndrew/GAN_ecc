@@ -44,3 +44,11 @@ research/_to_delete/
 # approvals. Kept on the author's machine; the watcher itself is published.
 research/handoffs/
 research/signed-data-runs.txt
+
+# Universal watcher: its venv and live state (heartbeat, append-only log)
+watcher/.venv/
+watcher/state/
+
+# research runner: a machine's temporary model pins
+research/models.local.sh
+harness/plan-queues/

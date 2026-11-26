@@ -1160,6 +1160,14 @@ def main():
     if len(sys.argv) > 1 and sys.argv[1] == 'backfill':
         print(json.dumps(backfill(Path(sys.argv[2]))))
         return
+    if len(sys.argv) > 3 and sys.argv[1] == 'claude-config':
+        # The same server and environment codex workers get through -c mcp_servers.research_cache.*,
+        # as an --mcp-config file for claude workers: claude-config PYTHON SCRIPT
+        names = ['RESEARCH_CACHE_IPV4', 'RESEARCH_CACHE_CALL_TIMEOUT', 'RESEARCH_CACHE_ALLOWLIST', 'RESEARCH_CACHE_NO_DATA', 'RESEARCH_CACHE_TOPICS', 'RESEARCH_CACHE_BATCH', 'RESEARCH_CACHE_BATCH_BYTES', 'RESEARCH_CACHE_LOOKUP_TIMEOUT', 'RESEARCH_FINDINGS_CANDIDATES', 'RESEARCH_FINDINGS_READ_SECONDS', 'RESEARCH_CHUNKS', 'PYTHONIOENCODING', 'RESEARCH_CACHE_URLS', 'RESEARCH_CACHE_SPOOL', 'CACHE_URL', 'CACHE_LEDGER', 'CACHE_TIMEOUT', 'CACHE_ERROR_BODY']
+        print(json.dumps({'mcpServers': {'research_cache': {
+            'command': sys.argv[2], 'args': [sys.argv[3]],
+            'env': {name: os.environ[name] for name in names if name in os.environ}}}}))
+        return
     if len(sys.argv) > 1 and sys.argv[1] == 'config-env':
         names = ['RESEARCH_CACHE_IPV4', 'RESEARCH_CACHE_CALL_TIMEOUT', 'RESEARCH_CACHE_ALLOWLIST', 'RESEARCH_CACHE_NO_DATA', 'RESEARCH_CACHE_TOPICS', 'RESEARCH_CACHE_BATCH', 'RESEARCH_CACHE_BATCH_BYTES', 'RESEARCH_CACHE_LOOKUP_TIMEOUT', 'RESEARCH_FINDINGS_CANDIDATES', 'RESEARCH_FINDINGS_READ_SECONDS', 'RESEARCH_CHUNKS', 'PYTHONIOENCODING', 'RESEARCH_CACHE_URLS', 'RESEARCH_CACHE_SPOOL', 'CACHE_URL', 'CACHE_LEDGER', 'CACHE_TIMEOUT', 'CACHE_ERROR_BODY']
         print('{' + ','.join(name + '=' + json.dumps(os.environ[name]) for name in names if name in os.environ) + '}')

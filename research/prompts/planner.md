@@ -17,9 +17,18 @@ else:
 One line, in the asker's own words from QUESTION.
 
 ## Worker briefs
-Two to four workers. Each one is a heading of the form
-`### Worker <letter> — <vectors>`. It covers a cluster of the eleven vectors
-below, owns a share of the files, and gets 3 to 6 questions.
+Three to six workers; three is the default. Workers run in parallel and never
+see each other's work, so split the task into parts that do not overlap and
+together cover it all (mutually exclusive, collectively exhaustive):
+- If QUESTION has independent parts (numbered questions on different subjects,
+  separate entities, regions or options to compare), give each part its own
+  worker, up to six.
+- Otherwise split by the vectors below, three workers by default.
+- One narrow factual question needs no more than the default.
+Each worker is a heading of the form `### Worker <letter> — <vectors>`. It
+covers a cluster of the eleven vectors below, owns a share of the files, and
+gets 3 to 6 questions. Every one of the eleven vectors is still assigned or
+listed as not applicable, however the task is split.
 
 Directly under each worker's heading, write one line naming the sections it
 owns, using the ids from CATALOG:

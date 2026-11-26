@@ -198,3 +198,33 @@ Hand over the two paths and resulting spec only after the checker exits
 0. If execution is unavailable or a refusal remains, retain the draft
 and transcript and report the exact failure; do not hand it over as
 ready. Never start an agent or the GAN_ecc loop yourself.
+
+## Large plans: chunk queue
+
+Added 2026-11-26 (Andrew: "implement a way for the grill me to chunk and
+parse the plan if the architecture or plan is too large ... single pointer
+queue for implementation, and ensure that it always ends with an overview run
+that checks the entire overviewed implementation").
+
+After `spec_check.py` exits 0, measure the saved spec. If it is larger than
+12000 characters, or it has more than 8 approved requirements, or Andrew
+supplied an architecture or plan file larger than that, do not hand it over
+as one piece. Run, from `harness/`:
+
+`.venv-rounds\Scripts\python.exe plan_queue.py split <spec or plan path> --name <spec name>`
+
+This cuts the plan at its headings into chunks of at most 6000 characters,
+stores each chunk in the custom_Database cache (with a disk copy under
+`harness/plan-queues/<name>/`), and sets one pointer at the first chunk.
+Show the real command, output and exit code, and append them to intake.
+
+Hand over the queue name with the two paths. Implementation takes the queue
+one chunk at a time: `plan_queue.py next <name>` prints only the chunk under
+the pointer, and `plan_queue.py done <name> <chunk id>` advances it; chunks
+cannot be skipped or done out of order. After the last chunk, `next` prints
+the overview brief: one run over the whole implementation, every chunk's
+tests and examples together, the seams between chunks, and nothing left
+unbuilt. The queue is complete only after
+`plan_queue.py complete <name> --evidence <overview log> --exit 0`; a failing
+overview keeps it open. Never mark chunks done or complete the queue
+yourself: that belongs to the implementation run, not the interview.

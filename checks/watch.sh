@@ -73,14 +73,17 @@ job_cmd() {
     ifc-unit)      CMD=("$VPY" -m pytest -p no:cacheprovider harness/test_ifc_check.py harness/test_spec_check.py -q) ;;
     ifc-loop)      CMD=(bash "$ROOT/harness/test-ifc-loop.sh") ;;
     drill-rounds)  CMD=(bash "$ROOT/harness/drill-rounds.sh") ;;
+    plan-queue-check) CMD=(bash -c 'cd "$1/harness" && PY=.venv-rounds/Scripts/python.exe && "$PY" -m pytest -q -p no:cacheprovider test_plan_queue.py && n="pq-proof-$(date +%Y%m%d%H%M%S)" && "$PY" plan_queue.py split specs/goblin-dwarf-dice/spec.md --name "$n" --budget 1500 && "$PY" plan_queue.py next "$n" | head -5 && "$PY" plan_queue.py status "$n"' _ "$ROOT") ;;
     test-probe)    CMD=(bash "$ROOT/harness/overhead/test-probe.sh") ;;
     overseer)      CMD=("$VPY" -m pytest -p no:cacheprovider overseer -q) ;;
     watch-stubs)   CMD=(bash "$ROOT/research/test/watch-stubs.sh") ;;
+    research-gate-baseline) CMD=(bash "$ROOT/research/test/gate.sh" baseline deep-research-fold) ;;
+    research-gate-after)    CMD=(bash "$ROOT/research/test/gate.sh" after deep-research-fold) ;;
     *) return 1 ;;
   esac
 }
-CHECKJOBS="docker git-status git-log git-diff-stat ifc-unit ifc-loop drill-rounds test-probe overseer watch-stubs"
-TESTJOBS="ifc-unit ifc-loop drill-rounds test-probe overseer watch-stubs"
+CHECKJOBS="docker git-status git-log git-diff-stat ifc-unit ifc-loop drill-rounds test-probe overseer watch-stubs research-gate-baseline research-gate-after plan-queue-check"
+TESTJOBS="ifc-unit ifc-loop drill-rounds test-probe overseer watch-stubs research-gate-baseline research-gate-after plan-queue-check"
 JOBS="$CHECKJOBS commit push rewrite-trailers"
 ME_NAME="WeedenAndrew"; ME_MAIL="andrewweeden72@gmail.com"
 # Attribution lines and invisible / bidi-control characters (U+00AD, U+200B-200F, U+202A-202E,

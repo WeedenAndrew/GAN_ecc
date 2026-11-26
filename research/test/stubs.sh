@@ -367,7 +367,8 @@ file: ctx.txt')"
   check "no call went to claude" bash -c "! grep -q '^claude|' '$STUB_DIR/log'"
   check "one planner, one overview, at most $MAX_WORKERS workers" bash -c "[ \$(grep -c '|planner|' '$STUB_DIR/log') = 1 ] && [ \$(grep -c '|synth|' '$STUB_DIR/log') = 1 ] && [ \$(grep -c '|worker|' '$STUB_DIR/log') -le $MAX_WORKERS ]"
   check "no pass b was written" [ ! -e "$ROOT/runs/ship/pass-b" ]
-  check "planner and overview at medium effort (2026-11-18)" [ "$PLANNER_EFFORT$SYNTH_A_EFFORT" = mediummedium ]
+  check "planner at medium, the single overview at high (2026-11-26)" [ "$PLANNER_EFFORT/$SYNTH_A_EFFORT" = medium/high ]
+  check "pass b copies pass a's pins (one pass, 2026-11-26)" bash -c "source '$SHIP/models.sh'; [ -z \"\${SYNTH_B_MODEL:-}\${WORKER_B_MODEL:-}\" ]"
   check "the shipped per-worker cap is 30 000 chars" bash -c "env -u RESEARCH_WORKER_CAP bash '$SHIP/run.sh' --out '$ROOT/runs/shipcap' '$QS' >/dev/null 2>&1; grep -q 'worker_cap=30000' '$ROOT/runs/shipcap/run.log'"
   fresh shippair; bash "$SHIP/run.sh" --pair --out "$ROOT/runs/shippair" "$QS" > "$ROOT/shippair.out" 2>&1; rc=$?
   check "--pair falls back to one pass: exit 0, a note, a map, no pass b, no claude call" bash -c "[ $rc = 0 ] && grep -q 'note: --pair ignored' '$ROOT/shippair.out' && [ -s '$ROOT/runs/shippair/map.md' ] && [ ! -e '$ROOT/runs/shippair/pass-b' ] && ! grep -q '^claude|' '$STUB_DIR/log'"
