@@ -66,10 +66,13 @@ def _key(project, file, context):
 
 
 def put(kind, project, file, value, *, context=None):
-    if kind not in {'slice', 'map'}:
+    if kind not in {'slice', 'map', 'chunks'}:
         raise ValueError('unknown edit cache kind')
     if kind == 'map':
         validate_map(value)
+    elif kind == 'chunks':
+        if not isinstance(value, list) or not all(isinstance(c, dict) and 'text' in c for c in value):
+            raise ValueError('chunks must be a list of chunk records')
     elif not isinstance(value, str):
         raise ValueError('slice must be text')
     key = _key(project, file, context)
@@ -78,7 +81,7 @@ def put(kind, project, file, value, *, context=None):
 
 
 def get(kind, project, file, *, context=None):
-    if kind not in {'slice', 'map'}:
+    if kind not in {'slice', 'map', 'chunks'}:
         raise ValueError('unknown edit cache kind')
     key = _key(project, file, context)
     result = _call('get', 'gan-edit-' + kind, key, 'gan-edit')
@@ -86,6 +89,9 @@ def get(kind, project, file, *, context=None):
     if value is not None:
         if kind == 'map':
             validate_map(value)
+        elif kind == 'chunks':
+            if not isinstance(value, list):
+                raise ValueError('chunks must be a list of chunk records')
         elif not isinstance(value, str):
             raise ValueError('slice must be text')
         _memory[kind, key] = copy.deepcopy(value)

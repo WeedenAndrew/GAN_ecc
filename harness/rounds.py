@@ -78,6 +78,7 @@ import target  # noqa: E402
 import edit_spec  # noqa: E402
 import edit_rounds  # noqa: E402
 import edit_slice  # noqa: E402
+import scanners  # noqa: E402
 
 EXIT = {"PASS": 0, "AGENT": 3, "HALT": 5, "STALL": 6, "CAP": 7, "STOPPED": 8}
 
@@ -105,6 +106,10 @@ def strip_fences(code: str) -> str:
 # Set once per spec in run_spec(); every prompt, file name and grading step follows it.
 LANG = "python"
 EDIT_MODE = False
+# GAN_SCANNERS=1: each role's tools note from skills-scanner and mcp-scanner (and the
+# codebase-chunker's relevant symbols for the builder), set once per spec in run_spec().
+# Off by default, so a run without it is exactly the Goblin-Flip baseline's loop.
+PREFLIGHT = {"builder": "", "tester": ""}
 DART_HOUSE = ("House rules: pure Dart only. Use no infrastructure: no files, network, databases, "
               "timers that outlive a call, or platform channels.")
 # Python wording -> Dart wording. Applied to every prompt in call_agent(), so each prompt
@@ -300,6 +305,11 @@ def call_agent(role: str, prompt: str, rnd: int, call: str, house: str, spec: st
                     choices.append(rewrite_prompt(house, spec, rnd, name, invented))
             return choices
         edit_rounds.check_tester(prompt, spec, house, rnd, permitted)
+    # The scanners' note goes in after every prompt check, beside the house rules: it names skills
+    # and MCP servers (and, for the builder, codebase symbols), never a test or code from this run.
+    note = PREFLIGHT.get("tester" if role == "tester" else "builder" if role == "builder" else "", "")
+    if note and house and house in prompt:
+        prompt = prompt.replace(house, house + "\n\n" + note, 1)
     prompt = in_language(prompt)
     cmd = reader_cmd() if reader else os.environ["GAN_TESTER_CMD" if role == "tester" else "GAN_BUILDER_CMD"]
     shell = os.environ.get("GAN_BASH", "bash")
@@ -881,6 +891,29 @@ def main(argv: list[str]) -> int:
         guard.release()
 
 
+def preflight(spec_text: str, project: list, ctx: dict, run_dir: Path) -> None:
+    """skills-scanner + mcp-scanner (+ codebase-chunker for a target project), once per spec.
+    preflight.json on disk holds names, scores and sizes only; the notes stay in memory."""
+    root = Path(project[1]) if len(project) > 1 else (Path(ctx["edit"]["baseline"]) if ctx.get("edit") else None)
+    r = scanners.scan(spec_text, root, use_online=os.environ.get("GAN_SCANNERS_ONLINE") == "1")
+    record, notes = r["record"], r["notes"]
+    if root and root.is_dir():
+        import chunker
+        chunks = chunker.index(root)
+        hits = chunker.search(chunks, scanners.clean_query(scanners.spec_query(spec_text)), k=5)
+        record["codebase"] = {"chunks": len(chunks), "files": len({c["file"] for c in chunks}),
+                              "relevant": [f"{c['file']}:{c['start']}-{c['end']} {c['symbol']}" for c in hits]}
+        if hits:
+            lines = ["The parts of the target codebase that look most relevant (file:lines symbol):"]
+            lines += [f"- {x}" for x in record["codebase"]["relevant"]]
+            notes["builder"] = (notes["builder"] + "\n\n" if notes["builder"] else "") + "\n".join(lines)
+            record["note_chars"]["builder"] = len(notes["builder"])
+    PREFLIGHT.update(notes)
+    (run_dir / "preflight.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    say(f"preflight: builder {record['roles']['builder'] or 'nothing'}, tester {record['roles']['tester'] or 'nothing'}"
+        + (f"; codebase {record['codebase']['chunks']} chunks" if record.get("codebase") else ""))
+
+
 def run_spec(a: argparse.Namespace, spec_dir: Path, spec: Path) -> int:
     """One spec's run, from its checks to its verdict. main() holds the spec's guard meanwhile."""
     py = sys.executable
@@ -976,6 +1009,8 @@ def run_spec(a: argparse.Namespace, spec_dir: Path, spec: Path) -> int:
         except (ValueError, OSError, RuntimeError) as exc:
             print(f"REFUSED: {exc}", file=sys.stderr)
             return 2
+    if os.environ.get("GAN_SCANNERS") == "1":
+        preflight(spec_text, project, ctx, run_dir)
     say(f"this spec's code and tests run on {grading['python']} (Python {grading['python_version']})"
         + (f": {graded_by['target']}'s own environment" if graded_by["own"] else ""))
 
