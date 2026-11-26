@@ -1,0 +1,9 @@
+id	kind	pattern	note
+tree-sitter	fact	tree-sitter	Code parsing
+sandbox	fact	sandbox	Execution isolation
+fts5	fact	FTS5	Search storage
+delta	fact	delta	Incremental changes
+social	fact	Weibo|Douyin|Bilibili	Trend sources
+codebase-read	read	github.com/deusdata/codebase-memory-mcp	Repository prefix
+context-read	read	github.com/mksglu/context-mode	Repository prefix
+openspec-read	read	github.com/fission-ai/openspec	Repository prefix

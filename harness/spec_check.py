@@ -20,6 +20,7 @@ import classify
 import ifc_check
 import target
 import edit_spec
+import spec_delta
 
 REQUIRED_PREFIXES = ("What it must do", "Errors", "Edge cases", "Non-functional")
 CONTRACT_FIELDS = ("Module", "Public", "Signature")
@@ -38,6 +39,10 @@ def problems(spec: Path) -> list[str]:
         edit = edit_spec.read(spec)
     except (ValueError, OSError) as exc:
         out.append(str(exc))
+
+    # Living spec deltas (2026-11-26): only a spec with ## Baseline is checked here;
+    # every other spec gets no new lines, so existing specs check exactly as before.
+    out.extend(spec_delta.problems(text))
 
     try:
         ifc_check.resources(text, ifc_check.load_policy()["kinds"])
@@ -61,7 +66,9 @@ def problems(spec: Path) -> list[str]:
         # (they call the Public names, so they are read once those are declared)
         if "Public" in declared:
             try:
-                if edit:
+                # A `## Language` dart spec writes Dart literals and errors, edit or not
+                # (until 2026-11-26 only edit specs were read as Dart, so the goblin specs were refused).
+                if edit or re.match(r"\s*`?dart\b", target.section(text, "Language") or "", re.I):
                     anchors.examples(text, dart=True)
                 else:
                     anchors.examples(text)

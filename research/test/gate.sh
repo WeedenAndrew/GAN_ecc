@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # research/test/gate.sh — one command for a handoff part's test gate (Claude, 2026-11-22; v2 23:5x).
 # Usage: bash test/gate.sh baseline|after [part-label]
-# Runs the six research suites and cache-unit-tests.py, each with the env it was written for,
+# Runs the six research suites, cache-unit-tests.py and quality-score pytest, each with its env,
 # keeps full logs under _to_delete/scratch/gate-<part>-<label>/, and prints a table plus every failed
 # check. With "after", it names checks that fail now but did not fail at baseline.
 # v2: only stubs.sh and watch-stubs.sh get RESEARCH_QUEUE=0/RESEARCH_CACHE=0 (v1 gave them to all,
@@ -42,7 +42,18 @@ if [ -n "$PY" ]; then
     [ "$rc" != 0 ] && [ "$bad" = 0 ] && bad="exit $rc"
     printf 'cache-unit-tests | %s | %s\n' "$n" "$bad"
     grep -E '^(FAIL|ERROR): ' "$OUT/cache-unit-tests.log" | sed 's/^/  cache-unit-tests: /' | tee -a "$OUT/failed.txt"; fi
-else printf 'cache-unit-tests | ? | no python found (set PYTHON)\n'; echo "  cache-unit-tests: no python" >> "$OUT/failed.txt"; fi
+  PYTHONDONTWRITEBYTECODE=1 timeout "$T" $PY -m pytest -q -p no:cacheprovider test/test_quality_score.py > "$OUT/quality-score.log" 2>&1; rc=$?
+  r="$(grep -E '[0-9]+ (passed|failed|error)' "$OUT/quality-score.log" | tail -1)"
+  p="$(grep -oE '[0-9]+ passed' <<<"$r" | cut -d' ' -f1)"
+  printf 'quality-score | %s | %s\n' "${p:-0}" "$([ "$rc" = 0 ] && echo 0 || echo "exit $rc")"
+  if [ "$rc" != 0 ]; then
+    echo "  quality-score: exit $rc: ${r:-no summary line}" | tee -a "$OUT/failed.txt"
+    grep -E '^(FAILED|ERROR) ' "$OUT/quality-score.log" | sed 's/^/  quality-score: /' | tee -a "$OUT/failed.txt"
+  fi
+else
+  printf 'cache-unit-tests | ? | no python found (set PYTHON)\n'; echo "  cache-unit-tests: no python" >> "$OUT/failed.txt"
+  printf 'quality-score | ? | no python found (set PYTHON)\n'; echo "  quality-score: no python" >> "$OUT/failed.txt"
+fi
 if [ "$LABEL" = after ]; then B="$HERE/_to_delete/scratch/gate-$PART-baseline/failed.txt"
   if [ -f "$B" ]; then n="$(grep -vxF -f "$B" "$OUT/failed.txt")"
     [ -z "$n" ] && echo "NEW FAILURES: none" || { echo "NEW FAILURES (this part's bugs):"; printf '%s\n' "$n"; }

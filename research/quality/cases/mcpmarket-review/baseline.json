@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "case": "mcpmarket-review",
+  "facts": {
+    "found": 1,
+    "total": 5,
+    "ids": [
+      "delta"
+    ]
+  },
+  "reads": {
+    "found": 0,
+    "total": 3,
+    "ids": []
+  },
+  "bans": {
+    "hit": 0,
+    "total": 0,
+    "ids": []
+  },
+  "questions": {
+    "found": 9,
+    "total": 9
+  },
+  "unverified": {
+    "count": 27,
+    "map_characters": 12208,
+    "per_1000_chars": 2.211664482306684
+  },
+  "cost": {
+    "usd": 0.3704179,
+    "unknown_models": [],
+    "usage_lines": 15
+  }
+}

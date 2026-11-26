@@ -22,7 +22,8 @@
 # planner and pass-a overview drop one tier, Astra -> 6.1 Sol (the middle tier, about 1/5 of Astra's
 # token price; the GAN builder already runs it on this account). Pass b's overview stays Astra high.
 # 2026-11-26 2:12 AM, Andrew: "reduce them back down to luna and establish the planner on astra".
-PLANNER_CLI=codex    PLANNER_MODEL=gpt-6-astra        PLANNER_EFFORT=medium
+# 2026-11-26 4:21 AM, Andrew: "yes establish sol on medium" (Astra was ~70% of a fresh run).
+PLANNER_CLI=codex    PLANNER_MODEL=gpt-6.1-sol        PLANNER_EFFORT=medium
 
 # 2026-11-26 2:09 AM, Andrew: "remove the pin establish it as 6.1 sol high, and the workers as Terra
 # medium or less": workers move Luna -> gpt-6.1-terra (the medium model, released 2026-10-26) at low.

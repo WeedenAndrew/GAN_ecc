@@ -1,0 +1,9 @@
+id	kind	pattern	note
+w717	fact	w717	Working paper identifier
+dsr	fact	deflated.sharpe|DSR	Deflated Sharpe methodology
+mintrl	fact	MinTRL	Minimum track record length
+databento	fact	Databento	Provider documentation
+value	fact	0\.41	Documented figure
+paper-read	read	down.aefweb.net/WorkingPapers/w717.pdf	Open or completed fetch
+dsr-read	read	davidhbailey.com/dhbpapers/deflated-sharpe.pdf	Open or completed fetch
+docs-read	read	databento.com/docs	Documentation prefix

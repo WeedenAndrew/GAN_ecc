@@ -66,7 +66,8 @@ handle_job() {  # JOBDIR
   sha="$(job_sha "$d")"
   grep -q "^$sha " "$APPROVED" 2>/dev/null || { say "$job: not approved (sha256 $sha is not in approved-jobs.txt); waiting for Andrew's approval"; echo "not approved: sha256 $sha" > "$d/STOPPED"; return 0; }
   case "$(job_sandbox "$d")" in workspace-write|danger-full-access) ;; *) say "$job: unknown sandbox '$(job_sandbox "$d")'; parked"; echo "unknown sandbox value" > "$d/STOPPED"; return 0 ;; esac
-  case "$(job_model "$d")" in gpt-6-astra|gpt-6-luna|gpt-6.1-terra) ;; *) say "$job: model '$(job_model "$d")' is not on the allowlist; parked"; echo "model not on allowlist" > "$d/STOPPED"; return 0 ;; esac
+  # 2026-11-26 4:35 AM, Andrew chose "Add Sol to allowlist" (gpt-6.1-sol, the GAN builder model).
+  case "$(job_model "$d")" in gpt-6-astra|gpt-6-luna|gpt-6.1-terra|gpt-6.1-sol) ;; *) say "$job: model '$(job_model "$d")' is not on the allowlist; parked"; echo "model not on allowlist" > "$d/STOPPED"; return 0 ;; esac
   mkdir "$d/.running" 2>/dev/null || { say "$job: already running elsewhere; skipped"; return 0; }
   for p in $(ls "$d"/part-[0-9][0-9].md | sort | xargs -n1 basename | sed 's/\.md$//'); do
     [ -e "$d/$p.done" ] && continue

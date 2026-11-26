@@ -70,7 +70,7 @@ job_cmd() {
     git-status)    CMD=(git -C "$ROOT" status --short) ;;
     git-log)       CMD=(git -C "$ROOT" log --oneline -10) ;;
     git-diff-stat) CMD=(git -C "$ROOT" diff --stat) ;;
-    ifc-unit)      CMD=("$VPY" -m pytest -p no:cacheprovider harness/test_ifc_check.py harness/test_spec_check.py -q) ;;
+    ifc-unit)      CMD=("$VPY" -m pytest -p no:cacheprovider harness/test_ifc_check.py harness/test_spec_check.py harness/test_spec_delta.py harness/test_output_store.py -q) ;;
     ifc-loop)      CMD=(bash "$ROOT/harness/test-ifc-loop.sh") ;;
     drill-rounds)  CMD=(bash "$ROOT/harness/drill-rounds.sh") ;;
     plan-queue-check) CMD=(bash -c 'cd "$1/harness" && PY=.venv-rounds/Scripts/python.exe && "$PY" -m pytest -q -p no:cacheprovider test_plan_queue.py && n="pq-proof-$(date +%Y%m%d%H%M%S)" && "$PY" plan_queue.py split specs/goblin-dwarf-dice/spec.md --name "$n" --budget 1500 && "$PY" plan_queue.py next "$n" | head -5 && "$PY" plan_queue.py status "$n"' _ "$ROOT") ;;

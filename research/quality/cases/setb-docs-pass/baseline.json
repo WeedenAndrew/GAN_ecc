@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "case": "setb-docs-pass",
+  "facts": {
+    "found": 4,
+    "total": 5,
+    "ids": [
+      "w717",
+      "dsr",
+      "mintrl",
+      "databento"
+    ]
+  },
+  "reads": {
+    "found": 3,
+    "total": 3,
+    "ids": [
+      "paper-read",
+      "dsr-read",
+      "docs-read"
+    ]
+  },
+  "bans": {
+    "hit": 0,
+    "total": 0,
+    "ids": []
+  },
+  "questions": {
+    "found": 5,
+    "total": 5
+  },
+  "unverified": {
+    "count": 18,
+    "map_characters": 12067,
+    "per_1000_chars": 1.4916715007872712
+  },
+  "cost": {
+    "usd": 0.122994,
+    "unknown_models": [],
+    "usage_lines": 20
+  }
+}
