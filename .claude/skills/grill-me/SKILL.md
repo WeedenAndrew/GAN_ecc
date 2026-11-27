@@ -155,6 +155,59 @@ never one you worked out yourself. An example that cannot be written this
 way stays in `## Edge cases` in plain words. `spec_check.py` refuses a
 missing `## Examples`, an empty one, and any line not in these forms.
 
+## Dart specs, edit specs and spec deltas
+
+Added 2026-11-26 (Andrew 10:52 AM: "the ok for the grill-me").
+
+**Language.** Ask which language the code is in, assuming Python if
+unanswered. For Dart, add `## Language` whose body is the single word
+`dart`. In a Dart spec, examples use Dart literals (`true`, `false`,
+`null`, single- or double-quoted strings, `[1, 2]` lists) and `raises`
+may name a Dart core error (`ArgumentError`, `StateError`, `RangeError`,
+`FormatException`, `UnsupportedError`) or a **Public** name. Without
+`## Language`, the spec is Python, exactly as above.
+
+**Edit specs** change existing code instead of writing a new module.
+Establish the project folder and each symbol that may change, then add:
+
+```
+## Edit
+- project `<folder, relative to spec.md>`
+- symbol `<file in the project>` `<symbol name>`     (one line per symbol)
+- new `<file>`                                        (only for files the change must add)
+```
+
+`## Edit` needs `## Language dart` today; for Python code, state that edit
+mode does not support it yet and keep the work as a new module or stop.
+Name only the symbols Andrew agrees may change: the loop refuses every
+changed line outside them and one ring of their connections.
+
+**Spec deltas.** When the codebase has a living spec under
+`harness/living_specs/<codebase>/spec.md`, an edit spec is written as a
+change against it. Read the living spec, take its sha (the first 12 hex
+digits of its SHA-256), and add:
+
+```
+## Baseline
+- living `<codebase>` `<sha12>`
+
+## Delta
+### Added
+#### R-<new id>: <title>
+<requirement>
+### Modified
+#### R-<existing id>: <title>
+<the whole new requirement>
+### Removed
+- R-<existing id>
+```
+
+Use the living spec's own requirement ids; propose and approve each
+Added, Modified and Removed item one at a time, like any requirement.
+`spec_check.py` refuses a stale sha and ids that do not match. Never
+publish the delta yourself: `harness/spec_delta.py publish` runs only
+after the Gated Quest passes.
+
 ## Save, check, and hand over
 
 When the requirements are decided, include only approved scope and its

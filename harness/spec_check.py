@@ -64,11 +64,16 @@ def problems(spec: Path) -> list[str]:
                 out.append(f"## Contract is missing **{name}:**")
         # Quest-Checks box 1: the worked examples, in the one form anchors.py reads
         # (they call the Public names, so they are read once those are declared)
-        if "Public" in declared:
+        body = anchors.section_lines(text, "Examples")
+        # An issue may contain no reproducible example. Only the explicit flag
+        # permits that absence of evidence; malformed or missing sections still fail.
+        empty_autonomous = (anchors.section_lines(text, "Autonomous") is not None
+                            and body is not None and not any(ln.strip() for _, ln in body))
+        if "Public" in declared and not empty_autonomous:
             try:
                 # A `## Language` dart spec writes Dart literals and errors, edit or not
                 # (until 2026-11-26 only edit specs were read as Dart, so the goblin specs were refused).
-                if edit or re.match(r"\s*`?dart\b", target.section(text, "Language") or "", re.I):
+                if (edit and edit.get("language", "dart") == "dart") or re.match(r"\s*`?dart\b", target.section(text, "Language") or "", re.I):
                     anchors.examples(text, dart=True)
                 else:
                     anchors.examples(text)

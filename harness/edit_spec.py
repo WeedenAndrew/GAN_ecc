@@ -8,6 +8,7 @@
 from pathlib import Path
 import re
 
+import adapters
 import edit_slice
 import dart_grade
 import target
@@ -24,8 +25,12 @@ def read(spec):
     if len(re.findall(r"^## Edit\s*$", text, re.M)) != 1:
         raise ValueError("## Edit must occur once")
     language = target.section(text, "Language") or ""
-    if not re.match(r"\s*`?dart\b", language, re.I):
-        raise ValueError("## Edit requires ## Language dart; Python edits are not supported")
+    if re.match(r"\s*`?dart\b", language, re.I):
+        language = "dart"
+    elif not language.strip() or re.match(r"\s*`?python\b", language, re.I):
+        language = "python"
+    else:
+        raise ValueError("## Edit requires ## Language dart or python")
     project, edits, new = None, [], []
     for line in body.splitlines():
         if not line.strip():
@@ -40,8 +45,13 @@ def read(spec):
             project = (spec.parent / value).resolve()
         else:
             file = edit_slice._relative(value)
-            if not file.startswith("lib/") or not file.endswith(".dart"):
-                raise ValueError("## Edit files must be Dart source under lib/")
+            if language == "dart":
+                if not file.startswith("lib/") or not file.endswith(".dart"):
+                    raise ValueError("## Edit files must be Dart source under lib/")
+            else:
+                from adapters.python.index import source_name
+                if not source_name(file):
+                    raise ValueError("## Edit files must be Python source outside tests and generated directories")
             if kind == "symbol":
                 if not symbol or not re.fullmatch(r"[\w$.]+", symbol):
                     raise ValueError("## Edit symbol needs a declaration name")
@@ -51,9 +61,10 @@ def read(spec):
                     raise ValueError("## Edit new takes only a file")
                 new.append(file)
     if project is None or not edits:
-        raise ValueError("## Edit needs a project and at least one symbol")
-    if not (project / "pubspec.yaml").is_file():
-        raise ValueError("## Edit project needs pubspec.yaml")
+        raise ValueError("## Edit needs a project and at least one symbol" +
+                         (" (## Language defaults to python)" if language == "python" else ""))
+    if not adapters.load(language).call("detect", project=str(project))["detected"]:
+        raise ValueError("## Edit project needs " + ("pubspec.yaml" if language == "dart" else "pyproject.toml or setup.py"))
     for item in edits:
         file = project / item["file"]
         if not file.is_file() or not file.resolve().is_relative_to(project):
@@ -63,5 +74,8 @@ def read(spec):
     if any((project / file).exists() for file in new):
         raise ValueError("## Edit new file already exists")
     if not dart_grade.resources_none(spec):
-        raise ValueError("Dart edit specs must declare ## Resources as none")
-    return {"project": str(project), "edits": edits, "new_files": new}
+        raise ValueError(("Dart" if language == "dart" else "Python") + " edit specs must declare ## Resources as none")
+    config = {"project": str(project), "edits": edits, "new_files": new}
+    if language == "python":
+        config["language"] = language
+    return config

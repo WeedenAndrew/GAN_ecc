@@ -304,7 +304,7 @@ def call_agent(role: str, prompt: str, rnd: int, call: str, house: str, spec: st
                 for invented in names:
                     choices.append(rewrite_prompt(house, spec, rnd, name, invented))
             return choices
-        edit_rounds.check_tester(prompt, spec, house, rnd, permitted)
+        edit_rounds.check_tester(prompt, spec, house, rnd, permitted, language=LANG)
     # The scanners' note goes in after every prompt check, beside the house rules: it names skills
     # and MCP servers (and, for the builder, codebase symbols), never a test or code from this run.
     note = PREFLIGHT.get("tester" if role == "tester" else "builder" if role == "builder" else "", "")
@@ -555,7 +555,8 @@ def edit_finish(ctx: dict, s: dict) -> dict:
 def widen_edit(config: dict) -> dict:
     config = copy.deepcopy(config)
     config["rings"] += 1
-    config["spans"] = edit_slice.slice(config["baseline"], config["edits"], config["rings"])
+    config["spans"] = edit_slice.slice(config["baseline"], config["edits"], config["rings"],
+                                      language=config.get("language", "dart"))
     return config
 
 
@@ -671,14 +672,14 @@ def loop(ctx: dict) -> dict:
                 s["edit_built"] = edit_build(ctx, s["rnd"], s["impl"]).result()
                 ctx["edit_built"] = s["edit_built"]
                 if not s["edit_built"]["refusal"]:
-                    t = call_agent("tester", edit_rounds.seam_prompt(spec, s["rnd"], s["edit_built"]["map"]),
+                    t = call_agent("tester", edit_rounds.seam_prompt(spec, s["rnd"], s["edit_built"]["map"], language=LANG),
                                    s["rnd"], "seams", house, spec).result()
                     s["logs"].append({"round": s["rnd"], "role": "tester", "n": len(s["logs"]) + 1, "err": t["err"]})
                     s["ledger"].append(t["ledger"])
                     if t["rc"]:
                         return stop("AGENT", "seam tester failed", s, None)
                     try:
-                        s["tests"] = edit_rounds.merge_tests(s["tests"], strip_fences(t["out"]))
+                        s["tests"] = edit_rounds.merge_tests(s["tests"], strip_fences(t["out"]), language=LANG)
                     except ValueError as exc:
                         return stop("HALT", str(exc), s, None)
             g = grade(ctx, s["rnd"], s["tests"], s["impl"]).result()
@@ -966,6 +967,9 @@ def run_spec(a: argparse.Namespace, spec_dir: Path, spec: Path) -> int:
            "run_dir": str(run_dir), "resume": None, "project": project,
            "python": graded_by["python"], "own_python": graded_by["own"]}
     grading = {"python": graded_by["python"], "python_version": graded_by["version"]}
+    # Keep machine authorship in the run's evidence without changing unflagged runs.
+    if re.search(r"^## Autonomous[ \t]*$", spec_text, re.M):
+        grading.update(autonomous=True, spec_author="machine")
 
     if a.resume:
         meta = run_dir / "run.json"

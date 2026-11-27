@@ -94,7 +94,7 @@ def kills_in_nitric(tests: str, original: str, sources: list[str], python: str |
 DART_LIMIT = 40          # each Dart bug is one `dart test` compile, so fewer are planted
 
 
-def measure_dart(run_dir: Path, limit: int = DART_LIMIT) -> Result:
+def measure_dart(run_dir: Path, limit: int = DART_LIMIT, adapter=None) -> Result:
     """A `## Language` dart spec: dart_mutate.py plants the bugs and runs `dart test` on each.
     A bug that does not compile is neither caught nor missed, so it is not counted."""
     import dart_mutate as D
@@ -104,7 +104,8 @@ def measure_dart(run_dir: Path, limit: int = DART_LIMIT) -> Result:
             return Result(problem=f"no {what} at {f}")
     original, suite = impl.read_text(encoding="utf-8"), tests.read_text(encoding="utf-8")
     try:
-        planted = D.mutants(original, limit)
+        planted = (adapter.call("mutants", source=original, limit=limit)["mutants"]
+                   if adapter is not None else D.mutants(original, limit))
     except ValueError as exc:
         return Result(problem=f"the accepted code cannot be read: {exc}")
     if not planted:
@@ -124,6 +125,9 @@ def measure_dart(run_dir: Path, limit: int = DART_LIMIT) -> Result:
 
 def measure(spec: Path, run_dir: Path, limit: int = LIMIT) -> Result:
     if dart_grade.language(spec) == "dart":
+        if anchors.section_lines(spec.read_text(encoding="utf-8"), "Edit") is not None:
+            import adapters
+            return measure_dart(run_dir, adapter=adapters.load("dart"))
         return measure_dart(run_dir)
     impl, tests = run_dir / "impl" / "feature.py", run_dir / "tests" / "test_feature.py"
     for f, what in ((impl, "accepted code"), (tests, "tester's tests")):

@@ -9,13 +9,11 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
-import shutil
-import subprocess
 import sys
 
+import adapters
 import edit_slice
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'custom_Database' / 'tools'))
@@ -161,29 +159,27 @@ def validate_map(entries):
     return entries
 
 
-def seam_map(project_after, spans):
+def seam_map(project_after, spans, *, language="dart"):
     root = Path(project_after).resolve(strict=True)
     seeds = sorted({(edit_slice._relative(s['file']), s['symbol']) for s in spans})
     if not seeds:
         return []
     # A caller can change in another file, or a new caller can appear. Include
     # the source inventory so a per-file cache hit cannot hide that change.
-    inventory = [(p.relative_to(root).as_posix(), hashlib.sha256(p.read_bytes()).hexdigest())
-                 for p in sorted(root.rglob('*.dart')) if '.dart_tool' not in p.parts]
-    context = {'seeds': seeds, 'sources': inventory, 'version': 1}
+    if language == "python":
+        from adapters.python.index import source_files
+        inventory = [(p.relative_to(root).as_posix(), hashlib.sha256(p.read_bytes()).hexdigest())
+                     for p in source_files(root)]
+        context = {'seeds': seeds, 'sources': inventory, 'version': 1, 'language': language}
+    else:
+        inventory = [(p.relative_to(root).as_posix(), hashlib.sha256(p.read_bytes()).hexdigest())
+                     for p in sorted(root.rglob('*.dart')) if '.dart_tool' not in p.parts]
+        context = {'seeds': seeds, 'sources': inventory, 'version': 1}
     cached = get('map', root, seeds[0][0], context=context)
     if cached is not None:
         return cached
-    dart = os.environ.get('DART_BIN') or shutil.which('dart') or shutil.which('dart.bat')
-    if not dart:
-        raise RuntimeError('dart not found; cannot extract seam map')
-    result = subprocess.run([dart, 'run', 'bin/seams.dart', str(root)], cwd=edit_slice.TOOLS,
-                            input=json.dumps([{'file': f, 'symbol': s} for f, s in seeds]),
-                            capture_output=True, text=True, encoding='utf-8', errors='replace',
-                            shell=os.name == 'nt' and dart.lower().endswith('.bat'), timeout=180)
-    if result.returncode:
-        raise RuntimeError(result.stderr.strip() or 'seam extraction failed')
-    entries = validate_map(json.loads(result.stdout))
+    entries = validate_map(adapters.load(language).call(
+        "seams", project=str(root), spans=[{"file": f, "symbol": s} for f, s in seeds])["entries"])
     entries.sort(key=lambda e: (not e['changed'], e['file'], e['symbol']))
     put('map', root, seeds[0][0], entries, context=context)
     return entries

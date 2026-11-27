@@ -1,0 +1,18 @@
+version = 1
+
+[commands]
+detect = ["{python}", "{adapter}/command.py", "detect"]
+setup = ["{python}", "{adapter}/command.py", "setup"]
+slice = ["{python}", "{adapter}/command.py", "slice"]
+seams = ["{python}", "{adapter}/command.py", "seams"]
+test = ["{python}", "{adapter}/command.py", "test"]
+compile = ["{python}", "{adapter}/command.py", "compile"]
+check = ["{python}", "{adapter}/command.py", "check"]
+literals = ["{python}", "{adapter}/command.py", "literals"]
+mutants = ["{python}", "{adapter}/command.py", "mutants"]
+dead = ["{python}", "{adapter}/command.py", "dead"]
+runner = ["{python}", "{adapter}/command.py", "runner"]
+events = ["{python}", "{adapter}/command.py", "events"]
+merge = ["{python}", "{adapter}/command.py", "merge"]
+cleanup = ["{python}", "{adapter}/command.py", "cleanup"]
+index = ["{python}", "{adapter}/command.py", "index"]

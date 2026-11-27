@@ -15,8 +15,7 @@ import subprocess
 import time
 import uuid
 
-import dart_grade
-import dart_units
+import adapters
 import edit_cache
 import edit_slice
 import ratchet
@@ -31,31 +30,22 @@ def command(args, cwd):
     return result.stdout
 
 
-def pub(root):
-    command(project_runner(root) + ["pub", "get", "--offline"], root)
+def pub(root, language="dart"):
+    if language == "python":
+        adapters.load(language).call("setup", project=str(root))
+        return
+    plan = adapters.load("dart").call("setup", project=str(root), runner=project_runner(root), plan=True)
+    command(plan["argv"], root)
 
 
 def project_runner(root):
-    manifest = (root / "pubspec.yaml").read_text(encoding="utf-8")
-    if re.search(r"sdk:\s*flutter\b", manifest):
-        return [shutil.which("flutter") or shutil.which("flutter.bat") or "flutter"]
-    return dart_grade._dart()
+    return adapters.load("dart").call(
+        "runner", project=str(root),
+        flutter=shutil.which("flutter") or shutil.which("flutter.bat") or "flutter")["argv"]
 
 
 def events(root, paths=None):
-    runner = project_runner(root) if paths is None else dart_grade._dart()
-    result = subprocess.run(runner + ["test", "--reporter", "json"] + (paths or []), cwd=root,
-                            capture_output=True, text=True, encoding="utf-8", errors="replace",
-                            timeout=900, shell=os.name == "nt" and runner[0].endswith(".bat"))
-    rows = []
-    for line in result.stdout.splitlines():
-        try:
-            rows.append(json.loads(line))
-        except ValueError:
-            pass
-    if not any(row.get("type") == "done" for row in rows):
-        raise ValueError("project tests did not finish: " + result.stderr[-1000:])
-    return rows
+    return adapters.load("dart").call("events", project=str(root), ids=paths)["events"]
 
 
 def test_identities(rows):
@@ -95,22 +85,27 @@ def frozen_errors(rows, regressions):
 
 
 def prepare(config, run):
+    language = config.get("language", "dart")
     root = Path(config["project"])
     if command(["git", "status", "--porcelain"], root).strip():
         raise ValueError("edit project must be clean so the worktree has an exact baseline")
     repo = run / "edit-baseline"
     command(["git", "clone", "--no-hardlinks", str(root), str(repo)], run)
-    pub(repo)
-    passed = sorted(k for k, ok in inventory(events(repo)).items() if ok)
+    pub(repo, language)
+    if language == "python":
+        from adapters.python.edit import inventory as python_inventory
+        passed = sorted(k for k, ok in python_inventory(repo).items() if ok)
+    else:
+        passed = sorted(k for k, ok in inventory(events(repo)).items() if ok)
     config = {**config, "baseline": str(repo), "passed_before": passed, "rings": 1}
-    config["spans"] = edit_slice.slice(repo, config["edits"])
+    config["spans"] = edit_slice.slice(repo, config["edits"], language=language)
     (run / "edit.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
     return config
 
 
 def build_prompt(config, spec, rnd, feedback=(), refusal=""):
     slices = [{**span, "text": edit_cache.slice_text(config["baseline"], span)} for span in config["spans"]]
-    return ("Edit the Dart specification below. Print ONLY JSON, no fences.\n"
+    prompt = ("Edit the Dart specification below. Print ONLY JSON, no fences.\n"
             'Format: {"replacements":[{"file":"lib/x.dart","first":1,"last":3,"text":"replacement\\n"}],'
             '"new_files":{}}. Replace whole advertised spans only; omit unchanged spans. '
             "All line numbers refer to the baseline. Supply all edits again on every round.\n"
@@ -118,12 +113,16 @@ def build_prompt(config, spec, rnd, feedback=(), refusal=""):
             + "Allowed slice:\n" + json.dumps(slices) + "\nAllowed new files:\n"
             + json.dumps(config["new_files"]) + "\nFeedback:\n" + json.dumps(list(feedback))
             + "\nSlice gate:\n" + refusal)
+    if config.get("language") == "python":
+        prompt = prompt.replace("Edit the Dart specification", "Edit the Python specification", 1)
+        prompt = prompt.replace('"file":"lib/x.dart"', '"file":"src/package.py"', 1)
+    return prompt
 
 
 def apply(config, output, work):
     # Reject links before writing: a post-write gate cannot undo a replacement
     # that followed a source symlink back into the target checkout.
-    edit_slice._files(work)
+    edit_slice._files(work, config.get("language", "dart"))
     patch = json.loads(output)
     if not isinstance(patch, dict) or set(patch) != {"replacements", "new_files"}:
         raise ValueError("expected replacements and new_files JSON fields")
@@ -158,7 +157,8 @@ def apply(config, output, work):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
         touched.append({"file": name, "symbol": "*"})
-    violations = edit_slice.gate(config["baseline"], work, config["spans"], new_files=config["new_files"])
+    violations = edit_slice.gate(config["baseline"], work, config["spans"], new_files=config["new_files"],
+                                 language=config.get("language", "dart"))
     if violations:
         raise ValueError("\n".join(violations))
     return touched
@@ -173,65 +173,38 @@ def build(config, output, run, rnd):
         touched = apply(config, output, work)
     except (ValueError, TypeError, KeyError) as exc:
         return {"work": str(work), "branch": branch, "refusal": str(exc), "map": []}
-    pub(work)
+    language = config.get("language", "dart")
+    pub(work, language)
     try:
-        mapped = edit_cache.seam_map(work, touched)
+        mapped = edit_cache.seam_map(work, touched, language=language)
     except RuntimeError:
         # Analyzer refusal cannot be repaired by a tester. Do not forward its
         # diagnostic source excerpts through the tester's signature channel.
-        return {"work": str(work), "branch": branch, "refusal": "Dart source cannot be resolved; retain edited symbol names and fix compilation", "map": []}
+        message = ("Python" if language == "python" else "Dart") + " source cannot be resolved; retain edited symbol names and fix compilation"
+        return {"work": str(work), "branch": branch, "refusal": message, "map": []}
     return {"work": str(work), "branch": branch, "refusal": "",
             "map": mapped}
 
 
-def changed_files(work):
+def changed_files(work, language="dart"):
     tracked = command(["git", "diff", "--name-only", "--no-renames", "-z", "HEAD"], work)
     new = command(["git", "ls-files", "--others", "--exclude-standard", "-z"], work)
-    return sorted(set(filter(None, (tracked + new).split("\0"))))
+    files = sorted(set(filter(None, (tracked + new).split("\0"))))
+    if language == "python":
+        files = [f for f in files if not any(edit_slice._generated(p, language) for p in Path(f).parts)]
+    return files
 
 
-def remove_dead_code(work, name):
-    """Cut the ranges `dart analyze` reports as dead_code from one file.
-
-    `dart fix` has no fix for dead_code, so the analyzer's own machine output
-    gives the ranges; no model chooses what goes. A cut that breaks the file
-    is caught by the `dart analyze` step after it, so nothing is committed.
-    Returns the number of ranges removed.
-    """
-    result = subprocess.run(dart_grade._dart() + ["analyze", "--format=machine", name], cwd=work,
-                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900)
-    ranges = []
-    for row in (result.stdout + "\n" + result.stderr).splitlines():
-        fields = row.split("|")
-        if len(fields) >= 8 and fields[2] == "DEAD_CODE":
-            ranges.append((int(fields[4]), int(fields[5]), int(fields[6])))
-    if not ranges:
-        return 0
-    path = work / name
-    lines = path.read_bytes().decode("utf-8").splitlines(keepends=True)
-    starts = [0]
-    for line in lines:
-        starts.append(starts[-1] + len(line))
-    text = "".join(lines)
-    # Last range first, so earlier offsets stay valid.
-    for line, column, length in sorted(ranges, reverse=True):
-        at = starts[line - 1] + column - 1
-        text = text[:at] + text[at + length:]
-        # The line the cut left holding only whitespace is dropped whole; it
-        # held code before, so this never removes a blank line the author kept.
-        first = text.rfind("\n", 0, at) + 1
-        end = text.find("\n", at)
-        end = len(text) if end < 0 else end + 1
-        if not text[first:end].strip():
-            text = text[:first] + text[end:]
-    path.write_bytes(text.encode("utf-8"))
-    return len(ranges)
+def remove_dead_code(work, name, language="dart"):
+    """Only the language tool's reported dead ranges may be removed."""
+    return adapters.load(language).call("dead", project=str(work), file=name, apply=True)["removed"]
 
 
 def cleanup_commit(config, built, tests, spec, run, history):
     """Only tooling may turn an edit PASS into a cleaned, re-graded commit."""
     result = {"verdict": "HALT", "commit": None, "files": [], "failed": [], "steps": []}
     work = Path(built["work"]).resolve()
+    language = config.get("language", "dart")
     try:
         # A branch name alone is not authority to commit in somebody's checkout.
         baseline = Path(config["baseline"]).resolve()
@@ -247,24 +220,35 @@ def cleanup_commit(config, built, tests, spec, run, history):
         head = command(["git", "rev-parse", "HEAD"], work).strip()
         if head != command(["git", "rev-parse", "HEAD"], baseline).strip():
             raise ValueError("run branch already has a commit; refusing another")
-        edit_slice._files(work)
-        files = changed_files(work)
+        edit_slice._files(work, language)
+        files = changed_files(work, language)
         result["files"] = files
-        if any(not f.startswith("lib/") or not f.endswith(".dart") or not (work / f).is_file()
-               for f in files):
+        if language == "python":
+            from adapters.python.index import source_name
+            if any(not source_name(f) or not (work / f).is_file() for f in files):
+                raise ValueError("cleanup found changes outside Python source files")
+        elif any(not f.startswith("lib/") or not f.endswith(".dart") or not (work / f).is_file()
+                 for f in files):
             raise ValueError("cleanup found changes outside Dart source files")
-        dart = dart_grade._dart()
         for name in files:
-            result["steps"].append({"command": ["fix", "--apply", name],
-                                    "output": command(dart + ["fix", "--apply", name], work)})
-            # Dead code goes after the fixes; a second fix takes any import
-            # the removed code was the last user of.
-            removed = remove_dead_code(work, name)
+            if language == "python":
+                errors = adapters.load(language).call("check", project=str(work), files=[name])["errors"]
+                if errors:
+                    raise ValueError("Python cleanup compile/import check failed")
+            plan = adapters.load(language).call("cleanup", project=str(work), file=name)
+            for args in plan["before"]:
+                result["steps"].append({"command": args[1:], "output": command(args, work)})
+            # The language tool supplies ranges; the shared re-grade vetoes a bad cut.
+            removed = remove_dead_code(work, name, language=language)
             result["steps"].append({"command": ["remove dead_code", name], "output": f"{removed} range(s)"})
-            for args in ((["fix", "--apply", name],) if removed else ()) + (["format", name], ["analyze", name]):
-                output = command(dart + args, work)
-                result["steps"].append({"command": args, "output": output})
-        if set(changed_files(work)) - set(files):
+            for args in (plan["again"] if removed else []) + plan["after"]:
+                output = command(args, work)
+                result["steps"].append({"command": args[1:], "output": output})
+            if language == "python":
+                errors = adapters.load(language).call("check", project=str(work), files=[name])["errors"]
+                if errors:
+                    raise ValueError("Python cleanup compile/import check failed")
+        if set(changed_files(work, language)) - set(files):
             raise ValueError("cleanup changed an untouched file")
         # Tests must grade exactly the bytes that will enter the commit.
         cleaned = {f: (work / f).read_bytes() for f in files}
@@ -275,7 +259,7 @@ def cleanup_commit(config, built, tests, spec, run, history):
         result["failed"] += sorted(set(ratchet.test_units(tests)) - passed)
         if graded["ifc_blocked"] or not graded["results"] or result["failed"] or graded["leftover"]:
             raise ValueError("cleanup re-grade failed: " + ", ".join(result["failed"] or ["no green test result"]))
-        if set(changed_files(work)) - set(files) or any((work / f).read_bytes() != data for f, data in cleaned.items()):
+        if set(changed_files(work, language)) - set(files) or any((work / f).read_bytes() != data for f, data in cleaned.items()):
             raise ValueError("grading changed the cleaned worktree")
         widenings = [r["widening"] for r in history if "widening" in r]
         message = ("GAN edit cleanup\n\nFiles: " + (", ".join(files) or "none")
@@ -291,16 +275,21 @@ def cleanup_commit(config, built, tests, spec, run, history):
     return result
 
 
-def seam_prompt(spec, rnd, entries):
+def seam_prompt(spec, rnd, entries, *, language="dart"):
     # Validate again at the boundary, including cache hits.
     chunks = edit_cache.chunks(entries)
+    if language == "python":
+        return ("Write Python seam tests with pytest, from this spec and signature map only.\n"
+                "Use top-level test functions with unique names prefixed test_seam_.\n"
+                "Print ONLY Python code. Cover changed seams.\n"
+                + spec + f"\n--- Round {rnd} ---\nSignature map chunks:\n" + json.dumps(chunks))
     return ("Write Dart seam tests with package:test, from this spec and signature map only.\n"
             "Use one void main() with top-level test calls and unique literal names prefixed seam_.\n"
             "Print ONLY Dart code. Cover changed seams; no Flutter widget tests.\n"
             + spec + f"\n--- Round {rnd} ---\nSignature map chunks:\n" + json.dumps(chunks))
 
 
-def check_tester(prompt, spec, house, rnd, factories):
+def check_tester(prompt, spec, house, rnd, factories, *, language="dart"):
     """Exact prompt reconstruction permits only spec, test identifiers and maps.
 
     Testing for source substrings would miss reformatted bodies. Instead reject
@@ -313,7 +302,7 @@ def check_tester(prompt, spec, house, rnd, factories):
             raise ValueError("invalid tester map chunks")
         entries = [json.loads(line) for line in "".join(chunks).splitlines()]
         edit_cache.validate_map(entries)
-        if prompt == seam_prompt(spec, rnd, entries):
+        if prompt == seam_prompt(spec, rnd, entries, language=language):
             return
     # Names are the only variable fields in repair prompts. No source text can
     # be appended after a permitted prompt or smuggled into an identifier.
@@ -326,25 +315,14 @@ def check_tester(prompt, spec, house, rnd, factories):
         raise ValueError("tester prompt contains information outside spec/signature map")
 
 
-def merge_tests(old, new):
-    units = dart_units._units_with_offsets(new)
-    if not units:
-        raise ValueError("seam tester returned no readable tests")
-    imports = re.findall(r"^import [^\n]+;\s*$", new, re.M)
-    old_units = dart_units._units_with_offsets(old)
-    for name in units:
-        if not name.startswith("seam_"):
-            raise ValueError("seam test names must start with seam_")
-    additions = [new[a:b] for name, (a, b) in units.items() if name not in old_units]
-    # Existing seam tests, especially frozen ones, are never replaced by a map call.
-    pos = old.rfind("}")
-    if pos < 0:
-        raise ValueError("behavior tests need void main()")
-    missing = [line.strip() for line in imports if line.strip() not in old]
-    return "\n".join(missing) + "\n" + old[:pos] + "\n" + "\n".join(additions) + "\n" + old[pos:]
+def merge_tests(old, new, *, language="dart"):
+    return adapters.load(language).call("merge", old=old, new=new)["text"]
 
 
 def grade(config, built, tests, spec, run):
+    if config.get("language") == "python":
+        from adapters.python.edit import grade as python_grade
+        return python_grade(config, built, tests, spec, run)
     import sealed
     out = {"ifc_blocked": bool(built["refusal"]), "ifc": built["refusal"], "ifc_exceptions": [],
            "results": [], "report": "", "classify": "", "leftover": [], "outside": []}
@@ -362,7 +340,7 @@ def grade(config, built, tests, spec, run):
     report = run / ("edit-report-" + uuid.uuid4().hex + ".xml")
     try:
         generated = events(work, ["test/gan_edit_test.dart"])
-        dart_grade.convert([json.dumps(r) for r in generated], report)
+        adapters.load("dart").call("test", project=str(work), events=generated, report=str(report))
         results = ratchet.outcomes(str(report), spec)
         out["report"] = report.read_text(encoding="utf-8")
         # Existing tests are never regenerated or included in the generated-test

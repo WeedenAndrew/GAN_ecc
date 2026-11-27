@@ -115,6 +115,12 @@ def examples(text: str, dart: bool = False) -> list[Example]:
     body = section_lines(text, "Examples")
     if body is None:
         raise ExampleError(f"missing ## Examples section: list the worked examples, one per line, as {FORM}")
+    convert_literal, core_errors = dart_to_python_literal, DART_ERRORS
+    if dart and section_lines(text, "Edit") is not None:
+        import adapters
+        adapter = adapters.load("dart")
+        core_errors = set(adapter.call("literals")["errors"])
+        convert_literal = lambda value: adapter.call("literals", text=value)["text"]
     public = public_names(text)
     out: list[Example] = []
     seen: dict[str, Example] = {}
@@ -126,14 +132,14 @@ def examples(text: str, dart: bool = False) -> list[Example]:
             raise ExampleError(f"## Examples line {num} `{ln.strip()[:120]}` is not in the form {FORM}")
         call = (m or r).group(1).strip()
         if dart:
-            call = dart_to_python_literal(call)
+            call = convert_literal(call)
         why = _check_call(call, public)
         if why:
             raise ExampleError(f"## Examples line {num}: `{call}` {why}")
         if m:
             value = m.group(2).strip()
             if dart:
-                value = dart_to_python_literal(value)
+                value = convert_literal(value)
             try:
                 ast.literal_eval(value)
             except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError):
@@ -142,7 +148,7 @@ def examples(text: str, dart: bool = False) -> list[Example]:
         else:
             err = r.group(2)
             known = getattr(builtins, err, None)
-            if dart and not (err in public or err in DART_ERRORS):
+            if dart and not (err in public or err in core_errors):
                 raise ExampleError(f"## Examples line {num}: `{err}` is not a Dart core error or a "
                                    f"**Public** name of the Contract")
             if not dart and not (err in public or (isinstance(known, type) and issubclass(known, BaseException))):

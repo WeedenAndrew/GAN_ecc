@@ -8,11 +8,10 @@ Run `dart pub get` in dart_tools and the target project before extracting.
 from __future__ import annotations
 
 import difflib
-import json
 import os
 from pathlib import Path, PurePosixPath
-import shutil
-import subprocess
+
+import adapters
 
 TOOLS = Path(__file__).resolve().parent / "dart_tools"
 
@@ -25,36 +24,22 @@ def _relative(value):
     return path.as_posix()
 
 
-def slice(project, edits, rings=1):
+def slice(project, edits, rings=1, *, language="dart"):
     """Return deduplicated declaration spans; an unresolved target fails closed."""
-    if type(rings) is not int or rings < 0:
-        raise ValueError("rings must be a nonnegative integer")
-    dart = os.environ.get("DART_BIN") or shutil.which("dart") or shutil.which("dart.bat")
-    if not dart:
-        raise RuntimeError("dart not found on PATH (set DART_BIN); cannot extract edit slice")
-    project = Path(project).resolve(strict=True)
-    found = {}
-    for edit in edits:
-        file = _relative(edit["file"])
-        if not (project / file).resolve(strict=True).is_relative_to(project):
-            raise ValueError(f"file outside project: {file}")
-        result = subprocess.run(
-            [dart, "run", "bin/slice.dart", str(project), file, edit["symbol"], "--rings", str(rings)],
-            cwd=TOOLS, capture_output=True, text=True, encoding="utf-8", errors="replace",
-            shell=os.name == "nt" and dart.lower().endswith(".bat"), timeout=180,
-        )
-        if result.returncode:
-            raise RuntimeError(f"slice extractor failed: {result.stderr.strip() or result.stdout.strip()}")
-        for span in json.loads(result.stdout)["spans"]:
-            found[(span["file"], span["first"], span["last"], span["symbol"])] = span
-    return [found[key] for key in sorted(found)]
+    return adapters.load(language).call("slice", project=str(project), edits=list(edits), rings=rings)["spans"]
 
 
-def _files(root):
+def _generated(name, language):
+    return name in {".git", ".dart_tool"} or (language == "python" and (
+        name in {".venv", "venv", "__pycache__", ".pytest_cache", ".tox", ".nox", "build", "dist"}
+        or name.endswith(".egg-info")))
+
+
+def _files(root, language="dart"):
     files = {}
     for folder, dirs, names in os.walk(root, followlinks=False):
-        # Worktree metadata and Dart's generated package cache are not source.
-        dirs[:] = sorted(d for d in dirs if d not in {".git", ".dart_tool"})
+        # Tool-generated environments and package metadata are not source.
+        dirs[:] = sorted(d for d in dirs if not _generated(d, language))
         for name in dirs + names:
             path = Path(folder) / name
             if path.is_symlink() or path.is_junction():
@@ -67,7 +52,7 @@ def _files(root):
     return files
 
 
-def gate(project_before, project_after, spans, *, new_files=()):
+def gate(project_before, project_after, spans, *, new_files=(), language="dart"):
     """Return violations (empty means PASS); never write either tree.
 
     new_files contains exact paths explicitly listed by the spec. Replacements
@@ -86,7 +71,7 @@ def gate(project_before, project_after, spans, *, new_files=()):
             raise ValueError(f"invalid span: {span}")
         allowed.setdefault(name, []).append((first, last))
     additions = {_relative(name) for name in new_files}
-    old, new = _files(before), _files(after)
+    old, new = _files(before, language), _files(after, language)
     violations = []
     for name in sorted(old.keys() | new.keys()):
         if name not in old:
