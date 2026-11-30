@@ -588,6 +588,26 @@ class Universal:
         log(f"api: check {name} ({job}) queued")
         return f"queued checks/runs/_inbox/{name}.req (checks/watch.sh decides whether the job is known)"
 
+    def check_result(self, name: str) -> dict:
+        """The newest run of a check request: still queued, running, or finished with its exit code and output tail."""
+        if not NAME_OK.match(name):
+            raise ValueError("bad name")
+        runs = CHECKS_INBOX.parent
+        if (CHECKS_INBOX / f"{name}.req").exists():
+            return {"name": name, "state": "queued"}
+        done = sorted(d for d in runs.glob(f"{name}-*") if d.is_dir())
+        if not done:
+            refused = runs / "_refused"
+            hit = sorted(refused.glob(f"{name}*")) if refused.is_dir() else []
+            return {"name": name, "state": "refused" if hit else "unknown",
+                    "detail": hit[-1].read_text(encoding="utf-8", errors="replace")[-800:] if hit and hit[-1].is_file() else ""}
+        d = done[-1]
+        out = (d / "output.log").read_text(encoding="utf-8", errors="replace") if (d / "output.log").is_file() else ""
+        if not (d / "exit").is_file():
+            return {"name": name, "state": "running", "folder": d.name}
+        return {"name": name, "state": "finished", "folder": d.name,
+                "exit": (d / "exit").read_text().strip(), "output_tail": out[-4000:]}
+
     def ready_handoff(self, job: str) -> str:
         with self.schedule_lock:
             entry = self.read_state("schedules").get(job.casefold())
@@ -672,6 +692,10 @@ def make_app(u: Universal):
     @app.post("/research")
     def research(r: Research):
         return guard(u.submit_research, r.name, r.text)
+
+    @app.get("/check/{name}")
+    def check_result(name: str):
+        return guard(u.check_result, name)
 
     @app.post("/check")
     def check(c: Check):

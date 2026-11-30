@@ -67,6 +67,8 @@ VPY="$ROOT/harness/.venv-rounds/Scripts/python.exe"; [[ -x "$VPY" ]] || VPY="$RO
 job_cmd() {
   case "$1" in
     docker)        CMD=(docker info --format "{{.ServerVersion}}") ;;
+    spec-check)    CMD=("$VPY" "$ROOT/harness/spec_check.py" --spec) ;;
+    vm-check)      CMD=("$ROOT/watcher/.venv/Scripts/python.exe" "$ROOT/watcher/linux_vm_mcp.py" --check) ;;   # + harness/specs/<filter>/spec.md, added below
     git-status)    CMD=(git -C "$ROOT" status --short) ;;
     git-log)       CMD=(git -C "$ROOT" log --oneline -10) ;;
     git-diff-stat) CMD=(git -C "$ROOT" diff --stat) ;;
@@ -82,7 +84,7 @@ job_cmd() {
     *) return 1 ;;
   esac
 }
-CHECKJOBS="docker git-status git-log git-diff-stat ifc-unit ifc-loop drill-rounds test-probe overseer watch-stubs research-gate-baseline research-gate-after plan-queue-check"
+CHECKJOBS="docker git-status git-log git-diff-stat ifc-unit ifc-loop drill-rounds test-probe overseer watch-stubs research-gate-baseline research-gate-after plan-queue-check spec-check vm-check"
 TESTJOBS="ifc-unit ifc-loop drill-rounds test-probe overseer watch-stubs research-gate-baseline research-gate-after plan-queue-check"
 JOBS="$CHECKJOBS commit push rewrite-trailers"
 ME_NAME="WeedenAndrew"; ME_MAIL="andrewweeden72@gmail.com"
@@ -181,7 +183,7 @@ field() {  # file key -> the value of the one "key: value" line (CR stripped)
 }
 
 run_one() {
-  local f=$1 name out job filter rc
+  local f=$1 name out job filter rc filter_done=
   name="$(basename "$f" .req)"
   job="$(field "$f" job)"; filter="$(field "$f" filter)"
   case " commit push rewrite-trailers " in
@@ -195,8 +197,15 @@ run_one() {
       printf '%s\n' "$rc" > "$out/exit"; : > "$LOCK/current"; say "$name finished, exit $rc"; return ;;
   esac
   if ! job_cmd "$job"; then refuse "$f" "unknown job '$job' (known: $JOBS)"; return; fi
-  if [ -n "$filter" ]; then
-    if [ "$job" != drill-rounds ]; then refuse "$f" "only drill-rounds takes a filter"; return; fi
+  if [ "$job" = spec-check ]; then
+    # 2026-11-30: the planning-only Overseer asks for spec checks itself; the filter names one spec folder.
+    if ! printf '%s' "$filter" | grep -Eq '^[a-z0-9][a-z0-9-]{0,80}$' || [ ! -f "$ROOT/harness/specs/$filter/spec.md" ]; then
+      refuse "$f" "spec-check needs filter: <an existing harness/specs folder name>"; return
+    fi
+    CMD+=("$ROOT/harness/specs/$filter/spec.md"); filter_done=1
+  fi
+  if [ -n "$filter" ] && [ -z "${filter_done:-}" ]; then
+    if [ "$job" != drill-rounds ]; then refuse "$f" "only drill-rounds and spec-check take a filter"; return; fi
     if ! printf '%s' "$filter" | grep -Eq '^[A-Za-z0-9_ ]{1,100}$'; then
       refuse "$f" "filter may hold only letters, digits, underscores and spaces (1-100)"; return
     fi

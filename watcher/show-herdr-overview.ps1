@@ -121,12 +121,14 @@ try {
             $cacheProc = $null
         }
         if ($vmProc -and $vmProc.HasExited) {
-            $state = if ($vmProc.ExitCode -eq 0) { 'ready' } else { 'NOT READY (ask the Overseer: linux_status)' }
+            $last = Join-Path $PSScriptRoot 'state\gan-lab-last-check.txt'
+            $why = if (Test-Path -LiteralPath $last) { ((Get-Content -LiteralPath $last -Raw) -replace '^\S+ \S+ \S+ ', '').Trim() } else { 'no result file' }
+            $state = if ($vmProc.ExitCode -eq 0) { 'ready' } else { $why.Substring(0, [Math]::Min(90, $why.Length)) }
             $script:vmLine = "Linux VM gan-lab | $state | checked $((Get-Date).ToString('h:mm tt'))"
             $vmProc = $null
-        } elseif ($vmProc -and ($now - $vmStarted).TotalSeconds -gt 45) {
+        } elseif ($vmProc -and ($now - $vmStarted).TotalSeconds -gt 120) {
             try { $vmProc.Kill() } catch {}
-            $script:vmLine = "Linux VM gan-lab | NOT READY (no answer in 45 s) | checked $((Get-Date).ToString('h:mm tt'))"
+            $script:vmLine = "Linux VM gan-lab | NOT READY (no answer in 120 s) | checked $((Get-Date).ToString('h:mm tt'))"
             $vmProc = $null
         }
         if (!$vmProc -and $now -ge $nextVm) {

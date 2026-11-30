@@ -157,8 +157,16 @@ TOOLS = [
 
 def check():
     """--check: one isolation check for the Overview pane; prints one line, exit 0 when ready."""
+    import time
+    t0 = time.monotonic()
     problem = isolation()
-    print("ready" if not problem else "NOT READY: " + problem)
+    line = "ready" if not problem else "NOT READY: " + problem
+    try:   # the last result, for Claude and for the Overview pane's diagnosis
+        with open(os.path.join(os.path.dirname(PROOF), "gan-lab-last-check.txt"), "w", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {time.monotonic() - t0:.1f}s {line}\n")
+    except OSError:
+        pass
+    print(line)
     return 0 if not problem else 1
 
 

@@ -15,6 +15,9 @@ import urllib.error
 import urllib.request
 
 BASE = f"http://127.0.0.1:{os.environ.get('UNIVERSAL_PORT', '8765')}"
+# Fixed, read-only gates the planning-only Overseer may queue itself: they run tooling, never a model,
+# and change nothing. Everything else still needs Andrew.
+PLANNER_CHECKS = {"spec-check", "vm-check", "ifc-unit", "git-status", "git-diff-stat", "git-log", "docker"}
 TOOLS = {
     "watcher_status": ("What each lane is doing, what's queued, and the latest observed usage-limit waits.",
                        {}, "GET", "/status"),
@@ -22,6 +25,8 @@ TOOLS = {
                         {"name": "string", "text": "string"}, "POST", "/research"),
     "submit_check": ("Queue one of checks/watch.sh's fixed jobs, with an optional pytest -k filter.",
                      {"name": "string", "job": "string", "filter": "string"}, "POST", "/check"),
+    "check_result": ("Read a check request's state: queued, running, or finished with its exit code and output tail.",
+                     {"name": "string"}, "GET", "/check/{name}"),
     "ready_handoff": ("Mark an existing handoff job folder READY. It still runs only if Andrew signed it.",
                       {"job": "string"}, "POST", "/handoff/{job}/ready"),
     "set_wait": ("Hold a lane: minutes from now (0 clears), or an ISO time. E.g. Codex until Sunday 10 PM.",
@@ -66,8 +71,12 @@ def tool_list(available):
 def main():
     parser = argparse.ArgumentParser(description="Serve GAN_ecc watcher MCP tools over stdio")
     parser.add_argument("--read-only", action="store_true", help="Expose only status and schedule reads")
+    parser.add_argument("--planner", action="store_true",
+                        help="Reads plus submit_check for PLANNER_CHECKS only (the planning-only Overseer, 2026-11-30)")
     options = parser.parse_args()
-    available = {name: tool for name, tool in TOOLS.items() if not options.read_only or tool[2] == "GET"}
+    available = {name: tool for name, tool in TOOLS.items()
+                 if not (options.read_only or options.planner) or tool[2] == "GET"
+                 or (options.planner and name == "submit_check")}
     for line in sys.stdin:
         try:
             req = json.loads(line)
@@ -82,7 +91,10 @@ def main():
         elif method == "tools/call":
             p = req.get("params", {})
             name = p.get("name")
-            if name not in available:
+            if options.planner and name == "submit_check" and (p.get("arguments") or {}).get("job") not in PLANNER_CHECKS:
+                result = {"isError": True, "content": [{"type": "text", "text":
+                          f"The Overseer may queue only {', '.join(sorted(PLANNER_CHECKS))}."}]}
+            elif name not in available:
                 result = {"isError": True, "content": [{"type": "text", "text": f"Tool unavailable: {name}"}]}
             else:
                 text = call(name, p.get("arguments") or {})
