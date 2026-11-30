@@ -16,6 +16,7 @@ wsl --terminate gan-lab
 echo Checking isolation ...
 rem A Windows drive mount has a drive-letter source (C:\) or sits at /mnt/<letter>. WSL's own internal
 rem 9p mounts (/usr/lib/wsl/drivers, /usr/lib/wsl/lib) are always there and are not Windows drives.
-wsl -d gan-lab -- sh -c "d=$(awk '$1 ~ /^[A-Za-z]:/ || $2 ~ /^\/mnt\/[a-z]$/' /proc/mounts); if [ -n \"$d\" ]; then echo FAIL: Windows drives still mounted:; echo \"$d\"; else echo ok: no Windows drives; fi; whoami"
+rem --exec, not --: with -- an outer shell expands $1, $2 and $d first, and the check passes anything.
+wsl -d gan-lab --exec sh -c "d=$(awk '$1 ~ /^[A-Za-z]:/ || $2 ~ /^\/mnt\/[a-z]$/' /proc/mounts); if [ -n \"$d\" ]; then echo FAIL: Windows drives still mounted:; echo \"$d\"; else echo ok: no Windows drives; fi; whoami"
 echo Done. Restart the Overseer pane (Ctrl+Alt+O twice, or Q then Enter) so it loads the linux-vm tools.
 pause

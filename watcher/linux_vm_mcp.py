@@ -10,6 +10,7 @@ Tools
   linux_run     bash -lc COMMAND in the distro (cwd ~/work by default), bounded output
 """
 import json
+import os
 import subprocess
 import sys
 
@@ -17,6 +18,33 @@ DISTRO = "gan-lab"
 MAX_OUT = 8000            # characters of stdout/stderr returned; keeps the agent's context small
 MAX_TIMEOUT = 900
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+CMD_EXE = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "cmd.exe")
+
+# A Windows drive has a drive-letter source (C:\) or sits at /mnt/<letter>; WSL's internal
+# /usr/lib/wsl 9p mounts are always present and are not drives.
+# BOOT names this start of the distro: interop is read from wsl.conf only when the distro starts.
+CHECK = ("awk '$1 ~ /^[A-Za-z]:/ || $2 ~ /^\\/mnt\\/[a-z]$/ {f=1} END {if (f) print \"MOUNTED\"}' /proc/mounts || exit 4; "
+         "command -v cmd.exe >/dev/null && echo INTEROP; "
+         "echo \"BOOT:$(cat /proc/sys/kernel/random/boot_id):$(sed 's/.*) //' /proc/1/stat | cut -d' ' -f20)\"")
+
+# Interop test: really try to start Windows' cmd.exe (copied in on stdin) through every interop socket.
+# The binfmt_misc WSLInterop entry cannot be used: it is shared by all distros on the WSL VM, so it
+# shows "enabled" in gan-lab even when gan-lab's interop is off. Only a known refusal counts as OFF.
+PROBE = r"""d=$(mktemp -d) || exit 3
+trap 'rm -rf "$d"' EXIT
+cat > "$d/cmd.exe" && chmod 700 "$d/cmd.exe" && [ "$(head -c 2 "$d/cmd.exe")" = MZ ] && cd "$d" || exit 3
+for s in /run/WSL/*_interop; do
+  [ -e "$s" ] || s=
+  out=$(WSL_INTEROP="$s" timeout 40 ./cmd.exe /d /c ver </dev/null 2>&1); rc=$?
+  case "$rc $out" in
+    "0 "*|*"Microsoft Windows"*) echo INTEROP; exit 0 ;;
+    *"accept4 failed"*|*"Exec format error"*) ;;
+    *) echo "UNPROVEN rc=$rc $out"; exit 0 ;;
+  esac
+done
+echo OFF
+"""
+_proven_boot = None       # the distro start for which the interop test last passed (it takes ~13 s)
 
 
 def wsl(script, timeout=60, cwd="~"):
@@ -25,26 +53,50 @@ def wsl(script, timeout=60, cwd="~"):
     # wsl --cd only understands a bare ~, so change directory inside bash ($HOME for a leading ~)
     target = cwd.replace("~", "$HOME", 1) if cwd.startswith("~") else cwd
     script = f'cd "{target}" && {script}'
-    return subprocess.run(["wsl.exe", "-d", DISTRO, "--cd", "~", "--", "bash", "-lc", script],
+    # --exec, not --: with -- an outer shell expands every $ before bash sees the script, which broke
+    # the awk mount test ($1, $2) so that it passed mounted drives.
+    return subprocess.run(["wsl.exe", "-d", DISTRO, "--cd", "~", "--exec", "bash", "-lc", script],
                           capture_output=True, text=True, encoding="utf-8", errors="replace",
                           timeout=timeout, creationflags=NO_WINDOW)
 
 
+def interop_probe():
+    """'' when cmd.exe cannot be started from the distro, else the reason."""
+    try:
+        with open(CMD_EXE, "rb") as f:
+            exe = f.read()
+        r = subprocess.run(["wsl.exe", "-d", DISTRO, "--cd", "~", "--exec", "bash", "-c", PROBE],
+                           input=exe, capture_output=True, timeout=90, creationflags=NO_WINDOW)
+    except (OSError, subprocess.SubprocessError) as e:
+        return f"interop could not be tested: {e}"
+    out = r.stdout.decode("utf-8", "replace").strip()
+    if r.returncode == 0 and out == "OFF":
+        return ""
+    if r.returncode == 0 and out == "INTEROP":
+        return "isolation not in force (interop); run watcher\\setup-gan-lab-wsl.cmd"
+    detail = out or r.stderr.decode("utf-8", "replace").strip()
+    return f"interop could not be proven off (exit {r.returncode}): {detail[:300]}"
+
+
 def isolation():
     """'' when isolated, else the reason."""
+    global _proven_boot
     try:
-        # A Windows drive has a drive-letter source (C:\) or sits at /mnt/<letter>; WSL's internal
-        # /usr/lib/wsl 9p mounts are always present and are not drives.
-        r = wsl("awk '$1 ~ /^[A-Za-z]:/ || $2 ~ /^\\/mnt\\/[a-z]$/ {f=1} END {if (f) print \"MOUNTED\"}' /proc/mounts; command -v cmd.exe >/dev/null && echo INTEROP; "
-                "test -r /proc/sys/fs/binfmt_misc/WSLInterop && grep -q enabled /proc/sys/fs/binfmt_misc/WSLInterop && echo INTEROP; true",
-                timeout=60)
+        r = wsl(CHECK, timeout=60)
     except (OSError, subprocess.SubprocessError) as e:
         return f"distro {DISTRO} not reachable: {e}"
-    if r.returncode != 0:
-        return f"distro {DISTRO} not reachable (exit {r.returncode}): {(r.stderr or r.stdout).strip()[:300]}"
-    bad = sorted(set(r.stdout.split()))
+    lines = r.stdout.split()
+    boot = next((x for x in lines if x.startswith("BOOT:")), None)
+    if r.returncode != 0 or boot is None:
+        return f"distro {DISTRO} could not be checked (exit {r.returncode}): {(r.stderr or r.stdout).strip()[:300]}"
+    bad = sorted(set(lines) - {boot})
     if bad:
         return "isolation not in force (" + ", ".join(bad).lower() + "); run watcher\\setup-gan-lab-wsl.cmd"
+    if boot != _proven_boot:
+        problem = interop_probe()
+        if problem:
+            return problem
+        _proven_boot = boot
     return ""
 
 
