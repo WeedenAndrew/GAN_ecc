@@ -26,6 +26,7 @@ SEEN = STATE / "job-events-seen.json"
 EVENTS = STATE / "job-events.jsonl"
 BEAT = STATE / "job-notifier-alive.txt"
 POLL = 10
+INBOX = STATE / "overseer-inbox"   # any session drops a one-line .txt here to tell the Overseer something
 
 
 def markers():
@@ -83,6 +84,14 @@ def step(seen, pending, now=time.time):
                 f.write(json.dumps(event) + "\n")
             pending.append(message(job, status))
     save_seen(seen)
+    if INBOX.is_dir():
+        done = INBOX / "delivered"
+        for note in sorted(INBOX.glob("*.txt")):
+            text = " ".join(note.read_text(encoding="utf-8").split())
+            done.mkdir(exist_ok=True)
+            os.replace(note, done / note.name)
+            if text:
+                pending.append(text)
     while pending:
         try:
             if not deliver(pending[0]):

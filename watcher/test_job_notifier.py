@@ -51,3 +51,15 @@ def test_waits_while_typing_or_no_chat(tmp_path, monkeypatch):
     (h / "job3").mkdir(); (h / "job3" / "DONE").write_text("x")
     jn.step(seen, pending)
     assert len(sent) == 1 and len(pending) == 1
+
+
+def test_inbox_note_is_delivered_once(tmp_path, monkeypatch):
+    h, st, sent, _ = setup(tmp_path, monkeypatch)
+    monkeypatch.setattr(jn, "INBOX", st / "inbox")
+    (st / "inbox").mkdir()
+    (st / "inbox" / "a.txt").write_text("[claude] hello\nthere", encoding="utf-8")
+    ov.write_state("overseer-active", {"provider": "claude", "pane": "w1:p1"})
+    pending, seen = [], {}
+    jn.step(seen, pending); jn.step(seen, pending)
+    assert sent == ["[claude] hello there"]
+    assert (st / "inbox" / "delivered" / "a.txt").exists()
