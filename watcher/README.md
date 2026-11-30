@@ -148,3 +148,7 @@ opens a fresh chat in the same pane. Shipping the active project returns the
 pane to standby. Task transitions wait for the chat to be idle with an empty
 prompt. Native transcripts remain in each client's history. The existing
 watcher schedule and job approval flow continue independently.
+
+After opening the session, start all three panes with `watcher\start-gan-panes.cmd` (a herdr restart on Windows brings back the layout but not the programs). The single Overseer pane carries both providers: Ctrl+Alt+O switches between Codex and Claude Code, saving the end of the old chat to `state/overseer-switch.md` for the new one.
+
+**Startup (2026-11-29):** double-click `start-gan.cmd` in the repo root. It starts the research cache, then the Watcher, Overview and Overseer panes, and attaches. The Overview shows a once-a-minute research cache ping under the watcher line.

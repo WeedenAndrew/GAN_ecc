@@ -17,6 +17,9 @@ STATE = WATCHER / "state"
 CONTEXT = WATCHER / "herdr-overseer"
 HERDR = Path(os.environ.get("LOCALAPPDATA", "")) / "herdr/bin/v0.9.5/herdr.exe"
 PANE_LABELS = {"codex": "Codex Overseer", "claude": "Claude Code Overseer"}
+# One pane can carry both providers (2026-11-29): the saved gan-ecc layout has a
+# single "Overseer" pane. Ctrl+Alt+O (herdr_switch.py) flips state/overseer-next.
+SHARED_LABEL = "Overseer"
 QUOTA_PROVIDERS = {"codex": "openai-codex", "claude": "anthropic"}
 LIMIT_NOTICES = {
     "codex": re.compile(r"^\s*[■✕⚠]?\s*you(?:'|’)ve hit your usage limit\b", re.I | re.M),
@@ -145,6 +148,9 @@ def native_args(provider):
         "--ask-for-approval", "never", "--disable", "hooks",
         "-c", 'forced_login_method="chatgpt"',
         "-c", f'mcp_servers.gan-watcher.args={json.dumps([bridge, "--read-only"])}',
+        # The isolated gan-lab WSL distro (2026-11-29): no Windows drives, no interop.
+        "-c", f'mcp_servers.linux-vm.command={json.dumps(str(WATCHER / ".venv/Scripts/python.exe").replace(chr(92), "/"))}',
+        "-c", f'mcp_servers.linux-vm.args={json.dumps([str(WATCHER / "linux_vm_mcp.py").replace(chr(92), "/")])}',
     ]
 
 
@@ -280,27 +286,39 @@ def run_chat(provider, pane, gate, scope):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("provider", choices=PANE_LABELS)
+    parser.add_argument("provider", choices=[*PANE_LABELS, "auto"])
     parser.add_argument("pane")
     args = parser.parse_args()
-    if pane_info(args.pane).get("label") != PANE_LABELS[args.provider]:
+    label = pane_info(args.pane).get("label")
+    if args.provider == "auto" and label not in (SHARED_LABEL, *PANE_LABELS.values()):
+        parser.error("Use the Overseer pane.")
+    if args.provider != "auto" and label != PANE_LABELS[args.provider]:
         parser.error("Use the designated Overseer pane for this provider.")
 
     STATE.mkdir(exist_ok=True)
     panes = read_state("overseer-panes")
     panes[args.provider] = args.pane
     write_state("overseer-panes", panes)
-    print(f"{PANE_LABELS[args.provider]} is on standby.")
+    fixed = args.provider
+
+    def provider_now():
+        if fixed != "auto":
+            return fixed
+        chosen = read_state("overseer-next").get("provider")
+        return chosen if chosen in PANE_LABELS else "codex"
+
+    print(f"{'Overseer (Ctrl+Alt+O switches Codex / Claude Code)' if fixed == 'auto' else PANE_LABELS[fixed]} is on standby.")
     retry_after = 0.0
     while True:
         try:
-            answer = input("Enter to open a fresh chat, or Q to leave standby: ").strip().lower()
+            answer = input(f"Enter to open a fresh {PANE_LABELS[provider_now()]} chat, or Q to leave standby: ").strip().lower()
         except (EOFError, KeyboardInterrupt):
             return
         if answer == "q":
             return
         if answer:
             continue
+        args.provider = provider_now()
         try:
             with ProviderGate(STATE / "herdr-overseer.lock") as gate:
                 if gate.handle is None:
@@ -317,6 +335,9 @@ def main():
                     continue
                 reason, detail = run_chat(args.provider, args.pane, gate, journal_scope(JOURNAL))
             if reason == "limit":
+                if fixed == "auto":
+                    # one pane: the next Enter opens the provider that still has usage
+                    write_state("overseer-next", {"provider": "claude" if args.provider == "codex" else "codex"})
                 if detail is None:
                     retry_after = time.monotonic() + LOCAL_LIMIT_RETRY_SECONDS
                 print("Usage limit reached. The other Overseer can now be activated.")

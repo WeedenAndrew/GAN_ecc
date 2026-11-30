@@ -1,0 +1,108 @@
+"""Bring the gan-ecc herdr session to life: research cache first, then Watcher, Overview, Overseer.
+
+Andrew 2026-11-29 10:31 PM: "establish the herdr window to automatically run these panes and before
+the overseer the cache startup". start-gan.cmd (repo root) starts this in the background, then attaches.
+On Windows a herdr restart brings the layout back without its programs, so each pane is started
+only if it is sitting at a bare shell prompt; a pane already running something is left alone.
+"""
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+WATCHER = Path(__file__).resolve().parent
+REPO = WATCHER.parent
+DB_TOOLS = REPO.parent / "custom_Database" / "tools"
+HERDR = Path(os.environ.get("LOCALAPPDATA", "")) / "herdr/bin/v0.9.5/herdr.exe"
+SESSION = "gan-ecc"
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+PANES = [  # (pane, what, command typed into that pane's shell)
+    ("w1:p3", "Watcher", f"pwsh -NoProfile -File '{WATCHER / 'run-watcher-in-herdr.ps1'}'"),
+    ("w1:p2", "Overview", f"pwsh -NoProfile -File '{WATCHER / 'show-herdr-overview.ps1'}'"),
+    ("w1:p1", "Overseer", f"& '{WATCHER / '.venv/Scripts/python.exe'}' '{WATCHER / 'herdr_overseer.py'}' auto w1:p1"),
+]
+SHELL_PROMPT = re.compile(r"^(PS [^>]*>|[A-Z]:\\[^>]*>)\s*$")
+
+
+def herdr(*args, timeout=15):
+    exe = str(HERDR) if HERDR.exists() else "herdr.exe"
+    return subprocess.run([exe, "--session", SESSION, *args], capture_output=True, text=True,
+                          encoding="utf-8", errors="replace", timeout=timeout, creationflags=NO_WINDOW)
+
+
+def notify(title, body=""):
+    try:
+        herdr("notification", "show", title, "--body", body, "--position", "top-right")
+    except Exception:
+        pass
+    print(f"{title} {body}".strip(), flush=True)
+
+
+def wait_for_session(seconds=90):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        try:
+            if herdr("pane", "get", PANES[-1][0]).returncode == 0:
+                return True
+        except (OSError, subprocess.SubprocessError):
+            pass
+        time.sleep(2)
+    return False
+
+
+def idle(pane):
+    """True when the pane shows nothing or only a bare shell prompt."""
+    out = herdr("pane", "read", "--source", "visible", pane).stdout
+    lines = [l for l in out.splitlines() if l.strip()]
+    return not lines or bool(SHELL_PROMPT.match(lines[-1].strip()))
+
+
+def cache_up():
+    py = DB_TOOLS / ".venv-nitric" / "Scripts" / "python.exe"
+    try:
+        return subprocess.run([str(py), str(DB_TOOLS / "cache_helper.py"), "ping"], capture_output=True,
+                              timeout=20, creationflags=NO_WINDOW).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def start_cache(wait=150):
+    """Same steps as research/start-cache-service.cmd, without its pause."""
+    if cache_up():
+        return "already up"
+    subprocess.run(["cmd", "/c", str(REPO / "research" / "rotate-nitric-history.cmd")],
+                   input="\n", text=True, capture_output=True, timeout=60, creationflags=NO_WINDOW)
+    subprocess.Popen(["cmd", "/c", "start", "Andrew research cache", "/min", "/D",
+                      str(DB_TOOLS / "cache-service"), "cmd", "/k", "nitric start --no-browser"],
+                     creationflags=NO_WINDOW)
+    end = time.monotonic() + wait
+    while time.monotonic() < end:
+        time.sleep(5)
+        if cache_up():
+            return "started"
+    return "not answering"
+
+
+def main():
+    if not wait_for_session():
+        print("The gan-ecc session did not answer; open it with start-gan.cmd.")
+        return 1
+    notify("GAN_ecc starting", "Research cache first, then Watcher, Overview, Overseer")
+    cache = start_cache()
+    notify("Research cache " + cache, "" if cache != "not answering" else "Docker Desktop running? research\\check-cache.cmd")
+    started = []
+    for pane, what, command in PANES:
+        try:
+            if idle(pane):
+                herdr("pane", "run", pane, command)
+                started.append(what)
+        except (OSError, subprocess.SubprocessError) as error:
+            notify(f"{what} pane not started", str(error)[:120])
+    notify("GAN_ecc ready", ("Started: " + ", ".join(started)) if started else "All panes were already running")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

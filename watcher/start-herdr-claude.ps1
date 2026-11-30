@@ -1,4 +1,4 @@
-param([switch]$CheckOnly, [switch]$LaunchSpec)
+﻿param([switch]$CheckOnly, [switch]$LaunchSpec)
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
@@ -14,9 +14,13 @@ if ($LASTEXITCODE -or !$auth.loggedIn -or $auth.authMethod -ne 'claude.ai') {
     throw 'The Overseer pane needs your Claude subscription sign-in.'
 }
 
+# linux-vm (2026-11-29): the isolated gan-lab WSL distro; no Windows drives, no interop.
 $servers = @{ mcpServers = @{ 'gan-watcher' = @{
     command = $python
     args = @($bridge, '--read-only')
+}; 'linux-vm' = @{
+    command = $python
+    args = @((Join-Path $PSScriptRoot 'linux_vm_mcp.py'))
 } } }
 $servers | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $config -Encoding utf8
 if ($CheckOnly) {

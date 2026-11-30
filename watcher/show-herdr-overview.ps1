@@ -4,6 +4,15 @@ $python = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
 $overview = Join-Path $PSScriptRoot 'overview.py'
 $base = 'http://127.0.0.1:8765'
 $nextUsage = [DateTime]::MinValue
+# 2026-11-29 (Andrew: "add a cache liveliness ping to be tested every minute underneath the watcher"):
+# cache_helper.py ping runs in a hidden process once a minute; the line under the watcher shows the result.
+$cacheTools = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'custom_Database\tools'
+$cachePython = Join-Path $cacheTools '.venv-nitric\Scripts\python.exe'
+$cacheHelper = Join-Path $cacheTools 'cache_helper.py'
+$script:cacheLine = 'Research cache | not checked yet'
+$nextCache = [DateTime]::MinValue
+$cacheProc = $null
+$cacheStarted = [DateTime]::MinValue
 $refresh = $null
 
 function Get-OverviewLines {
@@ -32,6 +41,7 @@ function Get-OverviewLines {
         } else {
             'Watcher idle'
         }
+        $script:cacheLine
         'Chat in the Codex or Claude Code pane'
         ''
         $d.journal | ForEach-Object { $_ -replace '\[\[|\]\]', '' }
@@ -90,6 +100,26 @@ try {
                 $refresh = $null
             }
             $nextUsage = [DateTime]::UtcNow.AddMinutes(5)
+        }
+        $now = [DateTime]::UtcNow
+        if ($cacheProc -and $cacheProc.HasExited) {
+            $state = if ($cacheProc.ExitCode -eq 0) { 'up' } else { 'DOWN' }
+            $script:cacheLine = "Research cache | $state | checked $((Get-Date).ToString('h:mm tt'))"
+            $cacheProc = $null
+        } elseif ($cacheProc -and ($now - $cacheStarted).TotalSeconds -gt 20) {
+            try { $cacheProc.Kill() } catch {}
+            $script:cacheLine = "Research cache | DOWN (no answer in 20 s) | checked $((Get-Date).ToString('h:mm tt'))"
+            $cacheProc = $null
+        }
+        if (!$cacheProc -and $now -ge $nextCache) {
+            try {
+                $cacheProc = Start-Process -FilePath $cachePython -ArgumentList ('"' + $cacheHelper + '" ping') -WindowStyle Hidden -PassThru -ErrorAction Stop
+                $null = $cacheProc.Handle   # keeps ExitCode readable after the process exits
+                $cacheStarted = $now
+            } catch {
+                $script:cacheLine = 'Research cache | DOWN (ping could not start)'
+            }
+            $nextCache = $now.AddMinutes(1)
         }
         $width = [Math]::Max(1, [Console]::WindowWidth - 1)
         $height = [Math]::Max(1, [Console]::WindowHeight - 1)

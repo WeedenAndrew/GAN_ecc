@@ -40,7 +40,12 @@ def switch(now=time.time, sleep=time.sleep):
     panes = ov.read_state("overseer-panes")
     active = ov.read_state("overseer-active")
     current = active.get("provider")
-    target = other(current or active.get("last") or "claude")
+    shared = panes.get("auto")      # one "Overseer" pane carrying both providers
+    if shared:
+        target = other(current or ov.read_state("overseer-next").get("provider") or "codex")
+        panes = {"codex": shared, "claude": shared}
+    else:
+        target = other(current or active.get("last") or "claude")
     if target not in panes:
         notify("Overseer switch refused", f"No {ov.PANE_LABELS[target]} pane has registered; open it once.")
         return 2
@@ -50,6 +55,8 @@ def switch(now=time.time, sleep=time.sleep):
         notify("Overseer switch refused", f"{ov.PANE_LABELS[target]} is out of usage until {reset:%a %H:%M}.")
         return 2
 
+    if shared:
+        ov.write_state("overseer-next", {"provider": target})
     if current:
         pane = active.get("pane") or panes.get(current)
         output = ov.herdr("read", "--source", "visible", pane)

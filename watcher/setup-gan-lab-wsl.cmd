@@ -1,0 +1,18 @@
+@echo off
+setlocal
+rem Andrew 2026-11-29 10:40 PM: "give both codex and the claude code cli access to the linux vm in our backend"
+rem (WSL on this PC). Creates a separate WSL distro "gan-lab" for agents, isolated from Windows:
+rem no drive automount (no /mnt/c), no Windows interop (cannot start .exe files), its own user "gan".
+rem Your other WSL distros are not touched. Safe to run again: it only (re)writes gan-lab's settings.
+wsl -l -q | findstr /x /c:"gan-lab" >nul
+if errorlevel 1 (
+  echo Installing Ubuntu 24.04 as "gan-lab" ^(downloads from Microsoft^) ...
+  wsl --install Ubuntu-24.04 --name gan-lab --no-launch || (echo WSL could not install it. Update WSL with: wsl --update & pause & exit /b 1)
+)
+echo Writing gan-lab isolation settings ...
+wsl -d gan-lab -u root -- sh -c "id gan >/dev/null 2>&1 || useradd -m -s /bin/bash gan; printf '[automount]\nenabled=false\nmountFsTab=false\n\n[interop]\nenabled=false\nappendWindowsPath=false\n\n[user]\ndefault=gan\n' > /etc/wsl.conf" || (echo Could not configure gan-lab. & pause & exit /b 1)
+wsl --terminate gan-lab
+echo Checking isolation ...
+wsl -d gan-lab -- sh -c "test -e /mnt/c && echo FAIL: Windows drives still mounted || echo ok: no Windows drives; whoami"
+echo Done. Restart the Overseer pane (Ctrl+Alt+O twice, or Q then Enter) so it loads the linux-vm tools.
+pause

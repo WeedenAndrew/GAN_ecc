@@ -62,3 +62,26 @@ def test_old_chat_that_never_closes_stops(env, monkeypatch):
     t = iter(range(0, 100, 5))
     assert sw.switch(now=lambda: next(t), sleep=lambda s: None) == 1
     assert not any(c[:2] == ("send-keys", "w1:p3") for c in calls)
+
+
+def test_single_pane_flips_next_and_restarts(env):
+    calls, _, state = env
+    ov.write_state("overseer-panes", {"auto": "w1:p1"})
+    ov.write_state("overseer-next", {"provider": "codex"})
+    ov.write_state("overseer-active", {"provider": "codex", "pane": "w1:p1"})
+    import herdr_overseer
+    real = herdr_overseer.herdr
+    def fake(*args):
+        calls.append(args)
+        if args[0] == "read":
+            return "> "
+        if args[:2] == ("send-keys", "w1:p1") and args[2] == "ctrl+d":
+            ov.write_state("overseer-active", {"provider": None, "last": "codex"})
+        return ""
+    herdr_overseer.herdr = fake
+    try:
+        assert sw.switch(sleep=lambda s: None) == 0
+    finally:
+        herdr_overseer.herdr = real
+    assert ov.read_state("overseer-next")["provider"] == "claude"
+    assert calls[-1][:3] in [("send-keys", "w1:p1", "enter")] or ("send-keys", "w1:p1", "enter") in calls

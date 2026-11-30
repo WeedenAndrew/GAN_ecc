@@ -23,3 +23,7 @@ Keep the builder and discriminator separate from this role.
 When Andrew switches models with the hotkey, `../state/overseer-switch.md`
 holds the end of the other Overseer's chat. If it is less than 15 minutes
 old, read it first and continue from it; do not repeat its recap.
+
+Use the Caveman skill (`/caveman` in Claude Code, `$caveman` in Codex) for replies. Never shorten code, commands, paths, numbers or quoted approvals.
+
+The Overseer (Codex and Claude Code) also has `linux-vm` tools: `linux_status` and `linux_run` run commands in the isolated `gan-lab` WSL distro, created by `watcher\setup-gan-lab-wsl.cmd` with no Windows drives and no interop. Claude Code asks before each call (manual permission mode).
