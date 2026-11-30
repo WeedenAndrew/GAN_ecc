@@ -33,8 +33,9 @@ def wsl(script, timeout=60, cwd="~"):
 def isolation():
     """'' when isolated, else the reason."""
     try:
-        # A Windows drive appears in /proc/mounts as drvfs or 9p; an empty leftover /mnt/c folder does not count.
-        r = wsl("grep -qE ' (drvfs|9p) ' /proc/mounts && echo MOUNTED; command -v cmd.exe >/dev/null && echo INTEROP; "
+        # A Windows drive has a drive-letter source (C:\) or sits at /mnt/<letter>; WSL's internal
+        # /usr/lib/wsl 9p mounts are always present and are not drives.
+        r = wsl("awk '$1 ~ /^[A-Za-z]:/ || $2 ~ /^\\/mnt\\/[a-z]$/ {f=1} END {if (f) print \"MOUNTED\"}' /proc/mounts; command -v cmd.exe >/dev/null && echo INTEROP; "
                 "test -r /proc/sys/fs/binfmt_misc/WSLInterop && grep -q enabled /proc/sys/fs/binfmt_misc/WSLInterop && echo INTEROP; true",
                 timeout=60)
     except (OSError, subprocess.SubprocessError) as e:

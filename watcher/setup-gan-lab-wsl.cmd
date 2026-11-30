@@ -14,7 +14,8 @@ echo Writing gan-lab isolation settings ...
 wsl -d gan-lab -u root -- sh -c "id gan >/dev/null 2>&1 || useradd -m -s /bin/bash gan; printf '[automount]\nenabled=false\nmountFsTab=false\n\n[interop]\nenabled=false\nappendWindowsPath=false\n\n[user]\ndefault=gan\n' > /etc/wsl.conf" || (echo Could not configure gan-lab. & pause & exit /b 1)
 wsl --terminate gan-lab
 echo Checking isolation ...
-rem A leftover empty /mnt/c folder is fine; a Windows drive shows in /proc/mounts as drvfs or 9p.
-wsl -d gan-lab -- sh -c "grep -qE ' (drvfs|9p) ' /proc/mounts && echo FAIL: Windows drives still mounted || echo ok: no Windows drives; whoami"
+rem A Windows drive mount has a drive-letter source (C:\) or sits at /mnt/<letter>. WSL's own internal
+rem 9p mounts (/usr/lib/wsl/drivers, /usr/lib/wsl/lib) are always there and are not Windows drives.
+wsl -d gan-lab -- sh -c "d=$(awk '$1 ~ /^[A-Za-z]:/ || $2 ~ /^\/mnt\/[a-z]$/' /proc/mounts); if [ -n \"$d\" ]; then echo FAIL: Windows drives still mounted:; echo \"$d\"; else echo ok: no Windows drives; fi; whoami"
 echo Done. Restart the Overseer pane (Ctrl+Alt+O twice, or Q then Enter) so it loads the linux-vm tools.
 pause
