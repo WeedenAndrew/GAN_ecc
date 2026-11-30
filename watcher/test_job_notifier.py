@@ -9,6 +9,7 @@ def setup(tmp_path, monkeypatch, prompt="> "):
     for mod in (jn,):
         monkeypatch.setattr(mod, "HANDOFFS", h); monkeypatch.setattr(mod, "STATE", st)
         monkeypatch.setattr(mod, "SEEN", st / "seen.json"); monkeypatch.setattr(mod, "EVENTS", st / "ev.jsonl")
+        monkeypatch.setattr(mod, "INBOX", st / "inbox")   # never the real watcher/state inbox
     monkeypatch.setattr(ov, "STATE", st)
     sent = []
     screen = {"text": prompt}
