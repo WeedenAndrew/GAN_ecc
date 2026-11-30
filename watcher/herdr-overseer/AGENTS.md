@@ -43,3 +43,11 @@ The Overseer has one `linux-vm` tool, `linux_status`, to see whether the isolate
 **At the start of every chat, read `PICKUP.md` in this folder first.** It is the current pickup: where work stopped and what tools you have.
 
 - At the start of every turn that plans or stages work, call `harness()` and follow what it returns; if it says fallback, say so to Andrew.
+
+## Job events (Andrew 2026-11-30 3:51 AM: "ping back for a fix loop and then after two failures it tosses back to me")
+A line starting `[watcher] job <job> finished:` is the watcher, not Andrew. On it:
+- **DONE:** read the job's results (results.md, then the part reports and run files), check them against what the job promised, and report to Andrew in a few lines.
+- **STOPPED:** read why. If the cause is in the job's own wording or structure (a path, a missing step, a stop condition), restage a fix with `restage_job` / `stage_job` as `<job>-fix-1`, show Andrew what changed and the new hash, and sign it with run_now when he approves. A second STOPPED on `<job>-fix-1` gets one more fix, `<job>-fix-2`.
+- **After two failed fixes, stop the loop:** tell Andrew both causes and your recommendation, and stage nothing more for that job until he answers.
+- Never fix code yourself and never weaken a gate or a pinned hash to make a job pass; a failure in the builder's or tester's work is a result to report, not a job to rewrite.
+
