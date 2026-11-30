@@ -41,7 +41,7 @@ MODELS = HERE / "models.sh"
 PROPOSAL = "models.proposed.sh"
 MODEL_KEYS = ("BUILDER_MODEL", "TESTER_MODEL", "REVIEWER_MODEL")
 EFFORT_KEYS = ("BUILDER_EFFORT", "TESTER_EFFORT", "REVIEWER_EFFORT")
-EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
+EFFORTS = ("auto", "none", "minimal", "low", "medium", "high", "xhigh", "max")
 LINE = re.compile(r"^([A-Z_]+)=([A-Za-z0-9._-]+)[ \t]*#[ \t]*why:[ \t]*(\S.*)$")
 PIN = re.compile(r'^([A-Z_]+)="\$\{\1:-([^}]*)\}"[ \t]*$', re.M)
 MAX_BYTES = 8000
@@ -119,7 +119,7 @@ def prompt(spec_name: str, rnd: int, verdict: str, reason: str, history: list[di
         f"  `{target}`",
         "with one line per change, in exactly this form:",
         "  TESTER_EFFORT=high   # why: three behaviour failures on the merge rule",
-        f"Keys: {', '.join(MODEL_KEYS + EFFORT_KEYS)}. An effort is one of: {', '.join(EFFORTS)}.",
+        f"Keys: {', '.join(MODEL_KEYS + EFFORT_KEYS)}. An effort is one of: {', '.join(EFFORTS)} (auto: REVIEWER_EFFORT only).",
         "Every line needs its `# why:` with a reason taken from the rounds above.",
         "If nothing should change, write no file. Write no other file, and change no other file.",
         "Nothing you write is applied by the loop: a person reads your proposal and applies it, or not.",
@@ -169,6 +169,8 @@ def parse(text: str) -> tuple[list[dict], str | None]:
         if key in EFFORT_KEYS:
             if value not in EFFORTS:
                 return [], f"line {n}: the value for {key} is not an effort ({', '.join(EFFORTS)})"
+            if value == "auto" and key != "REVIEWER_EFFORT":
+                return [], f"line {n}: auto is for REVIEWER_EFFORT only"
         elif key not in MODEL_KEYS:
             return [], (f"line {n}: its key is not a setting models.sh defines "
                         f"({', '.join(MODEL_KEYS + EFFORT_KEYS)})")

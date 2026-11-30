@@ -149,7 +149,11 @@ Roles are bound to positions, not vendors, so changing a model is one line.
 |---|---|---|
 | builder | `gpt-6.1-sol` (Codex) | medium |
 | tester | `claude-sonnet-5-5` (Claude Code) | medium |
-| reviewer | `claude-opus-5-5` (Claude Code) | high |
+| reviewer | `claude-opus-5-5` (Claude Code) | auto |
+
+`auto` passes no `--effort` flag, so Claude Code sizes the reviewer's effort
+to each round instead of always running it at high. Only the reviewer may be
+`auto`; the builder and tester keep a fixed effort.
 
 ## The custom cache: token efficiency for research
 

@@ -80,7 +80,8 @@ export GAN_TESTER_TICKET
 # GAN_REVIEWER_CMD overrides; GAN_REVIEWER=0 runs without a reviewer. When the tester's or the
 # builder's command was given (as the drills do), no reviewer is added: a drill never calls a model.
 if [[ -z "${GAN_REVIEWER_CMD:-}" && "${GAN_REVIEWER:-1}" != "0" && -z "${GAN_TESTER_CMD_SET:-}" && -z "${GAN_BUILDER_CMD_SET:-}" ]]; then
-  GAN_REVIEWER_CMD="claude -p --model $REVIEWER_MODEL --effort $REVIEWER_EFFORT --output-format json --strict-mcp-config --permission-mode acceptEdits --disallowedTools Read Edit Bash Glob Grep NotebookEdit WebFetch WebSearch Agent Task"
+  _gan_reviewer_effort="--effort $REVIEWER_EFFORT"; [[ "$REVIEWER_EFFORT" == auto ]] && _gan_reviewer_effort=""   # auto: Claude Code chooses
+  GAN_REVIEWER_CMD="claude -p --model $REVIEWER_MODEL $_gan_reviewer_effort --output-format json --strict-mcp-config --permission-mode acceptEdits --disallowedTools Read Edit Bash Glob Grep NotebookEdit WebFetch WebSearch Agent Task"
 fi
 if [[ -n "${GAN_REVIEWER_CMD:-}" && "${GAN_REVIEWER:-1}" != "0" ]]; then export GAN_REVIEWER_CMD; else unset GAN_REVIEWER_CMD; fi
 # rounds.py runs each command with this same bash, never PowerShell's (WSL) one.

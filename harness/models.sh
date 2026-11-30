@@ -48,4 +48,6 @@ TESTER_MODEL="${TESTER_MODEL:-claude-sonnet-5-5}"
 TESTER_EFFORT="${TESTER_EFFORT:-medium}"
 
 REVIEWER_MODEL="${REVIEWER_MODEL:-claude-opus-5-5}"
-REVIEWER_EFFORT="${REVIEWER_EFFORT:-high}"
+# 2026-11-30 10:44 AM, Andrew: "replace the reviewer effort to auto not high always": auto passes no
+# --effort, so Claude Code picks the effort for each review itself.
+REVIEWER_EFFORT="${REVIEWER_EFFORT:-auto}"

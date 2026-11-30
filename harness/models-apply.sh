@@ -22,7 +22,7 @@ PROPOSAL="${1:?usage: models-apply.sh review/<spec>/models.proposed.sh}"
 
 MODEL_VARS="BUILDER_MODEL TESTER_MODEL REVIEWER_MODEL"
 EFFORT_VARS="BUILDER_EFFORT TESTER_EFFORT REVIEWER_EFFORT"
-EFFORTS="none minimal low medium high xhigh max"
+EFFORTS="auto none minimal low medium high xhigh max"
 
 declare -A NEW=() WHY=()
 n=0
@@ -38,6 +38,7 @@ while IFS= read -r line || [[ -n "$line" ]]; do
   if [[ " $MODEL_VARS " == *" $var "* ]]; then :
   elif [[ " $EFFORT_VARS " == *" $var "* ]]; then
     [[ " $EFFORTS " == *" $val "* ]] || { echo "REJECTED: line $n: '$val' is not an effort ($EFFORTS)" >&2; exit 1; }
+    [[ "$val" != auto || "$var" == REVIEWER_EFFORT ]] || { echo "REJECTED: line $n: auto is for REVIEWER_EFFORT only" >&2; exit 1; }
   else
     echo "REJECTED: line $n: '$var' is not a role setting ($MODEL_VARS $EFFORT_VARS)" >&2; exit 1
   fi
