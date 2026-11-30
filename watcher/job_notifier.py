@@ -12,6 +12,7 @@ otherwise the event waits and is delivered at the next idle moment. Costs nothin
 """
 import json
 import os
+import subprocess
 from pathlib import Path
 import sys
 import time
@@ -27,6 +28,33 @@ EVENTS = STATE / "job-events.jsonl"
 BEAT = STATE / "job-notifier-alive.txt"
 POLL = 10
 INBOX = STATE / "overseer-inbox"   # any session drops a one-line .txt here to tell the Overseer something
+LOG = STATE / "job-notifier.log"          # every delivery decision that changed, with the reason
+PENDING = STATE / "job-notifier-pending.json"   # undelivered lines survive a restart
+SELF = Path(__file__).resolve()
+_last = {"reason": None}
+
+
+def log(text):
+    """Append one line, but only when the reason differs from the last one (no spam every 10 s)."""
+    if text == _last["reason"]:
+        return
+    _last["reason"] = text
+    stamp = time.strftime("%Y-%m-%d %I:%M:%S %p")
+    with open(LOG, "a", encoding="utf-8") as f:
+        f.write(f"{stamp} {text}\n")
+
+
+def load_pending():
+    try:
+        return list(json.loads(PENDING.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return []
+
+
+def save_pending(pending):
+    tmp = PENDING.with_suffix(".tmp")
+    tmp.write_text(json.dumps(pending), encoding="utf-8")
+    os.replace(tmp, PENDING)
 
 
 def markers():
@@ -62,16 +90,18 @@ def message(job, status):
 
 
 def deliver(text):
-    """Type text into the Overseer pane if a chat is open and idle with an empty prompt."""
+    """Type text into the Overseer pane if a chat is open and idle with an empty prompt.
+    Returns (delivered, reason)."""
     active = ov.read_state("overseer-active")
     provider, pane = active.get("provider"), active.get("pane")
     if not provider or not pane:
-        return False
+        return False, "waiting: no Overseer chat open (overseer-active has no provider/pane)"
     out = ov.herdr("read", "--source", "visible", pane)
     if not ov.empty_prompt(out, provider):
-        return False
+        tail = " / ".join(l.strip() for l in out.splitlines() if l.strip())[-240:]
+        return False, f"waiting: {provider} prompt in {pane} not empty or not recognised; screen ends: {tail}"
     ov.herdr("run", pane, text)
-    return True
+    return True, f"delivered to {provider} {pane}: {text[:100]}"
 
 
 def step(seen, pending, now=time.time):
@@ -83,27 +113,50 @@ def step(seen, pending, now=time.time):
             with open(EVENTS, "a", encoding="utf-8") as f:
                 f.write(json.dumps(event) + "\n")
             pending.append(message(job, status))
+            log(f"event: {job} {status}")
     save_seen(seen)
     if INBOX.is_dir():
         done = INBOX / "delivered"
         for note in sorted(INBOX.glob("*.txt")):
             text = " ".join(note.read_text(encoding="utf-8").split())
             done.mkdir(exist_ok=True)
-            os.replace(note, done / note.name)
             if text:
                 pending.append(text)
+            save_pending(pending)          # held in the pending file before the note leaves the inbox
+            os.replace(note, done / note.name)
+            log(f"inbox: {note.name} queued")
+    save_pending(pending)
     while pending:
         try:
-            if not deliver(pending[0]):
-                break
-        except Exception:
+            ok, reason = deliver(pending[0])
+        except Exception as error:
+            ok, reason = False, f"error: {type(error).__name__}: {str(error)[:200]}"
+        log(reason)
+        if not ok:
             break
         pending.pop(0)
+        save_pending(pending)
         time.sleep(2)     # let the chat take one message before the next
+
+
+def probe():
+    """--probe: write what the notifier sees right now, type nothing."""
+    lines = [f"active: {ov.read_state('overseer-active')}", f"pending: {load_pending()}"]
+    try:
+        active = ov.read_state("overseer-active")
+        out = ov.herdr("read", "--source", "visible", active.get("pane", ""))
+        lines += [f"empty_prompt: {ov.empty_prompt(out, active.get('provider'))}", "screen (last 12 lines):"]
+        lines += [repr(l) for l in out.splitlines()[-12:]]
+    except Exception as error:
+        lines.append(f"read failed: {type(error).__name__}: {error}")
+    (STATE / "job-notifier-probe.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return 0
 
 
 def main():
     STATE.mkdir(exist_ok=True)
+    if "--probe" in sys.argv:
+        return probe()
     try:   # one instance: a heartbeat younger than 3 polls means another notifier runs
         if time.time() - BEAT.stat().st_mtime < 3 * POLL:
             return 0
@@ -113,13 +166,23 @@ def main():
     if seen is None:   # first start: everything already finished is old news
         seen = {job: f"{s}:{m:.0f}" for job, (s, m) in markers().items()}
         save_seen(seen)
-    pending = []
+    pending = load_pending()
+    code = SELF.stat().st_mtime
+    log(f"started pid {os.getpid()} with {len(pending)} pending")
     while True:
         BEAT.write_text(str(os.getpid()), encoding="utf-8")
         try:
             step(seen, pending)
         except Exception as error:
-            print(f"job notifier: {error}", flush=True)
+            log(f"step error: {type(error).__name__}: {str(error)[:200]}")
+        if SELF.stat().st_mtime != code:   # edited: hand over to a fresh copy of the new code
+            save_pending(pending)
+            os.utime(BEAT, (0, 0))
+            subprocess.Popen([sys.executable, str(SELF)], close_fds=True,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                             | getattr(subprocess, "DETACHED_PROCESS", 0))
+            log("code changed: restarted")
+            return 0
         time.sleep(POLL)
 
 

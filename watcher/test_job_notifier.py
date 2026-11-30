@@ -10,6 +10,7 @@ def setup(tmp_path, monkeypatch, prompt="> "):
         monkeypatch.setattr(mod, "HANDOFFS", h); monkeypatch.setattr(mod, "STATE", st)
         monkeypatch.setattr(mod, "SEEN", st / "seen.json"); monkeypatch.setattr(mod, "EVENTS", st / "ev.jsonl")
         monkeypatch.setattr(mod, "INBOX", st / "inbox")   # never the real watcher/state inbox
+        monkeypatch.setattr(mod, "LOG", st / "log.txt"); monkeypatch.setattr(mod, "PENDING", st / "pending.json")
     monkeypatch.setattr(ov, "STATE", st)
     sent = []
     screen = {"text": prompt}
@@ -64,3 +65,29 @@ def test_inbox_note_is_delivered_once(tmp_path, monkeypatch):
     jn.step(seen, pending); jn.step(seen, pending)
     assert sent == ["[claude] hello there"]
     assert (st / "inbox" / "delivered" / "a.txt").exists()
+
+
+def test_refusal_is_logged_and_pending_survives_restart(tmp_path, monkeypatch):
+    h, st, sent, screen = setup(tmp_path, monkeypatch, prompt="> draft")
+    ov.write_state("overseer-active", {"provider": "claude", "pane": "w1:p1"})
+    (h / "job4").mkdir(); (h / "job4" / "STOPPED").write_text("x")
+    pending, seen = [], {}
+    jn.step(seen, pending)
+    assert sent == [] and "not empty or not recognised" in (st / "log.txt").read_text()
+    again = jn.load_pending()
+    assert len(again) == 1 and "job4" in again[0]
+    screen["text"] = "> "
+    jn.step(seen, again)
+    assert len(sent) == 1 and jn.load_pending() == []
+
+
+def test_read_error_is_logged(tmp_path, monkeypatch):
+    h, st, sent, _ = setup(tmp_path, monkeypatch)
+    ov.write_state("overseer-active", {"provider": "claude", "pane": "w1:p9"})
+    def boom(*a):
+        raise RuntimeError("pane w1:p9 not found")
+    monkeypatch.setattr(ov, "herdr", boom)
+    (h / "job5").mkdir(); (h / "job5" / "DONE").write_text("x")
+    pending = []
+    jn.step({}, pending)
+    assert "error: RuntimeError: pane w1:p9 not found" in (st / "log.txt").read_text()

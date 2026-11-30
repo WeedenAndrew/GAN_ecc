@@ -156,6 +156,9 @@ def native_args(provider):
         # Staging (2026-11-30): the only write the Overseer has; new job folders, never READY or the ledger.
         "-c", f'mcp_servers.gan-staging.command={json.dumps(str(WATCHER / ".venv/Scripts/python.exe").replace(chr(92), "/"))}',
         "-c", f'mcp_servers.gan-staging.args={json.dumps([str(WATCHER / "staging_mcp.py").replace(chr(92), "/")])}',
+        # sign_fix only (fix-1/fix-2 of a job Andrew signed); Andrew 2026-11-30 10:26 AM
+        "-c", f'mcp_servers.gan-approvals.command={json.dumps(str(WATCHER / ".venv/Scripts/python.exe").replace(chr(92), "/"))}',
+        "-c", f'mcp_servers.gan-approvals.args={json.dumps([str(WATCHER / "approvals_mcp.py").replace(chr(92), "/"), "--fix-only"])}',
     ]
 
 

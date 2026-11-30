@@ -52,3 +52,25 @@ Then run the sync, so the namespace holds the new text.
 - harness() now returns about 155,000 characters (the component map) and overflows the Overseer's tool output: Andrew to decide how to slim it.
 - Job-writing lessons: say that the watcher starts only signed jobs, so the builder must not look for an approval record; use gpt-6.1-sol, not gpt-6-luna, for multi-part builds.
 
+
+## Showcase cleanup (Andrew, 30 Nov 9:32 AM; added 9:33 AM)
+
+Andrew's words: "do a complete scan of gan_ecc clearing and deleting everything unncessessary to showcase and removing all of the useless artefacts it has".
+The commits d65bdfd and e52fe10 landed, so the working tree is clean.
+
+Plan and stage one Codex job, `showcase-cleanup` (gpt-6.1-sol), in two parts. You write no code, only the job:
+
+- **Part 1, scan only, no moves.** Walk every tracked and untracked file. Write `research/handoffs/showcase-cleanup/CLEANUP-MANIFEST.md` as a table: path, size, tracked?, last commit, why it is unnecessary, and what references it (grep the README, docs, scripts, tests, checks/watch.sh, watcher/ and .cmd files). Group the rows: stale backups and `.before-*` copies, dead or superseded scripts and .cmd files, run output and logs, duplicate docs, and empty folders. Then end with PART RESULT.
+- **Part 2, after Andrew approves the manifest rows.** Move only the approved rows into `_to_delete/showcase-<date>/` with the same relative path. `_to_delete/` is gitignored, so tracked files drop out of the repo but can still be recovered. Andrew empties it himself. Never use rm, and never use git rm or commit.
+- **Keep, never list:**
+  - anything the README links to or names;
+  - `harness/evidence/`, `research/evidence/` and `research/scanner-comparison/`;
+  - `harness/specs/*/spec.md`, `intake.md` and `tools.json`;
+  - LICENSE, NOTICE.md, AGENTS.md and CLAUDE.md;
+  - live watcher state (`watcher/state/`) and `research/handoffs/approved-jobs.txt`.
+- **List them, but don't move them without Andrew naming them:** `policy/`, `scripts/scope-guard*`, `.claude/` and `hooks/`.
+- **Gates:**
+  - before and after Part 2, run the scanner drill (24), `ifc-unit` (159) and the watcher tests (49);
+  - run `start-gan.cmd --dry-run` if it exists, or else confirm every path the .cmd files reference still exists.
+  - If anything fails, move the files back and end with STOPPED.
+- **Write details to `CLEANUP-MANIFEST.md` and `BUILD-REPORT.md`, never to `part-NN-report.md`.** The watcher starts only signed jobs, so the job must not look for an approval record.

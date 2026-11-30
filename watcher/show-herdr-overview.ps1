@@ -23,6 +23,12 @@ $vmProc = $null
 $vmStarted = [DateTime]::MinValue
 $refresh = $null
 
+function Get-When($v) {
+    # Invoke-RestMethod (PowerShell 7) may already turn ISO times into DateTime.
+    if ($v -is [DateTime]) { return $v.ToLocalTime() }
+    return ([DateTimeOffset]::Parse([string]$v)).LocalDateTime
+}
+
 function Get-OverviewLines {
     'GAN_ecc Overview'
     try {
@@ -51,27 +57,45 @@ function Get-OverviewLines {
         }
         $script:cacheLine
         $script:vmLine
-        'Chat in the Codex or Claude Code pane'
         ''
         $d.journal | ForEach-Object { $_ -replace '\[\[|\]\]', '' }
         ''
-        foreach ($lane in $s.lanes.PSObject.Properties) {
-            $value = $lane.Value
-            if ($value.waiting_until) {
-                "$($lane.Name) holds until $(([DateTimeOffset]::Parse($value.waiting_until)).ToLocalTime().ToString('MMM d h:mm tt'))"
-            }
-            $pending = $s.pending.($lane.Name)
-            if ($pending) { "$($lane.Name) queued | $($pending -join ', ')" }
-        }
-        foreach ($job in ($plan | Where-Object { !$_.released_at })) {
-            "$($job.job) | $($job.run_at) | $($job.lane)"
-        }
         foreach ($provider in $d.quotas) {
             foreach ($window in $provider.windows) {
                 if ($window.resets_at) {
                     "$($provider.label) $($window.label) resets $(([DateTimeOffset]::Parse($window.resets_at)).ToLocalTime().ToString('MMM d h:mm tt'))"
                 }
             }
+        }
+        ''
+        # Queue: an entry pops off as soon as the watcher releases it or its job folder
+        # shows READY, .running, DONE or STOPPED; the next one moves to the top.
+        $queue = @()
+        foreach ($lane in $s.lanes.PSObject.Properties) {
+            if ($lane.Value.waiting_until) {
+                $queue += "$($lane.Name) holds until $((Get-When $lane.Value.waiting_until).ToString('MMM d h:mm tt'))"
+            }
+            foreach ($p in @($s.pending.($lane.Name))) {
+                if ($p -and ($active.Name -notcontains $lane.Name -or $lane.Value.current_job -ne $p)) { $queue += "$p | $($lane.Name) | ready" }
+            }
+        }
+        $handoffs = Join-Path $PSScriptRoot '..\research\handoffs'
+        $waiting = @($plan | Where-Object {
+            if ($_.released_at) { return $false }
+            $dir = Join-Path $handoffs $_.job
+            -not (@('READY', '.running', 'DONE', 'STOPPED') | Where-Object { Test-Path (Join-Path $dir $_) })
+        } | Sort-Object { Get-When $_.run_at })
+        foreach ($job in $waiting) {
+            $when = (Get-When $job.run_at).ToString('MMM d h:mm tt')
+            $tag = if ($job.paused) { ' (paused)' } elseif ($job.blocked) { " ($($job.blocked))" } else { '' }
+            $queue += "$($job.job) | $($job.lane) | $when$tag"
+        }
+        if ($queue.Count) {
+            'Queue'
+            $i = 1
+            foreach ($q in $queue) { if ($i -eq 1) { "> $q" } else { "  $q" }; $i++ }
+        } else {
+            'Queue empty'
         }
     } catch {
         'Waiting for the local watcher.'

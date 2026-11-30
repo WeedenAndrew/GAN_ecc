@@ -26,6 +26,7 @@ $servers = @{ mcpServers = @{ 'gan-watcher' = @{
     args = @((Join-Path $PSScriptRoot 'gan_memory_mcp.py'))
 }; 'gan-approvals' = @{
     # Andrew signs jobs from this chat: manual permission mode asks him before every sign_job call.
+    # sign_fix (fix-1/fix-2 of a job he signed) is pre-allowed: Andrew 2026-11-30 10:26 AM.
     command = $python
     args = @((Join-Path $PSScriptRoot 'approvals_mcp.py'))
 }; 'gan-staging' = @{
@@ -42,7 +43,7 @@ Set-Location -LiteralPath $context
 $instructions = [IO.File]::ReadAllText($rules)
 $arguments = @('--model', 'opus', '--effort', 'high', '--restricted',
     '--permission-mode', 'manual', '--tools', 'Read,Grep,Glob',
-    '--allowedTools', 'mcp__gan-memory__harness', 'mcp__gan-memory__pins', 'mcp__gan-memory__symbols',
+    '--allowedTools', 'mcp__gan-memory__harness', 'mcp__gan-memory__pins', 'mcp__gan-memory__symbols', 'mcp__gan-approvals__sign_fix',
     '--mcp-config', $config, '--strict-mcp-config', '--add-dir', $repo, $journal,
     '--append-system-prompt', $instructions)
 if ($LaunchSpec) {
