@@ -46,6 +46,7 @@ import copy
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -144,6 +145,25 @@ def in_language(prompt: str) -> str:
         prompt = prompt.replace("(package:feature/feature.dart)", "(using the Contract's package URI)")
         prompt = prompt.replace("package:feature/feature.dart, package:test/test.dart", "the Contract's libraries and package:test/test.dart")
     return prompt
+
+
+def _toml_value(value) -> str:
+    """A small TOML literal encoder for table-pinned Codex MCP settings."""
+    if isinstance(value, str):
+        return json.dumps(value, ensure_ascii=False)
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return str(value)
+    if isinstance(value, list):
+        return "[" + ", ".join(_toml_value(x) for x in value) + "]"
+    if isinstance(value, dict):
+        parts = []
+        for key, item in value.items():
+            if item is not None:
+                parts.append(json.dumps(str(key)) + " = " + _toml_value(item))
+        return "{ " + ", ".join(parts) + " }"
+    raise ValueError(f"unsupported MCP config value: {type(value).__name__}")
 
 
 def tfile() -> str:
@@ -309,13 +329,49 @@ def call_agent(role: str, prompt: str, rnd: int, call: str, house: str, spec: st
     # and MCP servers (and, for the builder, codebase symbols), never a test or code from this run.
     note = PREFLIGHT.get("tester" if role == "tester" else "builder" if role == "builder" else "", "")
     if note and house and house in prompt:
-        prompt = prompt.replace(house, house + "\n\n" + note, 1)
+        table_backed = bool(os.environ.get("GAN_TOOLS_TABLE") and Path(os.environ["GAN_TOOLS_TABLE"]).is_file())
+        policy = ("Approved tools table policy: use only the skills and MCP servers listed here. "
+                  "Do not search for or install tools.\n\n" if table_backed else "")
+        prompt = prompt.replace(house, house + "\n\n" + policy + note, 1)
     prompt = in_language(prompt)
     cmd = reader_cmd() if reader else os.environ["GAN_TESTER_CMD" if role == "tester" else "GAN_BUILDER_CMD"]
     shell = os.environ.get("GAN_BASH", "bash")
     box = tempfile.mkdtemp(prefix=f"gan-{role}-")
     try:
-        rc, stdout, stderr, timed_out = agent_run.run_limited([shell, "-c", cmd], prompt, box, sealed.agent_env())
+        argv_cmd, env = cmd, sealed.agent_env()
+        table_path = Path(os.environ.get("GAN_TOOLS_TABLE", "")) if os.environ.get("GAN_TOOLS_TABLE") else None
+        if table_path and table_path.is_file() and role in ("builder", "tester"):
+            table = json.loads(table_path.read_text(encoding="utf-8"))
+            role_data = table["roles"][role]
+            cfg_path = Path(box) / f"{role}-mcp.json"
+            cfg_path.write_text(json.dumps({"mcpServers": {m["name"]: m["config"]
+                                             for m in role_data["mcp_servers"]}}, indent=2), encoding="utf-8")
+            env["GAN_ROLE_MCP_CONFIG"] = str(cfg_path)
+            env["GAN_ROLE_SKILLS"] = json.dumps(role_data["skills"])
+            if role == "tester":
+                args = shlex.split(argv_cmd)
+                if "--safe-mode" not in args:
+                    argv_cmd += " --safe-mode"
+                configs = [args[i + 1] for i, arg in enumerate(args[:-1]) if arg == "--mcp-config"]
+                if not configs:
+                    argv_cmd += " --mcp-config " + shlex.quote(str(cfg_path))
+                if "--strict-mcp-config" not in args:
+                    argv_cmd += " --strict-mcp-config"
+            else:
+                # Keep the account's credentials available through CODEX_HOME while masking its
+                # home-level skill directories and config; this call runs with only table skills.
+                env["CODEX_HOME"] = env.get("CODEX_HOME") or str(Path.home() / ".codex")
+                env["HOME"] = box
+                env["USERPROFILE"] = box
+                if "--ignore-user-config" not in shlex.split(argv_cmd):
+                    argv_cmd += " --ignore-user-config"
+                for server in role_data["mcp_servers"]:
+                    key = "mcp_servers." + json.dumps(server["name"])
+                    cfg = server["config"]
+                    for field, value in cfg.items():
+                        if value is not None:
+                            argv_cmd += " -c " + shlex.quote(key + "." + field + "=" + _toml_value(value))
+        rc, stdout, stderr, timed_out = agent_run.run_limited([shell, "-c", argv_cmd], prompt, box, env)
     finally:
         shutil.rmtree(box, ignore_errors=True)
     p = subprocess.CompletedProcess([shell, "-c", cmd], rc, stdout, stderr)
@@ -896,6 +952,28 @@ def preflight(spec_text: str, project: list, ctx: dict, run_dir: Path) -> None:
     """skills-scanner + mcp-scanner (+ codebase-chunker for a target project), once per spec.
     preflight.json on disk holds names, scores and sizes only; the notes stay in memory."""
     root = Path(project[1]) if len(project) > 1 else (Path(ctx["edit"]["baseline"]) if ctx.get("edit") else None)
+    spec_dir = Path(ctx["spec"]).parent
+    table_path = spec_dir / "tools.json"
+    if table_path.is_file():
+        import hashlib
+        table = json.loads(table_path.read_text(encoding="utf-8"))
+        notes = {role: table["roles"][role]["note"] for role in ("builder", "tester")}
+        roles = {role: [x["name"] for x in table["roles"][role]["skills"] + table["roles"][role]["mcp_servers"]]
+                 for role in ("builder", "tester")}
+        role_sizes = {role: {"skills": len(table["roles"][role]["skills"]),
+                             "mcp_servers": len(table["roles"][role]["mcp_servers"]),
+                             "note_chars": len(notes[role])} for role in notes}
+        record = {"roles": roles,
+                  "skills": {role: [x["name"] for x in table["roles"][role]["skills"]] for role in notes},
+                  "mcp": {role: [x["name"] for x in table["roles"][role]["mcp_servers"]] for role in notes},
+                  "sizes": role_sizes,
+                  "note_chars": {role: len(notes[role]) for role in notes}, "source": "tools.json",
+                  "tools_json_sha256": hashlib.sha256(table_path.read_bytes()).hexdigest()}
+        PREFLIGHT.update(notes)
+        os.environ["GAN_TOOLS_TABLE"] = str(table_path)
+        (run_dir / "preflight.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+        say(f"preflight: tools.json {record['tools_json_sha256']}; builder {roles['builder'] or 'nothing'}, tester {roles['tester'] or 'nothing'}")
+        return
     r = scanners.scan(spec_text, root, use_online=os.environ.get("GAN_SCANNERS_ONLINE") == "1")
     record, notes = r["record"], r["notes"]
     if root and root.is_dir():
@@ -913,6 +991,15 @@ def preflight(spec_text: str, project: list, ctx: dict, run_dir: Path) -> None:
     (run_dir / "preflight.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     say(f"preflight: builder {record['roles']['builder'] or 'nothing'}, tester {record['roles']['tester'] or 'nothing'}"
         + (f"; codebase {record['codebase']['chunks']} chunks" if record.get("codebase") else ""))
+
+
+def table_config_conflict(table_path: Path) -> str | None:
+    """Reject a preconfigured tester MCP file before either agent can start."""
+    del table_path  # the table file is generated separately inside each call's private box
+    args = shlex.split(os.environ["GAN_TESTER_CMD"])
+    if "--mcp-config" in args or any(arg.startswith("--mcp-config=") for arg in args):
+        return "REFUSED: tester command already names an MCP config; tools.json supplies the role config."
+    return None
 
 
 def run_spec(a: argparse.Namespace, spec_dir: Path, spec: Path) -> int:
@@ -1013,8 +1100,13 @@ def run_spec(a: argparse.Namespace, spec_dir: Path, spec: Path) -> int:
         except (ValueError, OSError, RuntimeError) as exc:
             print(f"REFUSED: {exc}", file=sys.stderr)
             return 2
-    if os.environ.get("GAN_SCANNERS") == "1":
+    if (spec_dir / "tools.json").is_file() or os.environ.get("GAN_SCANNERS") == "1":
         preflight(spec_text, project, ctx, run_dir)
+    if (spec_dir / "tools.json").is_file():
+        conflict = table_config_conflict(spec_dir / "tools.json")
+        if conflict:
+            print(conflict, file=sys.stderr)
+            return 2
     say(f"this spec's code and tests run on {grading['python']} (Python {grading['python_version']})"
         + (f": {graded_by['target']}'s own environment" if graded_by["own"] else ""))
 

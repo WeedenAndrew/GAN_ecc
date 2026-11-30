@@ -124,18 +124,26 @@ def main():
     notify("GAN_ecc starting", "Research cache first, then Watcher, Overview, Overseer")
     cache = start_cache()
     notify("Research cache " + cache, "" if cache != "not answering" else "Docker Desktop running? research\\check-cache.cmd")
+    if cache == "not answering":
+        return 1
     sync = subprocess.run([str(WATCHER / ".venv/Scripts/python.exe"), str(WATCHER / "sync_overseer_harness.py")],
                           capture_output=True, text=True, encoding="utf-8", errors="replace",
                           timeout=30, creationflags=NO_WINDOW)
     notify("Overseer harness " + ("synced" if sync.returncode == 0 else "sync failed"),
            sync.stdout.strip() if sync.returncode == 0 else sync.stderr[-200:])
+    if sync.returncode:
+        return 1
     started = []
+    failed = False
     for pane, what, command in PANES:
         try:
             if idle(pane):
-                herdr("pane", "run", pane, command)
+                result = herdr("pane", "run", pane, command)
+                if result.returncode:
+                    raise RuntimeError(result.stderr or f"herdr exited {result.returncode}")
                 started.append(what)
-        except (OSError, subprocess.SubprocessError) as error:
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            failed = True
             notify(f"{what} pane not started", str(error)[:120])
     # 2026-11-30: wake the Overseer when a watcher job finishes (one instance; it exits if one runs).
     try:
@@ -143,9 +151,10 @@ def main():
                               else WATCHER / ".venv/Scripts/python.exe"), str(WATCHER / "job_notifier.py")],
                          creationflags=NO_WINDOW | getattr(subprocess, "DETACHED_PROCESS", 0), close_fds=True)
     except OSError as error:
+        failed = True
         notify("Job notifier not started", str(error)[:120])
     notify("GAN_ecc ready", ("Started: " + ", ".join(started)) if started else "All panes were already running")
-    return 0
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

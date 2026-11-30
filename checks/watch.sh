@@ -70,6 +70,8 @@ job_cmd() {
     spec-check)    CMD=("$VPY" "$ROOT/harness/spec_check.py" --spec) ;;
     tools-scan)    ;; # + harness/specs/<filter>/tools.json, added below
     spec-hashes)   CMD=(bash -c 'cd "$1" && sha256sum spec.md intake.md tools.json 2>/dev/null; true' _) ;;   # + harness/specs/<filter>
+    pins-refresh)  CMD=("$VPY" -B "$ROOT/harness/pins.py" --all) ;;
+    symbols-index) CMD=("$VPY" -B "$ROOT/harness/symbol_map.py") ;;
     vm-check)      CMD=("$ROOT/watcher/.venv/Scripts/python.exe" "$ROOT/watcher/linux_vm_mcp.py" --check) ;;   # + harness/specs/<filter>/spec.md, added below
     git-status)    CMD=(git -C "$ROOT" status --short) ;;
     git-log)       CMD=(git -C "$ROOT" log --oneline -10) ;;
@@ -86,7 +88,7 @@ job_cmd() {
     *) return 1 ;;
   esac
 }
-CHECKJOBS="docker git-status git-log git-diff-stat ifc-unit ifc-loop drill-rounds test-probe overseer watch-stubs research-gate-baseline research-gate-after plan-queue-check spec-check tools-scan vm-check spec-hashes"
+CHECKJOBS="docker git-status git-log git-diff-stat ifc-unit ifc-loop drill-rounds test-probe overseer watch-stubs research-gate-baseline research-gate-after plan-queue-check spec-check tools-scan vm-check spec-hashes pins-refresh symbols-index"
 TESTJOBS="ifc-unit ifc-loop drill-rounds test-probe overseer watch-stubs research-gate-baseline research-gate-after plan-queue-check"
 JOBS="$CHECKJOBS commit push rewrite-trailers"
 ME_NAME="WeedenAndrew"; ME_MAIL="andrewweeden72@gmail.com"
@@ -199,6 +201,13 @@ run_one() {
       printf '%s\n' "$rc" > "$out/exit"; : > "$LOCK/current"; say "$name finished, exit $rc"; return ;;
   esac
   if ! job_cmd "$job"; then refuse "$f" "unknown job '$job' (known: $JOBS)"; return; fi
+  if [ "$job" = symbols-index ]; then
+    local validation
+    if ! validation="$("$VPY" -B "$ROOT/harness/symbol_map.py" --validate "$filter" 2>&1)"; then
+      refuse "$f" "$validation"; return
+    fi
+    CMD+=("$filter"); filter_done=1
+  fi
   if [ "$job" = spec-check ] || [ "$job" = spec-hashes ]; then
     # 2026-11-30: the planning-only Overseer asks for spec checks itself; the filter names one spec folder.
     if ! printf '%s' "$filter" | grep -Eq '^[a-z0-9][a-z0-9-]{0,80}$' || [ ! -f "$ROOT/harness/specs/$filter/spec.md" ]; then
@@ -226,6 +235,11 @@ run_one() {
   say "running $job${filter:+ -k $filter} -> $out"
   ( cd "$ROOT" && timeout "$LIMIT" "${CMD[@]}" ) > "$out/output.log" 2>&1
   rc=$?
+  # Cache is advisory: preserve the original command's output and exit status.
+  case "$job" in
+    spec-check|spec-hashes|tools-scan)
+      "$VPY" -B "$ROOT/harness/pins.py" "$filter" >> "$out/output.log" 2>&1 ;;
+  esac
   printf '%s | %s | %s | %s | exit %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$name" "$job" "$out" "$rc" >> "$WLOG"
   printf '%s\n' "$rc" > "$out/exit"
   : > "$LOCK/current"

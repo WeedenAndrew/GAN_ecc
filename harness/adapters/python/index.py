@@ -88,19 +88,21 @@ def signature(node):
 
 
 class Index:
-    def __init__(self, root):
+    def __init__(self, root, trees=None):
         self.root = Path(root).resolve(strict=True)
         self.nodes, self.scopes, self.parents = {}, {}, {}
         self.bindings, self.kinds, self.modules, self.canonical = {}, {}, {}, {}
         self.calls, self.unknown, self.edges = [], [], {}
         self.trees = {}
-        for path in source_files(self.root):
+        paths = source_files(self.root) if trees is None else [self.root / name for name in sorted(trees)]
+        for path in paths:
             name = path.relative_to(self.root).as_posix()
             module = module_name(name)
             if module in self.modules:
                 raise ValueError("ambiguous Python module: " + module)
             self.modules[module] = name
-            self.trees[name] = ast.parse(path.read_text(encoding="utf-8-sig"), filename=name)
+            self.trees[name] = (trees[name] if trees is not None else
+                                ast.parse(path.read_text(encoding="utf-8-sig"), filename=name))
         for module, name in self.modules.items():
             scope = (name, "")
             self.parents[scope], self.bindings[scope], self.kinds[scope] = None, {}, "module"

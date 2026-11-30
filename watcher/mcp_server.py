@@ -17,15 +17,15 @@ import urllib.request
 BASE = f"http://127.0.0.1:{os.environ.get('UNIVERSAL_PORT', '8765')}"
 # The planning-only Overseer may also save_schedule a staged job (2026-11-30): a schedule releases a
 # job only when Andrew has signed its exact hash, so scheduling is not approval.
-# Fixed, read-only gates the planning-only Overseer may queue itself: they run tooling, never a model,
-# and change nothing. Everything else still needs Andrew.
-PLANNER_CHECKS = {"spec-check", "tools-scan", "vm-check", "ifc-unit", "git-status", "git-diff-stat", "git-log", "docker"}
+# Fixed tooling checks, never a model. Pin checks may refresh only gan-pins;
+# tools-scan retains its existing tools table output. See checks/README.md.
+PLANNER_CHECKS = {"spec-check", "spec-hashes", "pins-refresh", "symbols-index", "tools-scan", "vm-check", "ifc-unit", "git-status", "git-diff-stat", "git-log", "docker"}
 TOOLS = {
     "watcher_status": ("What each lane is doing, what's queued, and the latest observed usage-limit waits.",
                        {}, "GET", "/status"),
     "submit_research": ("Queue a research question file (markdown) for research/run.sh.",
                         {"name": "string", "text": "string"}, "POST", "/research"),
-    "submit_check": ("Queue one of checks/watch.sh's fixed jobs. Filter is for drill-rounds (-k), spec-check (spec folder), or tools-scan (spec folder; writes that spec's tools.json).",
+    "submit_check": ("Queue one of checks/watch.sh's fixed jobs. Filter is for drill-rounds (-k), spec-check/spec-hashes/tools-scan (spec folder), or symbols-index (allowed target repo folder name). symbols-index reads repo sources and writes only gan-symbols. Spec checks refresh gan-pins; tools-scan writes its existing tools.json output. pins-refresh refreshes all pin entries and takes no filter.",
                      {"name": "string", "job": "string", "filter": "string"}, "POST", "/check"),
     "check_result": ("Read a check request's state: queued, running, or finished with its exit code and output tail.",
                      {"name": "string"}, "GET", "/check/{name}"),

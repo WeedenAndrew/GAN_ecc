@@ -119,8 +119,8 @@ using the unattended Overseer card intake:
    steward plan from the workstation that owns the repo.
 2. Stage a signed Codex or Claude handoff for that spec rather than staging
    an `OVERSEER-CARD`, which would go through unattended drafting. The handoff
-   should name the target and spec directory, pin the verified spec and intake
-   hashes, and stop if a hash, the steward plan, or either preflight check
+   should name the target and spec directory, pin the verified spec, intake,
+   and `tools.json` SHA-256 hashes, and stop if a hash, the steward plan, or either preflight check
    fails. Its only execution step is the existing GAN CLI for that target
    and spec.
 3. Save the schedule and obtain Andrew's explicit approval for the resulting
@@ -151,4 +151,52 @@ watcher schedule and job approval flow continue independently.
 
 After opening the session, start all three panes with `watcher\start-gan-panes.cmd` (a herdr restart on Windows brings back the layout but not the programs). The single Overseer pane carries both providers: Ctrl+Alt+O switches between Codex and Claude Code, saving the end of the old chat to `state/overseer-switch.md` for the new one.
 
-**Startup (2026-11-29):** double-click `start-gan.cmd` in the repo root. It starts the research cache, then the Watcher, Overview and Overseer panes, and attaches. The Overview shows a once-a-minute research cache ping under the watcher line.
+**Startup (2026-11-29):** double-click `start-gan.cmd` in the repo root. It starts the research cache, syncs the Overseer harness, then the Watcher, Overview and Overseer panes, and attaches. The Overview shows a once-a-minute research cache ping under the watcher line.
+
+### Overseer harness memory
+
+The git files `herdr-overseer/AGENTS.md` and `herdr-overseer/PICKUP.md` are the source of truth. `start-gan.cmd` runs `watcher/sync_overseer_harness.py` into the existing `overseer-harness` cache namespace. After any session edits either file, run `watcher/.venv/Scripts/python.exe watcher/sync_overseer_harness.py` before relying on the live `harness()` MCP result. The read-only `gan-memory` MCP server returns the text, per-file SHA-256, namespace version and sync time; when the cache is empty or unreachable it returns the disk files and explains the fallback.
+
+The same sync also builds the component map from watcher definitions, the checks
+command table and permissions, policy role scopes, round gates, model assignments
+and overhead tickets. Every entry cites its source path; source excerpts and
+SHA-256 values retain the actual rules. Builder reports land in the job's
+`results.md` or a named report such as `BUILD-REPORT.md`; never write a builder
+report to `part-NN-report.md`, which the watcher owns.
+
+`harness()` now includes `component_map` and `current_jobs`, each with a value,
+SHA-256, sync version and UTC sync time. The job snapshot includes staged jobs,
+schedule history and the watcher's lane state, with hashes, lane, run time and
+release state. `taken_at` is the snapshot time; `lane_state_at` is the heartbeat's
+own time. Saved schedule hashes and freshly computed hashes are separate fields.
+No approval record is needed or read to construct the map. A missing or older
+cache entry causes a full disk fallback, with `fallback: true` and a reason.
+
+Job freshness limitation: sync currently runs at startup and on explicit request,
+not automatically on schedule mutation or completion. Run
+`watcher/.venv/Scripts/python.exe watcher/sync_overseer_harness.py` after either
+event and after changing any map source. The map is advisory and can become stale
+between syncs. A reliable automatic hook would require more than one line:
+schedule writes occur under `schedule_lock`, completion spans multiple lanes,
+and cache HTTP calls must be dispatched outside those locks with bounded failure
+handling. This part leaves that watcher behavior unchanged, as allowed by A4.
+Restart/reconnect the `gan-memory` MCP process to load the extended reader.
+Restart the checks watcher and `gan-watcher` MCP process for Part 1's
+`pins-refresh` / `spec-hashes` allowlist; `symbols-index` is added in Part 3 and
+will need those same restarts before it can be queued from the Overseer pane.
+
+Part 3 adds `symbols(repo, query)` to that same read-only `gan-memory` server.
+Queue `symbols-index` through `submit_check` with the allowed target's repo
+folder name as its required filter. Allowed roots come from
+`steward/coverage.toml`; the check only reads source files and writes
+`gan-symbols`. Query a name for definitions/callers/callees, or pass
+`{"changes": [{"file": "src/example.py", "first": 10, "last": 12}]}` for
+overlapping symbols and their direct callers. Coordinates refer to the indexed
+snapshot. Missing/unreachable cache results include `fallback: true`, a reason
+and a disk source inventory; the reader never indexes or writes. The format,
+incremental counts and worked example are in `checks/README.md`.
+Runtime edit slices and job hash gates remain authoritative and do not consume
+this planning map. The Claude launcher permits all three read-only memory tools.
+Restart/reconnect `gan-memory`, `gan-watcher`, the checks watcher, and the Claude
+Overseer pane as applicable to load the tools/allowances. No process was
+restarted by this build.

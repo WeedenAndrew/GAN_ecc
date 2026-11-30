@@ -71,6 +71,16 @@ if log:
     with open(log, "a", encoding="utf-8") as f:
         tag = f" [{os.environ['STUB_TAG']}]" if os.environ.get("STUB_TAG") else ""
         f.write(f"\n===== {role} round {rnd}{tag} =====\n{prompt}\n")
+if os.environ.get("STUB_CONFIG_LOG"):
+    cfg = os.environ.get("GAN_ROLE_MCP_CONFIG", "")
+    content = json.loads(Path(cfg).read_text(encoding="utf-8")) if cfg else None
+    with open(os.environ["STUB_CONFIG_LOG"], "a", encoding="utf-8") as f:
+        f.write(json.dumps({"role": role, "config": content,
+                            "skills": json.loads(os.environ.get("GAN_ROLE_SKILLS", "[]")),
+                            "home": os.environ.get("HOME"), "codex_home": os.environ.get("CODEX_HOME")}) + "\n")
+if os.environ.get("STUB_ARGV_LOG"):
+    with open(os.environ["STUB_ARGV_LOG"], "a", encoding="utf-8") as f:
+        f.write(json.dumps({"role": role, "argv": sys.argv[3:]}) + "\n")
 if role == "reviewer":
     if (case / f"reviewer_{rnd}.fail").is_file():
         print("stub reviewer: told to fail", file=sys.stderr)

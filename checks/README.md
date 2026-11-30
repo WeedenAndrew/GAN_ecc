@@ -9,7 +9,7 @@ request; the watcher runs that check's fixed command here and saves the result.
 1. Write `checks/runs/_inbox/<name>.part` holding:
 
        job: <a job name from the table>
-       filter: <optional, drill-rounds only: pytest -k words>
+       filter: <optional; drill-rounds -k words, or spec-check/tools-scan spec folder>
 
 2. Rename it to `<name>.req` (only whole files are picked up). `<name>`:
    letters, digits, dot, dash, underscore.
@@ -29,9 +29,139 @@ Jobs run one at a time. The drills take 25–45 minutes and need Docker Desktop.
 | ifc-unit | venv pytest `harness/test_ifc_check.py harness/test_spec_check.py -q` |
 | ifc-loop | `harness/test-ifc-loop.sh` |
 | drill-rounds | `harness/drill-rounds.sh` (with `-k <filter>` if given) |
+| tools-scan | `harness/scanners.py harness/specs/<filter>/spec.md --write-table harness/specs/<filter>/tools.json` |
+| spec-check | `harness/spec_check.py --spec harness/specs/<filter>/spec.md`, then refresh that spec's `gan-pins` entry |
+| spec-hashes | `sha256sum spec.md intake.md tools.json` in the spec folder (missing files omitted; exit 0), then refresh that spec's `gan-pins` entry |
+| pins-refresh | `harness/pins.py --all`: refresh every spec folder in `gan-pins`; no filter |
+| symbols-index | `harness/symbol_map.py <filter>`: read the allowed target repo folder and incrementally refresh only `gan-symbols` |
 | test-probe | `harness/overhead/test-probe.sh` |
 | overseer | venv pytest `overseer -q` |
 | watch-stubs | `research/test/watch-stubs.sh` |
+
+## Cache writes and pin format
+
+The checks lane may refresh cache maps through the existing
+`custom_Database/tools/cache_helper.py` HTTP API. `spec-check`, `spec-hashes`
+and `tools-scan` may write only their selected spec's entry in `gan-pins`,
+after their existing work. Their existing output and exit code are preserved;
+a refresh failure adds exactly one `WARNING:` line. `pins-refresh` may write
+only `gan-pins`; `symbols-index` writes only `gan-symbols`.
+These cache additions write no other namespace,
+file or repository. Existing check result logs and tools-scan's existing
+`tools.json` output retain their established behavior.
+
+`gan-pins` keys are folder names under `harness/specs`. Each value has UTC
+`at`, the repository's `head` commit id, and `files` with the following worked
+example (three temporary files containing the bytes `abc`):
+
+```json
+{
+  "at": "2026-11-30T12:00:00+00:00",
+  "head": "0123456789012345678901234567890123456789",
+  "files": {
+    "spec.md": {"sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "status": "untracked"},
+    "intake.md": {"sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "status": "untracked"},
+    "tools.json": {"sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "status": "untracked"}
+  }
+}
+```
+
+Hashes are SHA-256 of the exact disk bytes, matching `spec-hashes`. Status is
+`committed at HEAD unchanged`, `changed since HEAD` (including staged changes),
+or `untracked`; git's normal content filters apply to the status comparison.
+A missing file is represented as `{"status": "absent"}` with no `sha256` field
+(the existing cache API does not accept null values).
+An indexed addition is `changed since HEAD` because it is not yet at HEAD.
+`pins(spec)` on the existing read-only `gan-memory` server returns this value
+with `namespace`, `spec` and `fallback: false`. On a miss or cache failure it
+computes from disk with `fallback: true` and a plain `reason`, without writing
+anything. Spec names must identify an existing direct folder under
+`harness/specs`. Cache pins are advisory: staged jobs still recompute every
+pinned hash themselves before running; no job hash gate uses this cache.
+
+Restart `checks/watch.sh` and reconnect/restart the Overseer's `gan-watcher`
+MCP process to load the new `pins-refresh` and `spec-hashes` allowance; restart
+its `gan-memory` MCP process to load `pins` and `symbols`. Restart those same
+checks and `gan-watcher` processes to queue `symbols-index` from the Overseer.
+
+## Codebase symbol format and lookup
+
+`symbols-index` requires `filter: <target repo folder name>` (for example
+`pairs_Tracker`). The folder must exactly identify one existing root in
+`steward/coverage.toml`; paths, missing filters, unknown names, and traversal
+are refused before any cache access. Requests cannot override the allowed
+roots. The check reads the target and writes only its `gan-symbols` entry
+through the existing cache HTTP helper. It creates no source, bytecode, index
+file, environment, or package installation. Ordinary check result logs retain
+their existing behavior. A cache outage makes this new check fail explicitly;
+it leaves the source files untouched.
+
+The key is the repo folder name. Format 1 contains `repo`, canonical `root`,
+`language` (`python` or `dart`), UTC `at`, `files`, `counts`, `reindexed_files`,
+and `deleted_files`. Each file has a SHA-256 of its exact bytes, symbols with
+name, kind, inclusive 1-based `first`/`last` span and sanitized signature, and
+directed edges of kind `call`, `import`, or `signature_type`. References use
+`{"file": "...", "name": "..."}`; unresolved/external targets are the string
+`"unknown"`, never a name-based guess. Imports retain module/name text even
+when they do not name a local declaration. Calls use the conservative adapter
+reference semantics (including constructor/executable references in Dart).
+
+Worked example from the existing Python edit fixture (metadata abbreviated):
+
+```json
+{
+  "format": 1,
+  "repo": "fixture",
+  "language": "python",
+  "files": {
+    "src/pricing/cart.py": {
+      "sha256": "<sha256 of exact file bytes>",
+      "symbols": [{"name": "cart_total", "kind": "function", "first": 5,
+        "last": 6, "signature": "def cart_total(amount: Amount) -> Amount"}],
+      "edges": [{"kind": "call", "source": {"file": "src/pricing/cart.py", "name": "cart_total"},
+        "target": {"file": "src/pricing/price.py", "name": "price"}, "line": 6}]
+    }
+  },
+  "counts": {"reindexed": 1, "reused": 3, "deleted": 0},
+  "reindexed_files": ["src/pricing/price.py"],
+  "deleted_files": []
+}
+```
+
+The writer uses the existing signed Python/Dart adapters' `seams` command
+with a planning-map option and their shared slice/declaration/connection
+implementation. Existing slice/seams responses are unchanged. Python retains
+literal-free JSON syntax facts in `files[*].syntax`: unchanged hashes reuse
+these without parsing source again. Only changed files are parsed. Both
+languages resolve references across the current declaration set again so
+deleted or rebound exports cannot preserve false edges. Dart's analyzer may
+resolve dependency units to identify references; only changed file hashes
+materialize new symbol records, while unchanged symbol records are reused.
+No-op indexes reuse every file, and deleted file records are dropped. Tests,
+generated environments and unsigned TypeScript/Rust sources are excluded by
+the adapters' source policy; planning also prunes hidden environments and
+`run` artifacts without changing runtime adapter defaults. A repo with `pubspec.yaml` uses Dart;
+other allowed repos use Python (other source extensions are not indexed).
+
+`symbols(repo, query)` is on the existing read-only `gan-memory` server:
+
+- `symbols("fixture", "price")` returns matching `definitions`, direct
+  `callers`, `callees`, and relevant `edges`. A short name can return multiple
+  qualified definitions; it never chooses one by guessing.
+- `symbols("fixture", {"changes": [{"file": "src/pricing/price.py",
+  "first": 9, "last": 9}]})` returns definitions whose cached spans overlap
+  the inclusive ranges and `affected_symbols` containing them plus their
+  direct callers. Coordinates refer to the indexed source version.
+
+Successful reads include the snapshot's `at` and `fallback: false`. If the
+cache is unavailable or the repo is not indexed, the reader returns
+`fallback: true`, a plain `reason`, the authoritative source `root` and a
+`source_files` inventory read from disk, with empty
+lookup results. Unlike the hash/harness readers, S3 expressly forbids this
+reader from indexing on a miss: inspect the files or queue `symbols-index`.
+It never writes or quietly builds a graph. Cached maps may be stale and are
+only for planning. Edit mode's fresh slice gate remains the runtime authority;
+no run-loop component reads `gan-symbols`.
 
 ## Gated commits and pushes (Andrew, 2026-11-12)
 

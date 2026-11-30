@@ -21,6 +21,9 @@ $servers = @{ mcpServers = @{ 'gan-watcher' = @{
 }; 'linux-vm' = @{
     command = $python
     args = @((Join-Path $PSScriptRoot 'linux_vm_mcp.py'), '--status-only')
+}; 'gan-memory' = @{
+    command = $python
+    args = @((Join-Path $PSScriptRoot 'gan_memory_mcp.py'))
 }; 'gan-approvals' = @{
     # Andrew signs jobs from this chat: manual permission mode asks him before every sign_job call.
     command = $python
@@ -39,6 +42,7 @@ Set-Location -LiteralPath $context
 $instructions = [IO.File]::ReadAllText($rules)
 $arguments = @('--model', 'opus', '--effort', 'high', '--restricted',
     '--permission-mode', 'manual', '--tools', 'Read,Grep,Glob',
+    '--allowedTools', 'mcp__gan-memory__harness', 'mcp__gan-memory__pins', 'mcp__gan-memory__symbols',
     '--mcp-config', $config, '--strict-mcp-config', '--add-dir', $repo, $journal,
     '--append-system-prompt', $instructions)
 if ($LaunchSpec) {

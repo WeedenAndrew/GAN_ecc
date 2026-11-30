@@ -42,3 +42,13 @@ Then run the sync, so the namespace holds the new text.
 - The tools-table-no-installers changes (15 files) are uncommitted: review whether its failing test was fixed by editing the fixture rather than the scanner before any commit.
 - New plan to stage after the table run: `docs/plans/kv-maps-2026-11-30.md` (pinning-hash map, architecture/harness map, codebase symbol map in the KV cache, read through a `gan-memory` MCP server). Andrew signs the plan, then the job.
 
+
+## Update 2026-11-30 5:00 AM: table run passed, kv-maps built
+- blackjack-split-table-run-2: PASS in round 1, 395/395, roles held to tools.json `7904a84478026df4d8cac1c813e44a4a905d20ec65fc91fe4233e48a0480faf4` (no skills, no MCP servers for either role). Against arm 2 the builder prompt fell 2280 -> 1584 tokens. Saved with MANIFEST.md and COMPARISON.md in research/scanner-comparison/blackjack-split-table-run-2/ (job blackjack-split-table-run-2-keep).
+- The fixes behind it: tools-table-no-installers (find-skills left out of tables, scanner v2) and tools-table-flag-dedupe (lean-ticket flags passed once).
+- kv-maps was built by kv-maps-fix-2 (kv-maps stopped looking for an approval record; kv-maps-fix-1 on gpt-6-luna quit half done; fix-2 on gpt-6.1-sol DONE): gan-pins + pins-refresh + pins(); component map + current jobs in harness(); gan-symbols + symbols-index + symbols(). Report: research/handoffs/kv-maps-fix-2/BUILD-REPORT.md.
+- All of tonight's code is uncommitted. Andrew reviews the diff before any commit: the language-adapter changes in kv-maps part 3, the pins/symbols allow entries in start-herdr-claude.ps1, watcher/README.md's line-ending churn, and the tools-table-no-installers fixture change.
+- Restarts needed before the new tools work: checks/watch.sh, the Overseer's gan-watcher and gan-memory MCP servers, and the Claude Overseer pane. Gan_Herd_restart.cmd at the repo root does this (job pickup-and-herd-restart).
+- harness() now returns about 155,000 characters (the component map) and overflows the Overseer's tool output: Andrew to decide how to slim it.
+- Job-writing lessons: say that the watcher starts only signed jobs, so the builder must not look for an approval record; use gpt-6.1-sol, not gpt-6-luna, for multi-part builds.
+

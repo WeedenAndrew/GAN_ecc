@@ -162,7 +162,7 @@ def test_default_prompts_stay_identical_with_canned_agents(tmp_path, monkeypatch
     rules, example = tmp_path / "rules.md", tmp_path / "example.md"
     rules.write_text("fixture rules", encoding="utf-8")
     example.write_text("fixture reference", encoding="utf-8")
-    job = SimpleNamespace(s=SimpleNamespace(skill=rules, example=example),
+    job = SimpleNamespace(s=SimpleNamespace(skill=rules, example=example, lead_model=""),
                           card=SimpleNamespace(project="fixture", text="keep rung", notes=[]),
                           state={"codebase": "fixture", "plan": "plan.json"})
 

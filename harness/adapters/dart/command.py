@@ -186,6 +186,9 @@ def dispatch(job, request):
             edits = [{"file": request["file"], "symbol": request["symbol"]}]
         return {"spans": extract_slice(root, edits, request.get("rings", 1))}
     if job == "seams":
+        if request.get("symbol_map"):
+            from symbol_map import dart_map
+            return dart_map(root, request.get("previous", {}))
         seeds = sorted({(_relative(s["file"]), s["symbol"]) for s in request["spans"]})
         if not seeds:
             return {"entries": []}

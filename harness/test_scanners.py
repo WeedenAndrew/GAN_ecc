@@ -92,3 +92,30 @@ def test_dart_spec_drops_python_and_unmentioned_flutter(home):
     assert "dart-add-unit-test" in roles["tester"]
     assert "dart" in roles["builder"]                                    # the language's own MCP server
     assert "dart" not in scanners.scan(SPEC)["record"]["roles"]["builder"]
+
+
+def test_tools_table_excludes_tool_finding_skills_but_scan_is_unchanged(home, tmp_path):
+    skill(home / ".claude" / "skills", "find-skills",
+          "Find skills for a task with npx skills find, then install them with npx skills add. "
+          "Find blackjack settlement skills for split pairs, double down, blackjack payouts, push, and dealer hands.")
+    spec = tmp_path / "spec.md"
+    spec.write_text(SPEC, encoding="utf-8")
+
+    scanned = scanners.scan(SPEC)
+    assert any("find-skills" in names for names in scanned["record"]["roles"].values())
+
+    out = tmp_path / "tools.json"
+    table = scanners.make_table(spec, out)
+    excluded = table["generated_by"]["excluded_skills"]
+    assert excluded == [{"name": "find-skills", "reason": scanners.TOOL_DISCOVERY_REASON}]
+    assert "blackjack-settlement" in {s["name"] for s in table["roles"]["builder"]["skills"]}
+    for role in ("builder", "tester"):
+        assert "find-skills" not in {s["name"] for s in table["roles"][role]["skills"]}
+        assert "npx skills" not in table["roles"][role]["note"]
+
+
+def test_tools_table_records_empty_exclusions(home, tmp_path):
+    spec = tmp_path / "spec.md"
+    spec.write_text(SPEC, encoding="utf-8")
+    table = scanners.make_table(spec, tmp_path / "tools.json")
+    assert table["generated_by"]["excluded_skills"] == []

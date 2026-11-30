@@ -23,6 +23,16 @@ HANDOFF_LINES = 120
 RELEASE_WAIT = 20      # seconds for the old pane's lock to clear
 
 
+def capture_chat(current, target, pane):
+    """Shared switch/restart handoff capture; a failed read must prevent closing."""
+    tail = ov.herdr("read", "--source", "recent", "--lines", str(HANDOFF_LINES), pane)
+    stamp = ov.datetime.now().astimezone().strftime("%Y-%m-%d %I:%M %p")
+    (ov.STATE / "overseer-switch.md").write_text(
+        f"# Overseer switch {stamp}: {ov.PANE_LABELS[current]} -> {ov.PANE_LABELS[target]}\n\n"
+        f"The last {HANDOFF_LINES} lines of the previous chat follow. Continue from here.\n\n"
+        "```text\n" + tail.rstrip() + "\n```\n", encoding="utf-8")
+
+
 def notify(title, body=""):
     try:
         ov.local_output([str(ov.HERDR), "--session", "gan-ecc", "notification", "show", title,
@@ -63,12 +73,7 @@ def switch(now=time.time, sleep=time.sleep):
         if not ov.empty_prompt(output, current):
             notify("Overseer switch refused", "Finish or clear the message you are typing first.")
             return 2
-        tail = ov.herdr("read", "--source", "recent", "--lines", str(HANDOFF_LINES), pane)
-        stamp = ov.datetime.now().astimezone().strftime("%Y-%m-%d %I:%M %p")
-        (ov.STATE / "overseer-switch.md").write_text(
-            f"# Overseer switch {stamp}: {ov.PANE_LABELS[current]} -> {ov.PANE_LABELS[target]}\n\n"
-            f"The last {HANDOFF_LINES} lines of the previous chat follow. Continue from here.\n\n"
-            "```text\n" + tail.rstrip() + "\n```\n", encoding="utf-8")
+        capture_chat(current, target, pane)
         if current == "claude":
             ov.herdr("run", pane, "/exit")
         else:

@@ -23,7 +23,7 @@ MAX_BYTES = 200_000
 
 TOOLS = [
     {"name": "stage_job", "description": "Create a NEW handoff job folder under research/handoffs with job files only "
-     "(common.md, part-NN.md, model, sandbox, or CLAUDE-PROMPT.md, claude-model). Never READY, never the ledger. "
+     "(common.md, part-NN.md, model, sandbox, or CLAUDE-PROMPT.md, claude-model). For GAN run jobs, pin the selected spec's tools.json SHA-256 in the job alongside the spec and intake hashes. Never READY, never the ledger. "
      "Returns the hash Andrew must sign.",
      "inputSchema": {"type": "object", "properties": {
          "job": {"type": "string"}, "files": {"type": "object", "description": "file name -> full text"}},

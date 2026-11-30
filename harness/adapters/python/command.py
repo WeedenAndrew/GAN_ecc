@@ -238,6 +238,9 @@ def dispatch(job, request):
     if job == "setup":
         return setup(root)
     if job in {"slice", "seams", "index"}:
+        if job == "seams" and request.get("symbol_map"):
+            from symbol_map import python_map
+            return python_map(root, request.get("previous", {}))
         index = Index(root)
         if job == "index":
             return {"symbols": index.records(), "unknown": index.unknown}

@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "generated_by": {
+    "scanner": "scanners.py",
+    "version": "2",
+    "inputs": {
+      "spec": "spec.md",
+      "spec_sha256": "14c6fc0406b91f56c5335ca202fbf2ad38cf12f60f30ef82cca6ea5ace1d2ef3",
+      "online": false,
+      "project": null
+    },
+    "excluded_skills": [
+      {
+        "name": "find-skills",
+        "reason": "Discovers or installs agent tools."
+      }
+    ]
+  },
+  "roles": {
+    "builder": {
+      "skills": [],
+      "mcp_servers": [],
+      "note": ""
+    },
+    "tester": {
+      "skills": [],
+      "mcp_servers": [],
+      "note": ""
+    }
+  }
+}
