@@ -9,5 +9,8 @@ if not exist "%J%\" (echo No job folder %J% & pause & exit /b 1)
 for %%F in (model sandbox claude-model common.md part-01.md part-02.md part-03.md CLAUDE-PROMPT.md) do if exist "%J%\%%F" (echo ===== %%F & type "%J%\%%F" & echo.)
 choice /c YN /m "Approve job %JOB%"
 if errorlevel 2 (echo Not approved. Nothing changed. & pause & exit /b 1)
-"%~dp0.venv\Scripts\python.exe" "%~dp0approve_job.py" "%JOB%" || (echo Approval failed; nothing changed. & pause & exit /b 1)
+set "NOW="
+choice /c YN /m "Run it now instead of waiting for a schedule"
+if not errorlevel 2 set "NOW=--now"
+"%~dp0.venv\Scripts\python.exe" "%~dp0approve_job.py" "%JOB%" %NOW% || (echo Approval failed; nothing changed. & pause & exit /b 1)
 pause
