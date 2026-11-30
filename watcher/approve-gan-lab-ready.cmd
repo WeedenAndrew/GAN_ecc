@@ -8,6 +8,6 @@ echo Model: & type "%J%\claude-model"
 echo.
 choice /c YN /m "Approve this job to run now on Claude Code (auto mode, through the watcher)"
 if errorlevel 2 (echo Not approved. Nothing changed. & pause & exit /b 1)
-"%~dp0.venv\Scripts\python.exe" "%~dp0approve_job.py" gan-lab-ready || (echo Approval failed; nothing changed. & pause & exit /b 1)
+"%~dp0.venv\Scripts\python.exe" "%~dp0approve_job.py" gan-lab-ready --now || (echo Approval failed; nothing changed. & pause & exit /b 1)
 echo The watcher's Claude lane picks it up within a minute. Its report lands in research\handoffs\gan-lab-ready\report.md.
 pause

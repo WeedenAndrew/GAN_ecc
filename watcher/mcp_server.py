@@ -15,6 +15,8 @@ import urllib.error
 import urllib.request
 
 BASE = f"http://127.0.0.1:{os.environ.get('UNIVERSAL_PORT', '8765')}"
+# The planning-only Overseer may also save_schedule a staged job (2026-11-30): a schedule releases a
+# job only when Andrew has signed its exact hash, so scheduling is not approval.
 # Fixed, read-only gates the planning-only Overseer may queue itself: they run tooling, never a model,
 # and change nothing. Everything else still needs Andrew.
 PLANNER_CHECKS = {"spec-check", "vm-check", "ifc-unit", "git-status", "git-diff-stat", "git-log", "docker"}
@@ -76,7 +78,7 @@ def main():
     options = parser.parse_args()
     available = {name: tool for name, tool in TOOLS.items()
                  if not (options.read_only or options.planner) or tool[2] == "GET"
-                 or (options.planner and name == "submit_check")}
+                 or (options.planner and name in ("submit_check", "save_schedule"))}
     for line in sys.stdin:
         try:
             req = json.loads(line)

@@ -13,3 +13,14 @@ Read this at the start of every chat, before anything else, then continue.
 - Sources: `Fantasy_Blackjack/backend/app` and `rules/`. Interview one requirement at a time; finish with both specs passing `spec_check.py`.
 - Already started before the pause: `harness/specs/blackjack-double-down/spec.md` (untracked, double-down rules as a pure module). Show Andrew its state and ask whether to continue it or start over.
 - Monday 2026-11-30 10 AM: the comparison kickoff checks these specs are ready. No model run starts without Andrew's go.
+
+## Update 2026-11-30
+- Andrew kept the double-down spec ("keep the spec and move on"). Spec 2 is `blackjack-split`: SP-R1 `can_split` and SP-R2 `split_result` approved, scope complete.
+- Saved: `harness/specs/blackjack-split/spec.md`, `blackjack-split/intake.md`, `blackjack-double-down/intake.md`. Double-down intake has no transcript (the earlier chat was lost); Andrew to confirm DD-R1 and DD-R2.
+- Next: Andrew runs `spec_check.py` on both; append output and exit code to each intake. Handover only after both exit 0.
+
+## Update 2026-11-30 1:10 AM: the comparison run is staged
+- Both specs pass spec_check on the PC (checks lane spec-dd-1 / spec-split-1, exit 0), recorded under `## Checker` in each intake.md, and are committed (6aff521).
+- Job `research/handoffs/fantasy-scanners-arm` is staged (Codex lane, no READY): pinned spec and intake hashes, spec_check preflight, then `harness/rounds.sh` on both specs with `GAN_SCANNERS=1` and `BUILDER_MODEL=gpt-6.1-sol`. Its hash: `89031ace9bd9c31a9ac9302d8aad95675c05c9595c63dcffceb2deeb547073de`.
+- Next for you: check the job's files against `docs/plans/scanner-comparison.md`, then `save_schedule` it (`run_at` 2026-11-30T10:00:00-07:00, or the time Andrew names) and tell Andrew to sign it with `watcher\approve-job.cmd fantasy-scanners-arm`. After release, follow it and report the numbers from `part-01-report.md`.
+

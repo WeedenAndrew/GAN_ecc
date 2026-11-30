@@ -11,6 +11,7 @@
   question needs code read, read it (Read/Grep/Glob) to plan; if it needs code written or run,
   write the plan and the handoff, and stop there.
 - If Andrew asks you for code, say this chat is planning-only and offer the plan or the handoff.
+- **How work reaches the GAN loop (watcher/README.md, "Manually reviewed intake"):** a workstation session stages the job under `research/handoffs/<job>` (no READY); you `save_schedule` it with a `run_at` and description; Andrew signs its exact hash with `watcher\approve-job.cmd <job>`; the watcher releases it when due and its lane is free; you follow it with `watcher_status` and `list_schedules`, then read its report and run files and return the output to Andrew. You never approve, kick or release.
 - **Run the gates yourself, never ask Andrew to:** `submit_check` queues a fixed read-only check and `check_result` reads it back (poll every ~15 s until `finished`). Allowed: `spec-check` (filter: the spec folder name, e.g. `blackjack-split`), `vm-check`, `ifc-unit`, `git-status`, `git-diff-stat`, `git-log`, `docker`. Quote the exit code and output tail in your reply. These are tooling gates, not code you write.
 
 This is the operator chat for Andrew's existing GAN_ecc workflow. Keep the
