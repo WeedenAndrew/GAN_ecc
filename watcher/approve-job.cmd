@@ -12,5 +12,9 @@ if errorlevel 2 (echo Not approved. Nothing changed. & pause & exit /b 1)
 set "NOW="
 choice /c YN /m "Run it now instead of waiting for a schedule"
 if not errorlevel 2 set "NOW=--now"
-"%~dp0.venv\Scripts\python.exe" "%~dp0approve_job.py" "%JOB%" %NOW% || (echo Approval failed; nothing changed. & pause & exit /b 1)
+echo %DATE% %TIME% approve %JOB% %NOW%>> "%~dp0state\approve-job.log"
+"%~dp0.venv\Scripts\python.exe" "%~dp0approve_job.py" "%JOB%" %NOW% >> "%~dp0state\approve-job.log" 2>&1
+set "RC=%ERRORLEVEL%"
+type "%~dp0state\approve-job.log" | more +0
+if not "%RC%"=="0" (echo Approval failed with exit %RC%; see watcher\state\approve-job.log. & pause & exit /b 1)
 pause
