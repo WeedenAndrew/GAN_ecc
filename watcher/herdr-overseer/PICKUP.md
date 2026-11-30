@@ -29,3 +29,16 @@ Read this at the start of every chat, before anything else, then continue.
 - Next: show Andrew its files and hash, `save_schedule` it for now, and when he approves in chat, `sign_job` it with run_now (Claude Code pane).
 - After its report: the plan `docs/plans/overseer-tools-table-and-memory-2026-11-30.md` (you run the tool search and hand the roles a fixed table; your harness lives in custom_Database), for Andrew to sign.
 
+
+## Update 2026-11-30 1:50 AM: arm 2 done, tools table + memory built
+- fantasy-scanners-arm-2: both specs PASS in round 1 (double-down 742/742, split 379/379). Numbers are in the Overseer chat and in each spec's run/ledger.txt; the run folders are copied to research/scanner-comparison/fantasy-scanners-arm-2/ (job fantasy-scanners-arm-2-keep). Its part-01-report.md held only Codex's final message: report files must not be named part-NN-report.md.
+- The comparison is complete: the no-scanner arm is the Goblin-Flip baseline (docs/plans/scanner-comparison.md). Double-down picked no scanners, so only split measures them.
+- overseer-tools-table-memory built the tools table (tools-scan check, tools.json) and the gan-memory harness() tool. Read its BUILD-REPORT.md and the diff with Andrew before relying on either.
+
+Then run the sync, so the namespace holds the new text.
+
+## Update 2026-11-30 3:45 AM
+- blackjack-split tools.json (scanner v2, find-skills excluded): `7904a84478026df4d8cac1c813e44a4a905d20ec65fc91fe4233e48a0480faf4`. Stage blackjack-split-table-run with it once Andrew has the Watcher restarted (spec-hashes then works).
+- The tools-table-no-installers changes (15 files) are uncommitted: review whether its failing test was fixed by editing the fixture rather than the scanner before any commit.
+- New plan to stage after the table run: `docs/plans/kv-maps-2026-11-30.md` (pinning-hash map, architecture/harness map, codebase symbol map in the KV cache, read through a `gan-memory` MCP server). Andrew signs the plan, then the job.
+
