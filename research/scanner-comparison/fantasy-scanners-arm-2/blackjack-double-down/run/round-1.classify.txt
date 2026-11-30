@@ -1,0 +1,19 @@
+
+==============================================================
+  RESULT BREAKDOWN
+==============================================================
+  passed     742
+  contract     0   names/signatures did not line up
+  behaviour    0   ran, but the answer was wrong
+  total      742
+
+==============================================================
+  VERDICT  clean. Spec-only building worked for this feature.
+==============================================================
+
+
+--------------------------------------------------------------
+  CONTRACT ATTRIBUTION - who actually broke the contract
+--------------------------------------------------------------
+    Contract declares: False, after_split, bet, bool, can_double, doubled_result, feature, int, list, outcome, ranks, split_aces, str
+    No attributable contract failures.

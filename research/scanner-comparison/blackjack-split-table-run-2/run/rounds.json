@@ -1,0 +1,134 @@
+{
+  "verdict": "PASS",
+  "reason": "every test green in round 1",
+  "rounds": [
+    {
+      "round": 1,
+      "ifc_blocked": false,
+      "passed": 395,
+      "total": 395,
+      "failing": {},
+      "builder_actions": [],
+      "reviewer": {
+        "ran": true,
+        "seconds": 9.5,
+        "exit": 0,
+        "proposal": []
+      }
+    }
+  ],
+  "frozen": [
+    "test_bad_hands_raises_even_when_hand_cannot_split",
+    "test_callers_list_is_not_modified",
+    "test_callers_list_is_not_modified_on_error",
+    "test_can_split_error_examples",
+    "test_can_split_examples",
+    "test_can_split_keyword_arguments",
+    "test_different_ten_value_cards_do_not_split",
+    "test_equal_strings_that_are_distinct_objects_split",
+    "test_every_matching_pair_splits",
+    "test_fewer_than_two_cards_raises",
+    "test_hands_at_limit_may_not_split",
+    "test_hands_below_limit_may_split",
+    "test_hands_not_int_raises",
+    "test_hands_out_of_range_raises",
+    "test_invalid_outcome_raises",
+    "test_invalid_rank_raises_even_when_result_would_be_false",
+    "test_invalid_rank_raises_in_any_position",
+    "test_mismatched_pair_at_hand_limit_does_not_split",
+    "test_mismatched_pair_does_not_split",
+    "test_non_int_bet_raises",
+    "test_non_positive_bet_raises",
+    "test_ranks_not_a_list_raises",
+    "test_repeated_calls_do_not_depend_on_earlier_calls",
+    "test_split_aces_false_allows_non_ace_resplit",
+    "test_split_aces_may_not_split_again",
+    "test_split_aces_not_bool_raises",
+    "test_split_aces_true_always_false",
+    "test_split_aces_true_with_default_hands_raises",
+    "test_split_aces_true_with_hands_out_of_range_raises",
+    "test_split_aces_true_with_one_hand_raises",
+    "test_split_result_error_examples",
+    "test_split_result_examples",
+    "test_split_result_keyword_arguments",
+    "test_split_result_pays_even_money",
+    "test_ten_pair_splits_but_ten_jack_does_not",
+    "test_three_or_more_cards_does_not_split",
+    "test_unsplit_aces_may_split_once"
+  ],
+  "ledger": [
+    {
+      "round": 1,
+      "role": "tester",
+      "call": "tests",
+      "chars": {
+        "house": 787,
+        "spec": 4506,
+        "other": 193,
+        "total": 5486
+      },
+      "tokens": {
+        "house": 169,
+        "spec": 1381,
+        "other": 36,
+        "total": 1586,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 3155,
+        "cache_read_input_tokens": 4222,
+        "output_tokens": 5641,
+        "total_cost_usd": 0.0694562
+      }
+    },
+    {
+      "round": 1,
+      "role": "builder",
+      "call": "build",
+      "chars": {
+        "house": 787,
+        "spec": 4506,
+        "other": 183,
+        "total": 5476
+      },
+      "tokens": {
+        "house": 169,
+        "spec": 1381,
+        "other": 34,
+        "total": 1584,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 10408,
+        "cached_input_tokens": 4864,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 384,
+        "reasoning_output_tokens": 0
+      }
+    },
+    {
+      "round": 1,
+      "role": "reviewer",
+      "call": "review",
+      "chars": {
+        "other": 2071,
+        "total": 2071
+      },
+      "tokens": {
+        "other": 557,
+        "total": 557,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 22121,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 616,
+        "total_cost_usd": 0.189296
+      }
+    }
+  ],
+  "decisions": [],
+  "wrong_tests": []
+}

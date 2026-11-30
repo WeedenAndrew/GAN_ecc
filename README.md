@@ -1,5 +1,11 @@
 # GAN_ecc
 
+**Update, 30 November 2026:** the loop now runs from a herdr workspace. An
+Overseer chat plans and stages each job; Andrew signs it in that chat; the
+universal watcher runs it and wakes the Overseer when it finishes. In this
+span the loop built **five specs across two new projects, every one clean in
+round 1**. See [The Overseer in herdr](#the-overseer-in-herdr).
+
 **One AI writes the code. A different AI writes the tests. Neither ever sees
 the other's work. Plain tooling, with no model involved, decides who was
 right.**
@@ -29,13 +35,15 @@ estimate.
 | Lean prompts ("tickets") vs the full prompts, tester cost as the CLI reports it: **−45%** on the hard spec, about **−75%** on iaa-margin (5 runs each, small samples) | `harness/evidence/wrong-tests-measure-20261028-110113/` |
 | Research runner with a shared source cache: **178,224 → 64,649 input tokens** (−64%) for the same question | `research/evidence/cache-proof7-vs-12/` |
 | Harness test gate: **149 passed** | `harness/evidence/gate-20261116/` |
+| Fantasy_Blackjack and Goblin-Flip specs: **5 of 5 PASS in round 1** (43/43, 53/53, 742/742, 379/379, 395/395 tests), about **38–41k agent input tokens per spec** across all three roles | `research/scanner-comparison/` |
+| A pinned tools table in place of in-loop scanners, same spec: builder prompt **2,280 → 1,584 tokens**, builder agent input **11,110 → 10,408**, same verdict | `research/scanner-comparison/blackjack-split-table-run-2/COMPARISON.md` |
 
 The runs also record what they do **not** prove. Each evidence folder has a
 README saying so.
 
 ## What the loop has built
 
-19 specs across five projects, and two that are not code at all. Every spec
+24 specs across seven projects, and two that are not code at all. Every spec
 is in `harness/specs/`; the loop's own plans for each project are in
 `harness/plans/`.
 
@@ -44,7 +52,9 @@ is in `harness/specs/`; the loop's own plans for each project are in
 | **custom_Database**, a Redis-style cache | `custom-database-core` → `-structures` → `-postgres` → `-service` | one system grown spec by spec: a key-value store on Nitric, then hashes and lists, then PostgreSQL storage, then an HTTP API. It is the cache the research runner uses (below) |
 | **pairs_Tracker**, statistical-arbitrage research | `pairs-lrpairs`, `pairs-halflife-v1`, `pairs-arp-check`, `pairs-eigen-residuals`, `pairs-volume-floor`, `pairs-carry` | numerical code (regression pairs, half-life and AR(p) estimators, eigenportfolio residuals) graded in the target project's own venv |
 | **Vehicle pricing** | `iaa-margin`, `vincheck-normalize`, `ifc-vehicles` | the first real runs (65 and clean verdicts), and the rule-29 drills on a declared database |
-| **GAN_ecc itself** | `queue-core`, `huffman-prompt`, `prompt-compression-experiment`, `wordcount` | the loop building parts of its own research runner, and its own experiments |
+| **GAN_ecc itself** | `queue-core`, `huffman-prompt`, `prompt-compression-experiment`, `wordcount`, `wordcount-dart` | the loop building parts of its own research runner, and its own experiments |
+| **Fantasy_Blackjack**, a Dart card game | `blackjack-double-down`, `blackjack-split` | rule-heavy game logic, the largest blind test suites so far (742 and 379 tests), both clean in round 1, then rerun from a pinned tools table (395/395) |
+| **Goblin-Flip**, a Dart game | `goblin-stage-ladder`, `goblin-dwarf-dice` | the baseline the tools-table comparison is measured against: 43/43 and 53/53 in round 1 |
 | **auto_Interner**, not code | `demo-gif`, `repo-audit` | the same two rules on a recorded GIF and a repository audit, graded by stdlib checkers |
 
 ## How a run works
@@ -180,6 +190,51 @@ on each request. It is now cleared before every run.
 
 `research/test/gate.sh` runs the runner's suites before and after every change
 and reports only new failures. Details are in `research/README.md`.
+## The Overseer in herdr
+
+![The GAN_ecc herdr workspace: the Overseer chat on the left, the Overview and Watcher panes on the right](docs/assets/herdr-overseer.png)
+
+*The Overseer has just signed `blackjack-split-table-run` with Andrew's word
+"approved"; the watcher queues it, and the Overview shows the cache, the
+gan-lab VM and both CLIs' usage.*
+
+The loop is now driven from one herdr
+session, `gan-ecc`, with three panes:
+
+| pane | what it does |
+|---|---|
+| **Overseer** | a chat in Claude Code or Codex (Ctrl+Alt+O switches, carrying the chat's tail across). It writes no code: it plans, writes the job for the builder and the discriminator, runs read-only gates, and stages the job |
+| **Overview** | usage for both CLIs, the job in each lane, and a once-a-minute check of the research cache and the gan-lab VM |
+| **Watcher** | the universal watcher's log (`watcher/universal.py`): the handoff, research, checks and Claude lanes |
+
+**How a job gets from a chat to the loop:**
+
+1. The Overseer stages the job files into a new folder (`stage_job`). It
+   cannot write anywhere else, and it cannot mark a job ready.
+2. It shows the job's hash. Andrew approves in the chat; `sign_job` checks
+   the hash and writes his words into `approved-jobs.txt`. A hash mismatch is
+   refused. The watcher itself never approves anything.
+3. The watcher runs the job in its lane, on schedule or at once.
+4. `job_notifier.py` sees `DONE` or `STOPPED` and types one line into the
+   Overseer's prompt, so it reads the report without being asked.
+5. On `STOPPED`, the Overseer stages `-fix-1`, then `-fix-2`. After two failed
+   fixes it stops and hands the job back to Andrew. It may never weaken a
+   gate or a pin to get a pass.
+
+`kv-maps` went through exactly that path: stopped, fix-1 stopped, fix-2 done,
+with the scanner (24), harness (159) and watcher (27) suites green before and
+after.
+
+**Linux work** runs in `gan-lab`, a WSL Ubuntu with no Windows drives mounted
+and Windows interop off. The VM check proves both on every boot by trying to
+run a real `cmd.exe` and requiring a refusal.
+
+Double-click `start-gan.cmd` to start the cache, the panes and the notifier
+(it will not open a second window if one is already attached).
+Double-click `Gan_Herd_restart.cmd` to restart the watchers and Overseer with
+a saved chat handoff; it refuses running jobs (`--dry-run` previews, `--force`
+requires typed `yes`, `--cache` also restarts the cache).
+
 ## The Gated Quest
 
 `quest.sh` publishes a run only if it passes, and stops at the first failure:
@@ -262,6 +317,14 @@ research/chunk_search.py        BM25 passage ranking
 research/questions/     the questions the runner has been asked
 research/evidence/      kept research runs, including the cache proof
 research/test/gate.sh   the research test gate
+watcher/universal.py    the universal watcher: lanes, schedules, approvals
+watcher/herdr_overseer.py  the Overseer pane (Claude Code or Codex)
+watcher/job_notifier.py    wakes the Overseer when a job ends
+watcher/staging_mcp.py     stage_job: the Overseer's only write
+watcher/approvals_mcp.py   sign_job: approval from the Overseer chat
+watcher/linux_vm_mcp.py    the gan-lab VM, status and proof
+start-gan.cmd           one click: cache, panes, notifier
+research/scanner-comparison/  the tools-table comparison runs
 docs/                   design history and build-session rules
 ```
 

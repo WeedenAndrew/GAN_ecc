@@ -1,0 +1,32 @@
+{
+  "roles": {
+    "builder": [],
+    "tester": []
+  },
+  "skills": {
+    "builder": [],
+    "tester": []
+  },
+  "mcp": {
+    "builder": [],
+    "tester": []
+  },
+  "sizes": {
+    "builder": {
+      "skills": 0,
+      "mcp_servers": 0,
+      "note_chars": 0
+    },
+    "tester": {
+      "skills": 0,
+      "mcp_servers": 0,
+      "note_chars": 0
+    }
+  },
+  "note_chars": {
+    "builder": 0,
+    "tester": 0
+  },
+  "source": "tools.json",
+  "tools_json_sha256": "7904a84478026df4d8cac1c813e44a4a905d20ec65fc91fe4233e48a0480faf4"
+}

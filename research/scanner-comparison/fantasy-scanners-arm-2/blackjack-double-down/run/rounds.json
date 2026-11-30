@@ -1,0 +1,123 @@
+{
+  "verdict": "PASS",
+  "reason": "every test green in round 1",
+  "rounds": [
+    {
+      "round": 1,
+      "ifc_blocked": false,
+      "passed": 742,
+      "total": 742,
+      "failing": {},
+      "builder_actions": [],
+      "reviewer": {
+        "ran": true,
+        "seconds": 10.8,
+        "exit": 0,
+        "proposal": []
+      }
+    }
+  ],
+  "frozen": [
+    "test_after_split_must_be_bool",
+    "test_callers_list_not_modified",
+    "test_callers_list_not_modified_on_error",
+    "test_can_double_signature",
+    "test_can_double_spec_error_examples",
+    "test_can_double_spec_examples",
+    "test_doubled_result_keyword_arguments",
+    "test_doubled_result_signature",
+    "test_doubled_result_values",
+    "test_fewer_than_two_cards_refused",
+    "test_invalid_outcome_refused",
+    "test_invalid_rank_refused_even_when_split_aces",
+    "test_invalid_rank_refused_in_any_position",
+    "test_keyword_arguments",
+    "test_natural_in_both_orders",
+    "test_non_int_bet_refused",
+    "test_non_positive_bet_refused",
+    "test_ranks_generator_refused",
+    "test_ranks_must_be_a_list",
+    "test_split_aces_must_be_bool",
+    "test_split_aces_never_double",
+    "test_split_aces_without_after_split_refused",
+    "test_three_or_more_cards_cannot_double",
+    "test_two_cards_after_split_may_double",
+    "test_two_cards_before_split_only_naturals_refused",
+    "test_unsplit_pair_of_aces_may_double"
+  ],
+  "ledger": [
+    {
+      "round": 1,
+      "role": "tester",
+      "call": "tests",
+      "chars": {
+        "house": 787,
+        "spec": 4357,
+        "other": 193,
+        "total": 5337
+      },
+      "tokens": {
+        "house": 169,
+        "spec": 1295,
+        "other": 36,
+        "total": 1500,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 7274,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 4641,
+        "total_cost_usd": 0.07551
+      }
+    },
+    {
+      "round": 1,
+      "role": "builder",
+      "call": "build",
+      "chars": {
+        "house": 787,
+        "spec": 4357,
+        "other": 183,
+        "total": 5327
+      },
+      "tokens": {
+        "house": 169,
+        "spec": 1295,
+        "other": 34,
+        "total": 1498,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 10321,
+        "cached_input_tokens": 3840,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 474,
+        "reasoning_output_tokens": 81
+      }
+    },
+    {
+      "round": 1,
+      "role": "reviewer",
+      "call": "review",
+      "chars": {
+        "other": 2083,
+        "total": 2083
+      },
+      "tokens": {
+        "other": 557,
+        "total": 557,
+        "counter": "o200k_base"
+      },
+      "reported": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 22122,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 726,
+        "total_cost_usd": 0.191504
+      }
+    }
+  ],
+  "decisions": [],
+  "wrong_tests": []
+}

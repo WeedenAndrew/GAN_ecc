@@ -1,0 +1,21 @@
+{
+  "skills": [
+    {
+      "name": "find-skills",
+      "where": "agents",
+      "score": 0.683
+    }
+  ],
+  "mcp": [],
+  "roles": {
+    "builder": [
+      "find-skills"
+    ],
+    "tester": []
+  },
+  "note_chars": {
+    "builder": 2915,
+    "tester": 0
+  },
+  "online": null
+}
