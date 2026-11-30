@@ -21,6 +21,6 @@ Read this at the start of every chat, before anything else, then continue.
 
 ## Update 2026-11-30 1:10 AM: the comparison run is staged
 - Both specs pass spec_check on the PC (checks lane spec-dd-1 / spec-split-1, exit 0), recorded under `## Checker` in each intake.md, and are committed (6aff521).
-- Job `research/handoffs/fantasy-scanners-arm` is staged (Codex lane, no READY): pinned spec and intake hashes, spec_check preflight, then `harness/rounds.sh` on both specs with `GAN_SCANNERS=1` and `BUILDER_MODEL=gpt-6.1-sol`. Its hash: `89031ace9bd9c31a9ac9302d8aad95675c05c9595c63dcffceb2deeb547073de`.
+- Job `research/handoffs/fantasy-scanners-arm` is staged (Codex lane, no READY): pinned spec and intake hashes, spec_check preflight, then `harness/rounds.sh` on both specs with `GAN_SCANNERS=1` and `BUILDER_MODEL=gpt-6.1-sol`. Its hash, after the 1:17 AM fix to the preflight wording: `74690ca2992592837111d4334c61339d9457597ebe854f2ed290a61a552940ed` (attempt 1, 89031ace…, stopped at preflight and ran nothing).
 - Next for you: check the job's files against `docs/plans/scanner-comparison.md`, then `save_schedule` it (`run_at` 2026-11-30T10:00:00-07:00, or the time Andrew names) and tell Andrew to sign it with `watcher\approve-job.cmd fantasy-scanners-arm`. After release, follow it and report the numbers from `part-01-report.md`.
 
