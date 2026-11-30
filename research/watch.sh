@@ -66,6 +66,7 @@ run_one() {  # a question file in the inbox
   local f=$1 name out rc
   name="$(basename "$f" .md)"; out="$RUNS/$name-$(date +%Y%m%d-%H%M%S)"
   mkdir -p "$out" && mv "$f" "$out/asked.md" || { say "could not take $f"; return; }
+  printf '%s\n' "$name" > "$LOCK/current"
   say "running $name -> $out"
   # shellcheck disable=SC2086  # PAIRFLAG is empty or one word
   bash "$HERE/run.sh" $PAIRFLAG --out "$out" "$out/asked.md" 2>&1 | tee "$out/watch.log"
@@ -76,6 +77,7 @@ run_one() {  # a question file in the inbox
     printf '%s\n' "$t" >> "$out/watch.log"; say "$t"
   fi
   printf '%s\n' "$rc" > "$out/watch.exit"
+  : > "$LOCK/current"
   say "$name finished, exit $rc"
 }
 

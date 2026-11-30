@@ -1,0 +1,10 @@
+PASS detect
+PASS setup
+PASS test
+PASS compile
+PASS check
+PASS slice
+PASS seams
+PASS literals
+PASS dead
+PASS mutants: 2 distinct mutants compile

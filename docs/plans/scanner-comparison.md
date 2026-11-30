@@ -11,6 +11,7 @@ Andrew, 2026-11-25 6:48 PM: "ensure taht we utilize the goblin flip run without 
 **Same loop and same pins.**
 - Both arms run `harness/rounds.sh` with `harness/models.sh` as it was for the baseline: builder `gpt-6.1-sol` (Codex), tester `claude-sonnet-5-5`, reviewer `claude-opus-5-5`.
 - The builder is Codex in both arms, so its token use is compared like for like.
+- Set the builder model override to GPT-6.1 Sol for the Fantasy_Blackjack arm. The routine GAN builder default moved to GPT-6.2 Sol on 2026-11-27. The explicit override retains the original CLI selection and comparison pins.
 
 ## Recorded per spec (same fields as the baseline)
 - verdict and rounds to a clean verdict (`run/rounds.json`);

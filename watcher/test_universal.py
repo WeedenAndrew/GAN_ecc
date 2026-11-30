@@ -1,4 +1,5 @@
 """The universal watcher with stand-in scripts and a stand-in Claude: no model, no real queue."""
+import datetime as dt
 import json
 import subprocess
 import sys
@@ -59,7 +60,7 @@ def sign(path_txt, sha, name, extra=""):
 def test_job_sha_matches_the_handoff_watcher(env):
     d = job(U.H, "j1", parts=2)
     fn = next(l for l in (REPO / "research" / "handoff-watch.sh").read_text().splitlines() if l.startswith("job_sha()"))
-    out = subprocess.run(["bash", "-c", fn + f'\njob_sha "{d.as_posix()}"'], capture_output=True, text=True)
+    out = subprocess.run([U.bash(), "-c", fn + f'\njob_sha "{d.as_posix()}"'], capture_output=True, text=True)
     assert out.stdout.strip() == U.job_sha(d)
 
 
@@ -172,3 +173,143 @@ def test_four_lanes_write_the_heartbeat_at_once(env):
     [t.start() for t in ts]
     [t.join() for t in ts]
     assert not errors and json.loads((U.STATE / "_alive.json").read_text())["pid"]
+
+
+def test_shared_schedule_edits_survive_restart_and_release_both_lanes(env, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    codex = job(U.H, "scheduled-codex")
+    claude = job(U.H, "scheduled-claude", claude=True)
+    for folder, sha in ((codex, U.job_sha), (claude, U.claude_sha)):
+        (folder / "READY").unlink()
+        sign(U.APPROVED, sha(folder), folder.name)
+    codex_stub = Path(script(env, "codex-stub", """while [ "$#" -gt 0 ]; do
+  if [ "$1" = "-o" ]; then printf 'PART RESULT: DONE\n' > "$2"; exit; fi
+  shift
+done
+exit 1"""))
+    codex_stub.chmod(0o755)
+    monkeypatch.setenv("CODEX_BIN", codex_stub.as_posix())
+    monkeypatch.setenv("HANDOFF_DIR", U.H.as_posix())
+    monkeypatch.setenv("HANDOFF_APPROVED", U.APPROVED.as_posix())
+
+    clock = dt.datetime(2026, 11, 30, 4, 59, tzinfo=dt.timezone.utc)
+    monkeypatch.setattr(U, "now", lambda: clock)
+    u = U.Universal()
+    with TestClient(U.make_app(u)) as c:
+        later = {"job": claude.name, "run_at": "2026-11-30T10:00:00-07:00", "description": "Later"}
+        assert c.post("/schedule", json=later).json()["result"]["lane"] == "claude"
+        earlier = {"run_at": "2026-11-29T22:00:00-07:00", "description": "At reset"}
+        assert c.post("/schedule", json={**later, **earlier, "paused": True}).status_code == 200
+        assert c.post("/schedule", json={"job": codex.name, **earlier}).json()["result"]["lane"] == "handoff"
+        assert c.post(f"/handoff/{claude.name}/ready").status_code == 400
+        assert c.post("/schedule", json={**later, "run_at": "2026-11-29T22:00"}).status_code == 400
+    assert not u.pass_once("handoff") and not u.pass_once("claude")
+
+    u = U.Universal()
+    clock += dt.timedelta(minutes=1)
+    assert u.pass_once("handoff") and (codex / "DONE").is_file()
+    assert not u.pass_once("claude") and not (claude / "READY").exists()
+
+    with TestClient(U.make_app(u)) as c:
+        assert c.post("/schedule", json={"job": claude.name, **earlier, "paused": False}).status_code == 200
+        assert u.pass_once("claude") and (claude / "DONE").is_file()
+        schedules = c.get("/schedule").json()["result"]
+        assert all(row["released_at"] and row["description"] == "At reset" for row in schedules)
+    assert not u.pass_once("handoff") and not u.pass_once("claude")
+
+
+def test_due_schedule_requires_current_content_and_approval(env):
+    d = job(U.H, "edited-claude", claude=True)
+    (d / "READY").unlink()
+    u = U.Universal()
+    args = d.name, "2026-01-01T00:00:00+00:00", "Updated handoff"
+    u.save_schedule(*args)
+    assert not u.pass_once("claude")
+    assert u.list_schedules()[0]["blocked"] == "waiting for signed approval"
+
+    (d / "CLAUDE-PROMPT.md").write_text("Revised prompt. End with RESULT: DONE.")
+    sign(U.APPROVED, U.claude_sha(d), d.name)
+    assert not u.pass_once("claude") and not (d / "READY").exists()
+    assert "content changed" in u.list_schedules()[0]["blocked"]
+    u.save_schedule(*args)
+    assert u.pass_once("claude") and (d / "DONE").is_file()
+
+
+def test_codex_shell_leaves_ready_claude_job_alone(env, monkeypatch):
+    d = job(U.H, "ready-claude", claude=True)
+    monkeypatch.setenv("HANDOFF_DIR", U.H.as_posix())
+    monkeypatch.setenv("HANDOFF_APPROVED", U.APPROVED.as_posix())
+    monkeypatch.setenv("CODEX_BIN", "unused-codex")
+    completed = subprocess.run([U.bash(), "research/handoff-watch.sh", "--once"], cwd=REPO,
+                               capture_output=True, text=True)
+    assert completed.returncode == 0, completed.stderr
+    assert not (d / "STOPPED").exists()
+
+
+def test_usage_hold_survives_restart_and_retains_last_observation(env):
+    first = U.Universal()
+    assert first.claude_limit(first.lanes["claude"], "Claude AI usage limit reached|4102444800")
+    restarted = U.Universal()
+    assert restarted.lanes["claude"].waiting()
+    assert restarted.status()["usage"]["claude"]["last_limit"]["source"] == "claude-limit"
+    restarted.set_wait("claude", minutes=0)
+    again = U.Universal()
+    assert not again.lanes["claude"].waiting()
+    assert again.status()["usage"]["claude"]["last_limit"]["source"] == "claude-limit"
+
+
+def test_due_overseer_waits_for_approval_and_quota_then_dispatches_card(env, monkeypatch):
+    d = U.H / "overseer-one"
+    d.mkdir()
+    fingerprint = "7" * 64
+    (d / "OVERSEER-CARD").write_text(fingerprint + "\n")
+    u = U.Universal()
+    schedule = u.save_schedule(d.name, "2026-01-01T00:00:00Z", "One card")
+    u.set_wait("claude", minutes=30)
+    assert not u.pass_once("overseer")
+    u.set_wait("claude", minutes=0)
+    assert not u.pass_once("overseer") and not (d / "READY").exists()
+    sign(U.APPROVED, schedule["sha256"], d.name)
+    calls = []
+
+    def stub(argv, **kwargs):
+        calls.append(argv)
+        if len(calls) == 1:
+            return subprocess.CompletedProcess(argv, 75, "OVERSEER_WRITER_LIMIT 4102444800\n", "")
+        return subprocess.CompletedProcess(argv, 3, "Needs you\n", "")
+
+    monkeypatch.setattr(U.subprocess, "run", stub)
+    assert u.pass_once("overseer")
+    assert calls[0][1:] == ["overseer/run.sh", "--card", fingerprint]
+    assert not (d / "STOPPED").exists() and not (d / "DONE").exists()
+    assert not U.Universal().pass_once("overseer")
+    u.set_wait("overseer", minutes=0)
+    assert u.pass_once("overseer") and "needs your answer" in (d / "DONE").read_text()
+    assert not u.pass_once("overseer") and len(calls) == 2
+
+
+def test_overseer_model_is_bound_to_schedule_signature(env, monkeypatch):
+    folder = U.H / "model-choice"
+    folder.mkdir()
+    fingerprint = "5" * 64
+    card = folder / "OVERSEER-CARD"
+    card.write_text(f"{fingerprint}\nopus\n")
+    u = U.Universal()
+    args = (folder.name, "2026-01-01T00:00:00Z", "Pinned lead")
+    first_hash = u.save_schedule(*args)["sha256"]
+    sign(U.APPROVED, first_hash, folder.name)
+    card.write_text(f"{fingerprint}\ngpt-6.2-sol\n")
+    assert not u.pass_once("overseer")
+    second_hash = u.save_schedule(*args)["sha256"]
+    assert second_hash != first_hash
+    assert not u.pass_once("overseer")
+    sign(U.APPROVED, second_hash, folder.name)
+
+    def completed(argv, **kwargs):
+        assert kwargs["env"]["OVERSEER_MODEL"] == "gpt-6.2-sol"
+        assert argv[-1] == fingerprint
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(U.subprocess, "run", completed)
+    assert u.pass_once("overseer") and (folder / "DONE").exists()

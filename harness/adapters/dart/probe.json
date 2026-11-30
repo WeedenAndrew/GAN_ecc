@@ -1,0 +1,29 @@
+{
+  "files": {
+    "pubspec.yaml": "name: adapter_probe\npublish_to: none\nenvironment:\n  sdk: ^3.5.0\ndev_dependencies:\n  test: ^1.25.0\n",
+    "lib/probe.dart": "int target(int value) {\n  if (value < 0) return value + 1;\n  return value + 2;\n}\n\nint caller(int value) {\n  return target(value);\n}\n",
+    "test/pass_test.dart": "import 'package:adapter_probe/probe.dart';\nimport 'package:test/test.dart';\nvoid main() {\n  test('probe pass', () { expect(caller(1), 3, reason: 'known caller result'); });\n}\n",
+    "test/fail_test.dart": "import 'package:adapter_probe/probe.dart';\nimport 'package:test/test.dart';\nvoid main() {\n  test('probe failure', () { expect(target(1), -999, reason: 'deliberate probe assertion failure'); });\n}\n"
+  },
+  "seed": {
+    "file": "lib/probe.dart",
+    "symbol": "target",
+    "first": 1,
+    "last": 4
+  },
+  "caller": {
+    "file": "lib/probe.dart",
+    "symbol": "caller",
+    "first": 6,
+    "last": 8
+  },
+  "pass_test": "test/pass_test.dart",
+  "fail_test": "test/fail_test.dart",
+  "compile_error": "int target(int value) { return missingProbeName; }\n",
+  "dead_source": "int target(int value) {\n  if (value < 0) return value + 1;\n  return value + 2;\n}\n\nint caller(int value) {\n  return target(value);\n}\n\nint unusedProbe() {\n  return 1;\n  return 0;\n}\n",
+  "literal_words": {
+    "true": "True",
+    "false": "False",
+    "null": "None"
+  }
+}

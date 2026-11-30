@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<testsuites tests="1" failures="0" errors="0" skipped="0">
+  <testsuite name="test/pass.test.cjs" tests="1" failures="0" errors="0" skipped="0">
+    <testcase classname="test/pass.test.cjs" name="seed adds one" file="test/pass.test.cjs"/>
+  </testsuite>
+</testsuites>

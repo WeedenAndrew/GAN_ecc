@@ -49,10 +49,9 @@ class Adapter:
         return response
 
 
-def load(language="dart"):
-    if not isinstance(language, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", language):
-        raise ValueError("invalid adapter language")
-    root = HERE / language
+def _read(root):
+    """Validate command syntax without admitting a candidate to real runs."""
+    root = Path(root).resolve(strict=True)
     manifest = tomllib.loads((root / "adapter.toml").read_text(encoding="utf-8"))
     commands = manifest.get("commands", {})
     if (type(manifest.get("version")) is not int or manifest["version"] != 1
@@ -62,4 +61,15 @@ def load(language="dart"):
                and all(isinstance(arg, str) and arg for arg in args)
                for args in commands.values()):
         raise ValueError("adapter commands must be nonempty argv arrays")
-    return Adapter(root, commands)
+    return Adapter(root, commands), manifest
+
+
+def load(language="dart"):
+    if not isinstance(language, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", language):
+        raise ValueError("invalid adapter language")
+    adapter, manifest = _read(HERE / language)
+    # The bundled adapters predate signing. New candidates remain probe-only
+    # until Andrew's signing step provides a real admission mechanism.
+    if language not in {"dart", "python"} or "status" in manifest:
+        raise ValueError("unsigned or unapproved adapter refused; Andrew's signing step is required")
+    return adapter

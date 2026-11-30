@@ -1,0 +1,38 @@
+param([switch]$CheckOnly, [switch]$LaunchSpec)
+
+$ErrorActionPreference = 'Stop'
+$repo = Split-Path -Parent $PSScriptRoot
+$context = Join-Path $PSScriptRoot 'herdr-overseer'
+$rules = Join-Path $context 'AGENTS.md'
+$python = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
+$bridge = Join-Path $PSScriptRoot 'mcp_server.py'
+$journal = Join-Path (Split-Path -Parent $repo) '~~vaults~~\engineering_Journal\Projects'
+$config = Join-Path $PSScriptRoot 'state\herdr-claude-overseer-mcp.json'
+$claude = (Get-Command claude.exe -CommandType Application).Source
+$auth = & $claude auth status --json | ConvertFrom-Json
+if ($LASTEXITCODE -or !$auth.loggedIn -or $auth.authMethod -ne 'claude.ai') {
+    throw 'The Overseer pane needs your Claude subscription sign-in.'
+}
+
+$servers = @{ mcpServers = @{ 'gan-watcher' = @{
+    command = $python
+    args = @($bridge, '--read-only')
+} } }
+$servers | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $config -Encoding utf8
+if ($CheckOnly) {
+    & $claude --version
+    exit $LASTEXITCODE
+}
+
+Set-Location -LiteralPath $context
+$instructions = [IO.File]::ReadAllText($rules)
+$arguments = @('--model', 'opus', '--effort', 'high', '--restricted',
+    '--permission-mode', 'manual', '--tools', 'Read,Grep,Glob',
+    '--mcp-config', $config, '--strict-mcp-config', '--add-dir', $repo, $journal,
+    '--append-system-prompt', $instructions)
+if ($LaunchSpec) {
+    [Console]::OutputEncoding = [Text.Encoding]::UTF8
+    @{ executable = $claude; arguments = $arguments } | ConvertTo-Json -Depth 4 -Compress
+    exit
+}
+& $claude @arguments

@@ -734,3 +734,16 @@ remote host will serve its paper. No live research rerun was performed in part 2
 Undo: restore `research_cache_mcp.py`, `shared_fetch.py`, `test/cache-unit-tests.py`,
 and this README from their `.before-planner-access-fix-part-02` copies. This restores
 the former reader restriction as well. No runner replacement or service restart is needed.
+
+
+## Evidence packet mode
+
+Add an `evidence: packet` line and one or more `file:` attachments to a
+question using already-verified sources. Keep exact passages, original
+URLs and page or section labels. The runner splits files into source
+sections, validates planner ownership, and sends each worker only its
+assignment and owned text. It skips scouts, Fetch, research cache and
+pivots. Default caps are 1,800 characters per section and 4,000 per
+worker. Missing evidence is reported as a gap. The ordinary web path
+remains available for questions that need source discovery. Packet runs
+log each worker prompt's byte length next to standard usage records.

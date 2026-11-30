@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GAN_ecc Overview</title>
+<style>
+  :root { color-scheme: light dark; font: 15px/1.5 "Segoe UI", sans-serif; }
+  body { margin: 0; background: Canvas; color: CanvasText; }
+  main { max-width: 58rem; margin: auto; padding: 1rem 1.25rem; }
+  header { display: flex; justify-content: space-between; gap: .75rem; align-items: baseline; }
+  h1 { font-size: 1.3rem; margin: 0; }
+  h2 { font-size: 1rem; margin: 0 0 .5rem; }
+  h3 { font-size: .95rem; margin: 0 0 .3rem; }
+  p, ul { margin: .35rem 0; }
+  section { border-top: 1px solid GrayText; padding: .85rem 0; }
+  ul { padding-left: 1.4rem; overflow-wrap: anywhere; }
+  .usage { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .75rem; }
+  .provider { padding: .65rem; border: 1px solid GrayText; border-radius: .4rem; }
+  #connection { color: GrayText; }
+</style>
+<main>
+  <header><h1>GAN_ecc Overview</h1><span id="connection" role="status">Connecting</span></header>
+  <section><h2>Current work</h2><div id="journal"></div><ul id="active"></ul></section>
+  <section><h2>Account usage</h2><div id="usage" class="usage"></div></section>
+  <section><h2>Queue and holds</h2><ul id="queue"></ul></section>
+</main>
+<script>
+  const target = id => document.getElementById(id);
+  const node = (tag, text) => Object.assign(document.createElement(tag), {textContent: text});
+  const dateFormat = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Denver", month: "short", day: "numeric", hour: "numeric",
+    minute: "2-digit", hour12: true, timeZoneName: "short"
+  });
+  function time(value) {
+    const date = new Date(value);
+    return value && Number.isFinite(date.getTime()) ? dateFormat.format(date) : "";
+  }
+  async function get(path) {
+    const response = await fetch(path, {cache: "no-store", signal: AbortSignal.timeout(5000)});
+    if (!response.ok) throw Error(response.status);
+    return response.json();
+  }
+  function providerBlock(entry) {
+    const block = document.createElement("div");
+    block.className = "provider";
+    block.append(node("h3", entry.label + (entry.stale && entry.windows.length ? " · last known" : "")));
+    if (!entry.windows.length) block.append(node("p", "Usage unavailable"));
+    for (const row of entry.windows) {
+      const reset = time(row.resets_at);
+      const value = row.used_percent == null ? "usage unavailable" : row.used_percent + "% used";
+      block.append(node("p", row.label + " · " + value + (reset ? " · resets " + reset : "")));
+    }
+    const fetched = time(entry.fetched_at);
+    if (fetched) block.append(node("small", "Updated " + fetched));
+    return block;
+  }
+  async function refresh() {
+    try {
+      const [status, view, schedule] = await Promise.all([
+        get("/status"), get("/overview-data"), get("/schedule")
+      ]);
+      target("connection").textContent = "Live";
+      target("journal").replaceChildren(...view.journal.map(line => node("p", line.replace(/\[\[|\]\]/g, ""))));
+      const active = Object.entries(status.lanes).filter(([, lane]) => lane.busy);
+      target("active").replaceChildren(...(active.length ? active.map(([name, lane]) =>
+        node("li", lane.current_job ? lane.current_job + " · " + name : name + " is starting or finishing")
+      ) : [node("li", "No active watcher jobs")]));
+      target("usage").replaceChildren(...(view.quotas.length ? view.quotas.map(providerBlock) :
+        [node("p", "Waiting for the first Hermes usage refresh")]));
+      const queued = [];
+      for (const [name, lane] of Object.entries(status.lanes)) {
+        if (lane.waiting_until) queued.push(name + " holds until " + time(lane.waiting_until));
+        if (status.pending[name]?.length) queued.push(name + " · " + status.pending[name].join(", "));
+      }
+      for (const item of schedule.result.filter(item => !item.released_at)) {
+        const detail = item.paused ? "paused" : item.blocked;
+        queued.push(item.job + " · " + time(item.run_at) + (detail ? " · " + detail : ""));
+      }
+      target("queue").replaceChildren(...(queued.length ? queued.map(line => node("li", line)) :
+        [node("li", "No queued or scheduled jobs")]));
+    } catch {
+      target("connection").textContent = "Watcher unreachable";
+    } finally {
+      setTimeout(refresh, 10000);
+    }
+  }
+  refresh();
+</script>
+</html>

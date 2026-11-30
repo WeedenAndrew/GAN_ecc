@@ -5,7 +5,9 @@
 
 A thin stdio JSON-RPC bridge to the running watcher's HTTP API on 127.0.0.1 (no extra packages).
 The tools submit and inspect work; none can approve a job: signing stays in approved-jobs.txt.
+Use --read-only for a dashboard that can inspect status and schedules.
 """
+import argparse
 import json
 import os
 import sys
@@ -14,7 +16,7 @@ import urllib.request
 
 BASE = f"http://127.0.0.1:{os.environ.get('UNIVERSAL_PORT', '8765')}"
 TOOLS = {
-    "watcher_status": ("What each lane (handoff, research, checks, claude) is doing, waiting on, and what is queued.",
+    "watcher_status": ("What each lane is doing, what's queued, and the latest observed usage-limit waits.",
                        {}, "GET", "/status"),
     "submit_research": ("Queue a research question file (markdown) for research/run.sh.",
                         {"name": "string", "text": "string"}, "POST", "/research"),
@@ -24,6 +26,13 @@ TOOLS = {
                       {"job": "string"}, "POST", "/handoff/{job}/ready"),
     "set_wait": ("Hold a lane: minutes from now (0 clears), or an ISO time. E.g. Codex until Sunday 10 PM.",
                  {"lane": "string", "minutes": "number", "until": "string"}, "POST", "/wait"),
+    "list_schedules": ("List shared Codex and Claude Code handoff schedules and their release status.",
+                       {}, "GET", "/schedule"),
+    "save_schedule": ("Create or update a one-time schedule for a staged handoff or Overseer card. The job files select the "
+                      "runner. Give run_at as ISO 8601 with a UTC offset. Set paused=true to hold it. "
+                      "Prompt or model edits require a saved schedule with the new hash and signed approval.",
+                      {"job": "string", "run_at": "string", "description": "string", "paused": "boolean"},
+                      "POST", "/schedule"),
     "kick_lane": ("Run one pass of a lane now instead of at its next poll.", {"lane": "string"}, "POST", "/kick/{lane}"),
 }
 
@@ -44,17 +53,21 @@ def call(name, args):
         return f"the universal watcher is not running ({e}); start watcher\\start-universal-watcher.cmd"
 
 
-def tool_list():
+def tool_list(available):
     out = []
-    for name, (desc, params, _, _) in TOOLS.items():
+    for name, (desc, params, _, _) in available.items():
         props = {k: {"type": t} for k, t in params.items()}
-        required = [k for k in params if k not in ("filter", "minutes", "until")]
+        required = [k for k in params if k not in ("filter", "minutes", "until", "paused")]
         out.append({"name": name, "description": desc,
                     "inputSchema": {"type": "object", "properties": props, "required": required}})
     return out
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Serve GAN_ecc watcher MCP tools over stdio")
+    parser.add_argument("--read-only", action="store_true", help="Expose only status and schedule reads")
+    options = parser.parse_args()
+    available = {name: tool for name, tool in TOOLS.items() if not options.read_only or tool[2] == "GET"}
     for line in sys.stdin:
         try:
             req = json.loads(line)
@@ -65,12 +78,15 @@ def main():
             result = {"protocolVersion": req.get("params", {}).get("protocolVersion", "2024-11-05"),
                       "capabilities": {"tools": {}}, "serverInfo": {"name": "gan-watcher", "version": "1"}}
         elif method == "tools/list":
-            result = {"tools": tool_list()}
+            result = {"tools": tool_list(available)}
         elif method == "tools/call":
             p = req.get("params", {})
             name = p.get("name")
-            text = call(name, p.get("arguments") or {}) if name in TOOLS else f"unknown tool {name}"
-            result = {"content": [{"type": "text", "text": text}]}
+            if name not in available:
+                result = {"isError": True, "content": [{"type": "text", "text": f"Tool unavailable: {name}"}]}
+            else:
+                text = call(name, p.get("arguments") or {})
+                result = {"content": [{"type": "text", "text": text}]}
         elif rid is None:
             continue                       # a notification
         else:

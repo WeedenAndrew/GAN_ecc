@@ -1,0 +1,8 @@
+<testsuite name="rust" tests="1" failures="1" errors="0" skipped="0"><testcase classname="tests/fail.rs" name="fails"><failure type="BEHAVIOUR" message="Rust assertion failed">
+thread 'fails' (69836) panicked at tests\fail.rs:3:5:
+assertion `left == right` failed
+  left: 5
+ right: 99
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+</failure></testcase></testsuite>

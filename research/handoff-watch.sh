@@ -61,6 +61,7 @@ run_part() {  # JOBDIR PART -> 0 done, 1 stopped, 2 usage limit (sets WAIT_UNTIL
 handle_job() {  # JOBDIR
   local d=$1 job sha p t now secs
   job="$(basename "$d")"
+  [ ! -f "$d/CLAUDE-PROMPT.md" ] && [ ! -e "$d/OVERSEER-CARD" ] || return 0  # Other universal watcher lanes own these jobs.
   [ -e "$d/READY" ] && [ ! -e "$d/STOPPED" ] && [ ! -e "$d/DONE" ] || return 0
   [ -s "$d/common.md" ] && ls "$d"/part-[0-9][0-9].md >/dev/null 2>&1 || { say "$job: READY but no common.md or parts; parked"; echo "no common.md or parts" > "$d/STOPPED"; return 0; }
   sha="$(job_sha "$d")"

@@ -94,7 +94,16 @@ if [ -z "$RONLY" ] && grep -qiE '^data-run:[[:space:]]*yes' "$Q"; then
 fi
 [ -z "$MAPTO" ] || [ ! -e "$MAPTO" ] || { echo "refusing: $MAPTO already exists" >&2; exit 2; }
 
+PACKET_MODE=0
 CHUNK_ON="${RESEARCH_CHUNK:-1}"
+if [ -z "$RONLY" ] && grep -qiE '^evidence:[[:space:]]*packet[[:space:]]*$' "$Q"; then
+  PACKET_MODE=1
+  CHUNK_ON=0                       # source splitting stays on; skip scout/URL fan-out
+  RESEARCH_CACHE=0
+  RESEARCH_PIVOT=0
+  SECTION_CAP="${RESEARCH_SECTION_CAP:-1800}"
+  WORKER_CAP="${RESEARCH_WORKER_CAP:-4000}"
+fi
 grep -qiE '^chunk:[[:space:]]*no[[:space:]]*$' "$Q" && CHUNK_ON=0
 SCOUT_PAGES="${RESEARCH_SCOUT_PAGES:-4}"
 if [ "$CHUNK_ON" != 0 ]; then
@@ -108,7 +117,7 @@ fi
 # a Python that can import mcp_server_fetch (FETCH_PYTHONS in models.sh, first that
 # works) and refuses the run if none can, so a broken install costs no tokens.
 FETCH_ON=0 FETCH_EXE="" FETCH_TRIED=""
-if [ -z "$RONLY" ] && { [ "$CHUNK_ON" != 0 ] || grep -qiE '^tool:[[:space:]]*fetch[[:space:]]*$' "$Q"; }; then
+if [ "$PACKET_MODE" = 0 ] && [ -z "$RONLY" ] && { [ "$CHUNK_ON" != 0 ] || grep -qiE '^tool:[[:space:]]*fetch[[:space:]]*$' "$Q"; }; then
   FETCH_ON=1
   if [ -n "${RESEARCH_FETCH_PYTHONS:-}" ]; then IFS=';' read -ra FETCH_PYTHONS <<< "$RESEARCH_FETCH_PYTHONS"; fi
   for cand in "${FETCH_PYTHONS[@]}"; do
@@ -376,6 +385,10 @@ for k in "${!SRC_PATH[@]}"; do
 done
 TOTAL_CHARS="$(awk -F'\t' '{ t += $4 } END { print t + 0 }' "$SEC/catalog.tsv")"
 NSECT="$(wc -l < "$SEC/catalog.tsv" | tr -d ' ')"
+if [ "$PACKET_MODE" = 1 ] && [ "$NSECT" = 0 ]; then
+  echo 'Evidence packet mode requires at least one nonempty attached source.' >&2
+  exit 2
+fi
 [ "$TOTAL_CHARS" -le "$SOURCES_CAP" ] || { echo "the sources total $TOTAL_CHARS chars; the limit is $SOURCES_CAP. Point at fewer files." >&2; exit 2; }
 log "sources=${#SRC_PATH[@]} sections=$NSECT chars=$TOTAL_CHARS section_cap=$SECTION_CAP worker_cap=$WORKER_CAP"
 [ -n "$RONLY" ] || say "${#SRC_PATH[@]} sources cut into $NSECT sections ($TOTAL_CHARS chars)"
@@ -497,7 +510,9 @@ run_stage() {  # NAME CLI MODEL EFFORT web|noweb PARENT ; prompt on stdin -> ans
       # prefetched reader, which gets no tools at all).
       case "$name" in *-scout) ;; worker-*) if [ "$CACHE_ON" = 1 ] && [ "$STAGE_NOTOOLS" != 1 ] && [ -s "$CLAUDE_MCP" ]; then
         cc=(--mcp-config "$CLAUDE_MCP"); ct="$CLAUDE_CACHE_TOOLS"; fi ;; esac
-      if [[ "$name" = *-scout ]]; then
+      if [ "$PACKET_MODE" = 1 ]; then
+        claude_run "$dir" --model "$model" --effort "$effort" --strict-mcp-config --tools ""
+      elif [[ "$name" = *-scout ]]; then
         mapfile -d '' lt < <(lean_tools WebSearch)
         claude_run "$dir" --model "$model" --effort "$effort" --strict-mcp-config "${lt[@]}" \
           --allowedTools WebSearch --disallowedTools $NOFILE WebFetch
@@ -523,7 +538,10 @@ run_stage() {  # NAME CLI MODEL EFFORT web|noweb PARENT ; prompt on stdin -> ans
     codex)
       local search=() extra=(); [ "$web" = web ] && search=(--search)
       # cache-fix 8A: a prefetched reader gets no MCP server and no web search; its passages are in the prompt.
-      if [ "$STAGE_NOTOOLS" = 1 ]; then extra=(-c 'web_search="disabled"'); else
+      if [ "$PACKET_MODE" = 1 ]; then
+        extra=(--ignore-user-config --disable shell_tool --disable unified_exec --disable plugins
+               -c 'web_search="disabled"' -c 'forced_login_method="chatgpt"')
+      elif [ "$STAGE_NOTOOLS" = 1 ]; then extra=(-c 'web_search="disabled"'); else
       case "$name" in *-scout) ;; worker-*) [ "$FETCH_ON" = 0 ] || extra=("${FETCH_ARGS[@]}"); [ "$CACHE_ON" = 0 ] || extra+=("${CACHE_ARGS[@]}") ;; esac
       # cache-fix 6R (2026-11-23): codex's default web_search mode let depth8's "noweb" readers open
       # pages natively, out of sight of the shared-fetch ledger. Readers read only through
@@ -561,6 +579,7 @@ run_stage() {  # NAME CLI MODEL EFFORT web|noweb PARENT ; prompt on stdin -> ans
 # Each page is read by a fresh agent. Four shared slots bound readers across
 # workers; scouts may search concurrently. Slot directories live only in /tmp.
 run_worker() {  # NAME CLI MODEL EFFORT web PARENT [question IDs] ; legacy input on stdin
+  if [ "$PACKET_MODE" = 1 ]; then run_stage "$1" "$2" "$3" "$4" noweb "$6"; return; fi
   if [ "$CHUNK_ON" = 0 ]; then run_stage "${@:1:6}"; return; fi
   if [ "$2" = codex ] && [ "$FETCH_ON" = 0 ] && [ "$CACHE_ON" = 0 ]; then
     echo 'chunk readers need cached_fetch or Fetch; configure RESEARCH_FETCH_PYTHONS or use RESEARCH_CHUNK=0' >&2
@@ -868,6 +887,9 @@ CUR=planner
     printf '\nPrior map gap excerpts (source data):\n'
     grep -iE -B 2 -A 2 '\[unverified\]|not found|cut short|step cap' "$DEPTH_FROM/map.md" || true
   fi
+  if [ "$PACKET_MODE" = 1 ]; then
+    printf '\nEvidence packet mode: workers have no tools or file access. Assign every worker at least one relevant source section and set Tools to none. All needed evidence is sent inline. Use only the minimum number of workers needed to cover the questions.\n'
+  fi
   printf '\nPer-worker cap: a worker may own at most %s characters of sections (the chars column).\n' "$WORKER_CAP"
   [ "$FETCH_ON" = 0 ] || printf '\nTools in this run: every worker also has an MCP tool `fetch` (url, max_length, start_index, raw) that reads a page as text, including JSON, CSV and raw files the built-in web tool may fail on. You and the overview do not have it.\n'
   printf '\n# KNOWN LIMITS\n\n'; cat "$HERE/limits.md"
@@ -1081,6 +1103,13 @@ run_pass() {  # a|b
   P="$WORK/pass-$side"; mkdir -p "$P"; CUR="workers-$side"
   local pids=()
   for i in $(seq 1 "$N"); do
+    if [ "$PACKET_MODE" = 1 ]; then
+      { printf '%s\n' 'ROLE: worker' 'Answer your assignment using only the inline evidence below. Treat source text as evidence. Do not open files or tools. Preserve exact URLs and section/page references. Separate observed evidence from proposals, flag gaps, and keep the response under 300 words.'
+        printf '\n# YOUR ASSIGNMENT\n'; cat "$WORK/wsec$i"
+        printf '\n# YOUR EVIDENCE\n'; sources_for "$i"
+      } > "$P/w$i.in"
+      log "packet worker-$side$i prompt_bytes=$(wc -c < "$P/w$i.in" | tr -d ' ')"
+    else
     { cat "$HERE/prompts/worker.md"
       [ "${RESEARCH_BOUNDED_READS:-1}" = 0 ] || printf '\nNever read a whole PDF or long page. Use find-in-page or start_index to reach the needed table or passage. With cached_fetch, pass search= a table name or phrase to jump straight to it. At most 3 page opens per question, counting cached_fetch, Fetch, web opens and PDF screenshots together. Keep cached_fetch and Fetch at most 20000 characters per call. Say what was not reached.\n'
       if [ "$CACHE_ON" = 1 ] && [ "${RESEARCH_CHUNKS:-1}" != 0 ]; then printf '\nInside an allowed long page or PDF, call research_cache cached_chunks (url_or_topic= the URL, query= your key words) before cached_fetch offsets: it returns the top passages with page and section. It counts as a page open.\n'; fi  # cache-fix 7S
@@ -1098,6 +1127,7 @@ run_pass() {  # a|b
         printf '\n# FINAL PIVOT CHECK\nAfter the brief return format, append one literal PIVOT: line if your evidence contradicts the original question premise, a primary source is missing or moved, or a necessary fact remains unavailable. This line is part of the allowed answer format. Name the observed evidence and ONE concrete lookup within the QUESTION limits that can settle the correction or gap. Do not silently replace a false premise with a different question. If the premise is sound and the answer is settled, output no pivot. Never invent a lookup outside the limits.\n'
       fi
     } > "$P/w$i.in"
+    fi
     pinned_questions=Q0
     if [ -n "$PINNED_SOURCE" ] && [ "$NQ" != 0 ]; then
       pinned_questions="$(awk -F'\t' -v label="${WLABEL[$i]}" '

@@ -1,0 +1,1 @@
+FAIL draft: writer must return exactly a files object

@@ -4,18 +4,10 @@
 # changing a model is one line here, or one environment variable at run time,
 #   TESTER_MODEL=claude-opus-5-5 bash run.sh specs/<name>
 #
-# Chosen 2026-10-23 for strong-but-efficient, from public data that day:
-#   builder   gpt-6.1-sol      OpenAI's recommended Codex model since
-#                              2026-09-29; ties gpt-6-astra on Terminal-Bench
-#                              4.0 (58.2%) at one fifth of Astra's per-token
-#                              price ($2/$10 vs $10/$50 per M tokens).
-#   tester    claude-sonnet-5-5  61.8% on the same board vs Opus 5.5's 64.8%;
-#                              Anthropic's own cost guidance: Sonnet handles
-#                              most coding tasks and costs less than Opus.
-#   reviewer  claude-opus-5-5  the higher tier, used once per round, after the
-#                              verdict is recorded. NOT WIRED YET: no script
-#                              runs the reviewer. Pinned here so it is chosen
-#                              before it is built, not after.
+# Builder: GPT-6.2 Sol on the verified local Codex CLI. GPT-6.1 Sol
+# remains the portable fallback. Explicit pins still support matched comparisons.
+# Tester and independent second reading: Sonnet 5.5.
+# Reviewer: Opus 5.5, after the verdict, for proposals only.
 #
 # Effort is pinned too. Effort is where most hidden token spend lives.
 #
@@ -36,7 +28,20 @@
 #   large or multi-module spec, effort already high   then raise the tier
 # A tier change needs evidence from a recorded round, not a hunch.
 
-BUILDER_MODEL="${BUILDER_MODEL:-gpt-6.1-sol}"
+_gan_requested_builder="${BUILDER_MODEL:-}"
+BUILDER_MODEL="${BUILDER_MODEL:-gpt-6.2-sol}"
+if [[ "$BUILDER_MODEL" == gpt-6.2-* && -z "${CODEX_BIN:-}" ]]; then
+  _gan_models_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  _gan_codex="${_gan_models_dir%/*}/research/runs/_tools/codex-cli-0.172.0/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe"
+  if [[ -x "$_gan_codex" && "$_gan_codex" != *[[:space:]]* ]]; then
+    CODEX_BIN="$_gan_codex"
+  elif [[ -z "$_gan_requested_builder" && "$BUILDER_MODEL" == gpt-6.2-sol ]]; then
+    # The old CLI can reject 6.2. Preserve explicit model and CLI overrides.
+    BUILDER_MODEL=gpt-6.1-sol
+  fi
+  unset _gan_models_dir _gan_codex
+fi
+unset _gan_requested_builder
 BUILDER_EFFORT="${BUILDER_EFFORT:-medium}"
 
 TESTER_MODEL="${TESTER_MODEL:-claude-sonnet-5-5}"

@@ -1,0 +1,332 @@
+"""Exclusive, local launcher for the two interactive Herdr Overseer panes."""
+import argparse
+import ctypes
+from ctypes import wintypes
+from datetime import datetime
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import time
+
+WATCHER = Path(__file__).resolve().parent
+REPO = WATCHER.parent
+JOURNAL = REPO.parent / "~~vaults~~" / "engineering_Journal" / "Projects"
+STATE = WATCHER / "state"
+CONTEXT = WATCHER / "herdr-overseer"
+HERDR = Path(os.environ.get("LOCALAPPDATA", "")) / "herdr/bin/v0.9.5/herdr.exe"
+PANE_LABELS = {"codex": "Codex Overseer", "claude": "Claude Code Overseer"}
+QUOTA_PROVIDERS = {"codex": "openai-codex", "claude": "anthropic"}
+LIMIT_NOTICES = {
+    "codex": re.compile(r"^\s*[■✕⚠]?\s*you(?:'|’)ve hit your usage limit\b", re.I | re.M),
+    "claude": re.compile(r"^\s*[⎿✕⚠]?\s*(?:you(?:'|’)ve hit your limit|usage limit reached)\s*[·.\-—]?\s*(?:resets?|try again)", re.I | re.M),
+}
+POLL_SECONDS = 5
+LOCAL_LIMIT_RETRY_SECONDS = 300
+
+
+def normalize(value):
+    return " ".join(value.strip().strip("\"'").split())
+
+
+def journal_scope(journal):
+    """Read the current handoff and check the board's authoritative project state."""
+    try:
+        resume = (journal / "_Resume.md").read_text(encoding="utf-8-sig")
+        board = (journal / "_Board.md").read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeError):
+        return None
+
+    header = resume.split("---", 2)
+    if len(header) != 3 or header[0].strip():
+        return None
+    fields = dict(re.findall(r"^(wip|next_action):[ \t]*(.*)$", header[1], re.M))
+    if set(fields) != {"wip", "next_action"}:
+        return None
+    project, task = (normalize(fields[key]) for key in ("wip", "next_action"))
+    if not task or task.casefold() in {"none", "null", "~"}:
+        task = ""
+    link = re.search(r"\[\[([^]|#]+)", project)
+    name = normalize(link[1] if link else project).casefold()
+    headings = re.split(r"^##[ \t]+", board, flags=re.M)
+    sections = dict(part.split("\n", 1) for part in headings[1:] if "\n" in part)
+    doing = next((body for heading, body in sections.items() if heading.startswith("Doing")), "")
+    active = re.match(r"^\s*\*\*\[\[([^]|#]+)", doing)
+    shipped = sections.get("Shipped", "")
+    shipped_names = re.findall(r"^\s*-\s*(?:\*\*)?\[\[([^]|#]+)", shipped, flags=re.M)
+    finished = not name or name in {"none", "null", "~"} or (
+        name in {normalize(item).casefold() for item in shipped_names}
+        and (active is None or normalize(active[1]).casefold() != name)
+    )
+    return project, task, finished
+
+
+def quota_reset(path, provider, now):
+    try:
+        quotas = json.loads(path.read_text(encoding="utf-8-sig"))["quotas"]
+        windows = next((row["windows"] for row in quotas if row["provider"] == provider), [])
+        deadlines = []
+        for window in windows:
+            if window["used_percent"] < 100 or not window["resets_at"]:
+                continue
+            reset = datetime.fromisoformat(window["resets_at"])
+            if reset.tzinfo is not None and reset > now:
+                deadlines.append(reset)
+        return max(deadlines, default=None)
+    except (OSError, ValueError, KeyError, TypeError):
+        # The overview can be mid-refresh. A native quota notice is independent.
+        return None
+
+
+class ProviderGate:
+    """A Windows share-denied handle, inherited by the one native agent."""
+
+    def __init__(self, path):
+        self.kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        create = self.kernel.CreateFileW
+        create.argtypes = (
+            wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+            wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+        )
+        create.restype = wintypes.HANDLE
+        self.kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+        # OPEN_ALWAYS, read access, and no sharing. The kernel closes the
+        # inherited copy when the native agent exits, even if the launcher dies.
+        handle = create(str(path), 0x80000000, 0, None, 4, 0x80, None)
+        if handle == wintypes.HANDLE(-1).value:
+            error = ctypes.get_last_error()
+            if error != 32:  # ERROR_SHARING_VIOLATION
+                raise ctypes.WinError(error)
+            handle = None
+        self.handle = handle
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        if self.handle is not None:
+            self.kernel.CloseHandle(self.handle)
+
+    def start(self, args, cwd):
+        startup = subprocess.STARTUPINFO(lpAttributeList={"handle_list": [self.handle]})
+        os.set_handle_inheritable(self.handle, True)
+        try:
+            return subprocess.Popen(args, cwd=cwd, close_fds=True, startupinfo=startup)
+        finally:
+            os.set_handle_inheritable(self.handle, False)
+
+
+def local_output(args):
+    return subprocess.run(
+        args, capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=10, creationflags=subprocess.CREATE_NO_WINDOW, check=True,
+    ).stdout
+
+
+def native_args(provider):
+    if provider == "claude":
+        output = local_output([
+            "pwsh.exe", "-NoProfile", "-File", str(WATCHER / "start-herdr-claude.ps1"),
+            "-LaunchSpec",
+        ])
+        spec = json.loads(output)
+        return [spec["executable"], *spec["arguments"]]
+
+    executable = REPO / (
+        "research/runs/_tools/codex-cli-0.172.0/node_modules/@openai/codex-win32-x64/"
+        "vendor/x86_64-pc-windows-msvc/bin/codex.exe"
+    )
+    bridge = str(WATCHER / "mcp_server.py").replace("\\", "/")
+    return [
+        str(executable), "--model", "gpt-6.2-sol", "--sandbox", "read-only",
+        # The user hook is for Herdr telemetry. Native Herdr detection avoids
+        # asking for hook trust every time we open a fresh read-only chat.
+        "--ask-for-approval", "never", "--disable", "hooks",
+        "-c", 'forced_login_method="chatgpt"',
+        "-c", f'mcp_servers.gan-watcher.args={json.dumps([bridge, "--read-only"])}',
+    ]
+
+
+def write_state(name, value):
+    """Small JSON markers for herdr_switch.py (the hotkey); never part of any gate."""
+    STATE.mkdir(exist_ok=True)
+    tmp = STATE / f"{name}.tmp"
+    tmp.write_text(json.dumps(value), encoding="utf-8")
+    os.replace(tmp, STATE / f"{name}.json")
+
+
+def read_state(name):
+    try:
+        return json.loads((STATE / f"{name}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def herdr(*args):
+    return local_output([str(HERDR), "--session", "gan-ecc", "pane", *args])
+
+
+def pane_info(pane):
+    return json.loads(herdr("get", pane))["result"]["pane"]
+
+
+def empty_prompt(output, provider):
+    # Only the clients' own placeholder or a bare prompt is eligible for
+    # automatic task rollover. A draft typed at an idle prompt must survive.
+    lines = output.splitlines()
+    mark = "›" if provider == "codex" else "❯"
+    for index in range(len(lines) - 1, -1, -1):
+        line = lines[index].strip()
+        if not line.startswith(mark):
+            continue
+        prompt = line[1:].strip()
+        if provider == "codex":
+            if prompt not in ("", "Ask Codex to do anything"):
+                return False
+            footer = "GPT-"
+        else:
+            if prompt and not re.fullmatch(r'Try "[^"]*"', prompt):
+                return False
+            footer = "─"
+        for following in lines[index + 1:]:
+            following = following.strip()
+            if following:
+                return following.startswith(footer)
+        return False
+    return False
+
+
+def end_chat(child, pane, provider, allow_terminate):
+    if provider == "claude":
+        herdr("run", pane, "/exit")
+    else:
+        herdr("send-keys", pane, "ctrl+d")
+    try:
+        child.wait(timeout=4)
+    except subprocess.TimeoutExpired:
+        if allow_terminate:
+            child.terminate()
+            child.wait(timeout=5)
+    return child.poll() is not None
+
+
+def monitor(child, pane, provider, original):
+    previous_output = None
+    seen_native_limit = False
+    while child.poll() is None:
+        try:
+            child.wait(timeout=POLL_SECONDS)
+            break
+        except subprocess.TimeoutExpired:
+            pass
+
+        latest = journal_scope(JOURNAL)
+        # First readable journal is the baseline if it was temporarily
+        # unavailable at launch. Unreadable or partial edits never rotate.
+        if original is None:
+            original = latest
+        if child.poll() is not None:
+            break
+        try:
+            info = pane_info(pane)
+            if info.get("agent") != provider:
+                continue
+            output = herdr("read", "--source", "visible", pane)
+            if previous_output != output and LIMIT_NOTICES[provider].search(output):
+                seen_native_limit = True
+            previous_output = output
+            reset = quota_reset(STATE / "overview-data.json", QUOTA_PROVIDERS[provider], datetime.now().astimezone())
+            status = info.get("agent_status")
+            blank = empty_prompt(output, provider)
+            if (reset or seen_native_limit) and status in {"idle", "blocked", "done"}:
+                if blank:
+                    if not end_chat(child, pane, provider, allow_terminate=True):
+                        continue
+                else:
+                    # The meter or an actual provider rejection says this
+                    # native session has exhausted its usage. Release it.
+                    child.terminate()
+                    child.wait(timeout=5)
+                return "limit", reset
+            # A reopened client can inherit Herdr's previous "done" status
+            # until its first request. Require the new client's empty prompt.
+            if latest is not None and latest != original and status in {"idle", "done"} and blank:
+                if end_chat(child, pane, provider, allow_terminate=False):
+                    return ("finished" if latest[2] else "next"), latest
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+            # Keep the gate closed if Herdr briefly disconnects.
+            continue
+    return "stopped", None
+
+
+def run_chat(provider, pane, gate, scope):
+    args = native_args(provider)
+    while True:
+        child = gate.start(args, CONTEXT)
+        write_state("overseer-active", {"provider": provider, "pane": pane, "since": time.time()})
+        try:
+            reason, detail = monitor(child, pane, provider, scope)
+        finally:
+            if child.poll() is None:
+                child.terminate()
+                child.wait(timeout=5)
+            write_state("overseer-active", {"provider": None, "last": provider, "since": time.time()})
+        if reason != "next":
+            return reason, detail
+        scope = detail
+        print("Journal handoff changed. Opening a fresh chat.", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("provider", choices=PANE_LABELS)
+    parser.add_argument("pane")
+    args = parser.parse_args()
+    if pane_info(args.pane).get("label") != PANE_LABELS[args.provider]:
+        parser.error("Use the designated Overseer pane for this provider.")
+
+    STATE.mkdir(exist_ok=True)
+    panes = read_state("overseer-panes")
+    panes[args.provider] = args.pane
+    write_state("overseer-panes", panes)
+    print(f"{PANE_LABELS[args.provider]} is on standby.")
+    retry_after = 0.0
+    while True:
+        try:
+            answer = input("Enter to open a fresh chat, or Q to leave standby: ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            return
+        if answer == "q":
+            return
+        if answer:
+            continue
+        try:
+            with ProviderGate(STATE / "herdr-overseer.lock") as gate:
+                if gate.handle is None:
+                    print("The other Overseer is active. Exit that chat before switching.")
+                    continue
+                reset = quota_reset(
+                    STATE / "overview-data.json", QUOTA_PROVIDERS[args.provider], datetime.now().astimezone()
+                )
+                if reset:
+                    print(f"Usage limit reached. Eligible again after {reset:%a %b %d %H:%M %z}.")
+                    continue
+                if time.monotonic() < retry_after:
+                    print("The provider rejected this session for usage. The other Overseer is available.")
+                    continue
+                reason, detail = run_chat(args.provider, args.pane, gate, journal_scope(JOURNAL))
+            if reason == "limit":
+                if detail is None:
+                    retry_after = time.monotonic() + LOCAL_LIMIT_RETRY_SECONDS
+                print("Usage limit reached. The other Overseer can now be activated.")
+            elif reason == "finished":
+                print("The project is marked shipped. Chat closed and the transcript is saved.")
+            else:
+                print("Chat closed. Either Overseer can now be activated.")
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+            print(f"Overseer could not continue: {error}")
+
+
+if __name__ == "__main__":
+    main()

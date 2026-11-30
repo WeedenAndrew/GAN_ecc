@@ -100,6 +100,41 @@ def line_of(world: dict, text: str) -> int:
     return next(c.line for c in b.cards if c.text == text)
 
 
+def test_cli_selects_only_the_fingerprinted_card(world):
+    listed = run(world, "--list-cards")
+    assert listed.returncode == 0, listed.stderr
+    card = next(card for card in json.loads(listed.stdout) if card["text"] == GOOD)
+    board = world["board"]
+    original = board.read_text(encoding="utf-8")
+    board.write_text(original.replace("only plain ASCII", "ASCII and Unicode"), encoding="utf-8")
+    rejected = run(world, "--card", card["fingerprint"])
+    assert rejected.returncode == 2 and "card changed" in rejected.stderr
+    assert not gan_calls(world)
+
+    board.write_text(original, encoding="utf-8")
+    completed = run(world, "--card", card["fingerprint"])
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    snapshot = cards(world)
+    assert snapshot[GOOD][0] == "Done"
+    assert snapshot["a refused card at the top"][0] == "Inbox"
+    assert snapshot["a second card that must stay in Inbox"][0] == "Inbox"
+
+
+def test_writer_limit_leaves_card_resumable_without_spending_a_try(world):
+    listed = json.loads(run(world, "--list-cards").stdout)
+    key = next(card["fingerprint"] for card in listed if card["text"] == GOOD)
+    stub = world["tmp"] / "limit.py"
+    stub.write_text('print("Claude AI usage limit reached|4102444800")\nraise SystemExit(1)\n', encoding="utf-8")
+    limited = run(world, "--card", key, OVERSEER_WRITER=json.dumps([sys.executable, str(stub)]))
+    assert limited.returncode == 75 and "OVERSEER_WRITER_LIMIT 4102444800" in limited.stdout
+    assert cards(world)[GOOD][0] == "Doing"
+    state = json.loads((the_log(world) / "state.json").read_text(encoding="utf-8"))
+    assert state["tries"] == 0 and state["step"] == "respec"
+    resumed = run(world, "--card", key)
+    assert resumed.returncode == 0, resumed.stdout + resumed.stderr
+    assert cards(world)[GOOD][0] == "Done"
+
+
 def gan_calls(world: dict) -> list[dict]:
     p = world["rec"] / "gan-calls.jsonl"
     return [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()] if p.exists() else []
@@ -388,10 +423,39 @@ def test_the_writer_reads_a_copy_without_anything_that_tests_a_spec(world, monke
     assert "a copy of" in log_text(world) and "file(s) of the codebase to read" in log_text(world)
     monkeypatch.delenv("OVERSEER_WRITER", raising=False)
     monkeypatch.delenv("OVERSEER_PRUNER", raising=False)
+    monkeypatch.delenv("OVERSEER_MODEL", raising=False)
+    monkeypatch.delenv("OVERSEER_EFFORT", raising=False)
     s = R.Settings.from_env()
-    assert s.writer == ["claude", "-p", "--restricted", "--tools", "Read,Grep,Glob", "--permission-prompts", "none"], \
+    lead = ["claude", "--model", "opus", "--effort", "high"]
+    assert s.writer == lead + ["-p", "--restricted", "--tools", "Read,Grep,Glob", "--permission-prompts", "none"], \
         "the default writer may only read, inside its folder"
-    assert s.pruner == ["claude", "-p", "--tools", ""], "the prune check runs with every tool off"
+    assert s.pruner == lead + ["-p", "--tools", ""], "the prune check runs with every tool off"
+
+
+def test_grill_uses_the_same_configured_lead(monkeypatch):
+    monkeypatch.setenv("OVERSEER_MODEL", "sonnet")
+    monkeypatch.setenv("OVERSEER_EFFORT", "medium")
+    monkeypatch.delenv("OVERSEER_WRITER", raising=False)
+    calls = []
+    monkeypatch.setattr(R.subprocess, "call", lambda argv, **kw: calls.append(argv) or 0)
+    assert R.main(["--grill", "A parser"]) == 0
+    assert calls[0][:5] == R.Settings.from_env().writer[:5] == [
+        "claude", "--model", "sonnet", "--effort", "medium",
+    ]
+    assert "A parser" in calls[0][-1]
+
+
+def test_sol_lead_uses_read_only_snapshot_for_writer_and_no_tools_for_pruner(monkeypatch):
+    monkeypatch.setenv("OVERSEER_CODEX_BIN", "codex-from-test")
+    monkeypatch.delenv("OVERSEER_WRITER", raising=False)
+    monkeypatch.delenv("OVERSEER_PRUNER", raising=False)
+    s = R.Settings.from_env("gpt-6.2-sol")
+    for cmd in (s.writer, s.pruner):
+        assert cmd[:4] == ["codex-from-test", "exec", "--model", "gpt-6.2-sol"]
+        assert cmd[cmd.index("--sandbox") + 1] == "read-only"
+        assert "shell_tool" in cmd and "unified_exec" in cmd and cmd[-1] == "-"
+    assert any(arg.startswith("mcp_servers.snapshot.command=") for arg in s.writer)
+    assert not any(arg.startswith("mcp_servers.") for arg in s.pruner)
 
 
 def test_the_writer_is_told_never_to_guess(world):

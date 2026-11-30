@@ -60,8 +60,8 @@ again (that try counts). A `gan/` branch the killed run made is renamed
 temp folder is removed, so nothing half-done is left in the way.
 
 Every outside call can be replaced (the drills use stubs; any model can write specs):
-  OVERSEER_WRITER        the spec writer               default: claude -p --tools "" (no tools at all)
-  OVERSEER_PRUNER        the split's prune check       default: the writer's command
+  OVERSEER_WRITER        the spec writer               default: Claude Opus, read-only tools
+  OVERSEER_PRUNER        the split's prune check       default: Claude Opus, tools disabled
   OVERSEER_GAN           the gan.sh call               default: $OVERSEER_BASH harness/gan.sh
   OVERSEER_SPEC_CHECK    spec_check.py                 default: python harness/spec_check.py
   OVERSEER_TARGET_CHECK  target.py                     default: python harness/target.py
@@ -69,15 +69,18 @@ Every outside call can be replaced (the drills use stubs; any model can write sp
   OVERSEER_PING          the Windows notification      default: a PowerShell toast (Windows only)
 Each is a JSON list (["codex", "exec", "-"]) or a plain command line.
 Also: GAN_BOARD (the board), OVERSEER_TRIES, OVERSEER_COVERAGE, OVERSEER_BASE,
-OVERSEER_SPECS, OVERSEER_LOGS, OVERSEER_SKILL, OVERSEER_EXAMPLE.
+OVERSEER_SPECS, OVERSEER_LOGS, OVERSEER_SKILL, OVERSEER_EXAMPLE,
+OVERSEER_MODEL and OVERSEER_EFFORT (default: opus and high).
 
 Exit codes: 0 a card reached Done, or nothing to take; 1 a card was parked;
 3 a card waits in Needs you; 2 the board, a setting or an answer is wrong, and
-nothing was changed. With --all: 0 unless something was wrong (2).
+  nothing was changed; 75 the spec writer hit a provider limit. With --all: 0
+  unless something was wrong (2) or the writer hit a limit (75).
 """
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -100,8 +103,8 @@ SPEC_NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 # reinforce the refusal of guessing"). --restricted confines Read, Grep and Glob to the working
 # folder and ignores the repo's settings; nothing can write or run. The folder is a copy of the
 # codebase without anything that tests a spec (SNAPSHOT_SKIP). The prune check needs no files.
-READ_ONLY = ["claude", "-p", "--restricted", "--tools", "Read,Grep,Glob", "--permission-prompts", "none"]
-NO_TOOLS = ["claude", "-p", "--tools", ""]                      # "" turns every tool off
+READ_ONLY = ["-p", "--restricted", "--tools", "Read,Grep,Glob", "--permission-prompts", "none"]
+NO_TOOLS = ["-p", "--tools", ""]                               # "" turns every tool off
 # folders left out of the writer's copy: tests of earlier runs and anything the loop's sides
 # must not share (harness/AGENTS.md rule 3; ratchet.prior_tests), and the overseer's own logs
 SNAPSHOT_SKIP = {".git", ".claude", "evidence", "drills", "stub", "stubs", "run", "specs", "logs", "plans",
@@ -159,6 +162,22 @@ $app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell
 
 # --- settings -------------------------------------------------------------------------------
 
+SOL = "gpt-6.2-sol"
+SNAPSHOT_ENV = "GAN_OVERSEER_SNAPSHOT"
+
+
+def lead_command(model: str | None = None) -> list[str]:
+    model = model or os.environ.get("OVERSEER_MODEL") or "opus"
+    if model == SOL:
+        pinned = (GAN / "research/runs/_tools/codex-cli-0.172.0/node_modules/@openai"
+                  / "codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe")
+        binary = os.environ.get("OVERSEER_CODEX_BIN") or (str(pinned) if pinned.is_file() else "codex")
+        effort = json.dumps(os.environ.get("OVERSEER_EFFORT") or "high")
+        return [binary, "--model", model, "-c", f"model_reasoning_effort={effort}"]
+    return ["claude", "--model", model,
+            "--effort", os.environ.get("OVERSEER_EFFORT") or "high"]
+
+
 def command(env_name: str, default: list[str]) -> list[str]:
     raw = os.environ.get(env_name, "").strip()
     if not raw:
@@ -188,13 +207,29 @@ class Settings:
     feedback: list[str]
     ping: list[str]
     tries: int
+    lead_model: str = ""
 
     @staticmethod
-    def from_env() -> "Settings":
+    def from_env(model: str | None = None) -> "Settings":
         env = os.environ
         py = sys.executable
         bash = env.get("OVERSEER_BASH") or "bash"
-        writer = command("OVERSEER_WRITER", READ_ONLY)
+        model = model or env.get("OVERSEER_MODEL") or "opus"
+        lead = lead_command(model)
+        writer_default, pruner_default = lead + READ_ONLY, lead + NO_TOOLS
+        if model == SOL:
+            headless = [lead[0], "exec", *lead[1:], "--sandbox", "read-only", "--ephemeral", "--skip-git-repo-check",
+                               "--ignore-user-config", "--disable", "shell_tool", "--disable", "unified_exec",
+                               "--disable", "plugins", "-c", 'approval_policy="never"', "-c", 'web_search="disabled"',
+                               "-c", 'forced_login_method="chatgpt"']
+            args = json.dumps(["-I", str(HERE / "snapshot_mcp.py")])
+            snapshot_tools = ["-c", f"mcp_servers.snapshot.command={json.dumps(py)}",
+                              "-c", f"mcp_servers.snapshot.args={args}",
+                              "-c", f'mcp_servers.snapshot.env_vars=["{SNAPSHOT_ENV}"]',
+                              "-c", "mcp_servers.snapshot.required=true"]
+            writer_default = headless + snapshot_tools + ["-"]
+            pruner_default = headless + ["-"]
+        writer = command("OVERSEER_WRITER", writer_default)
         toast = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", TOAST] if os.name == "nt" else []
         try:
             tries = int(env.get("OVERSEER_TRIES") or 3)
@@ -211,13 +246,14 @@ class Settings:
             skill=Path(env.get("OVERSEER_SKILL") or GAN / ".claude" / "skills" / "grill-me" / "SKILL.md"),
             example=Path(env.get("OVERSEER_EXAMPLE") or GAN / "harness" / "specs" / "iaa-margin" / "spec.md"),
             writer=writer,
-            pruner=command("OVERSEER_PRUNER", writer if env.get("OVERSEER_WRITER") else NO_TOOLS),
+            pruner=command("OVERSEER_PRUNER", writer if env.get("OVERSEER_WRITER") else pruner_default),
             gan=command("OVERSEER_GAN", [bash, (GAN / "harness" / "gan.sh").as_posix()]),
             spec_check=command("OVERSEER_SPEC_CHECK", [py, str(GAN / "harness" / "spec_check.py")]),
             target_check=command("OVERSEER_TARGET_CHECK", [py, str(GAN / "harness" / "target.py")]),
             feedback=command("OVERSEER_FEEDBACK", [py, str(HERE / "feedback.py")]),
             ping=command("OVERSEER_PING", toast) if env.get("OVERSEER_PING") else toast,
             tries=tries,
+            lead_model=model,
         )
 
 
@@ -328,7 +364,8 @@ def model_call(cmd: list[str], log: Log, name: str, prompt: str, files: Path | N
         if files is not None:
             log.line(f"{name}: a copy of {snapshot(files, Path(box))} file(s) of the codebase to read "
                      f"(tests, evidence, drills, stubs, runs, specs, plans and logs left out)")
-        return call(cmd, log, name, stdin_text=prompt, cwd=Path(box))
+        env = dict(os.environ, **{SNAPSHOT_ENV: box})
+        return call(cmd, log, name, stdin_text=prompt, cwd=Path(box), env=env)
 
 
 def one_line(text: str, limit: int = 300) -> str:
@@ -410,6 +447,7 @@ class Outcome:
     why: str
     branch: str = ""
     names: list[str] = field(default_factory=list)
+    reset_epoch: int | None = None
 
 
 class Job:
@@ -506,10 +544,16 @@ def andrews_notes(card: B.Card) -> list[str]:
     return [n for n in card.notes if not B.STATUS_RE.match(n)]
 
 
+def card_fingerprint(card: B.Card) -> str:
+    data = json.dumps([card.project, card.text, andrews_notes(card)], ensure_ascii=False)
+    return hashlib.sha256(data.encode("utf-8")).hexdigest()
+
+
 def writer_prompt(job: Job, note: str = "") -> str:
     s, card, codebase, plan_rel = job.s, job.card, job.state["codebase"], job.state["plan"]
     skill = s.skill.read_text(encoding="utf-8")
     example = s.example.read_text(encoding="utf-8")
+    read_tools = "the snapshot list_files and read_lines tools" if s.lead_model == SOL else "Read, Grep and Glob"
     notes = "\n".join(andrews_notes(card)) or "(none)"
     # Andrew's answers hold for every later go, not only the one right after (fourth real run:
     # a refused respec handed the next go only the refusal, and his decision fell out of the prompt)
@@ -537,7 +581,7 @@ overrides, which come from the Overseer Definition of Done Andrew signed:
   Write every such assumption into the intake.
 - NEVER GUESS A FACT. Your working folder is a read-only copy of `{codebase}`
   (its tests of earlier runs, evidence, drills, stubs, run folders, specs,
-  plans and logs are left out). Read it with Read, Grep and Glob. Anything
+  plans and logs are left out). Read it with {read_tools}. Anything
   the spec or intake says about what ALREADY EXISTS (a file, a function, a
   format, a field, a value, a command) must come from a file you read there,
   and each such fact is listed under ===SOURCES=== as one line:
@@ -779,6 +823,12 @@ def write_spec(job: Job, note: str = "") -> Outcome | None:
     prompt = writer_prompt(job, note)
     r = model_call(s.writer, log, "writer", prompt, files=job.root)
     if r.returncode != 0:
+        text = r.stdout + "\n" + r.stderr
+        reset = re.search(r"usage limit reached\|(\d{9,10})\b", text, re.I)
+        if reset or re.search(r"(?im)^\s*(?:error:\s*)?(?:claude ai )?(?:usage limit reached|"
+                              r"you(?:'|’)ve hit your (?:(?:chatgpt|weekly|session|usage) )*limit)\b", text):
+            return Outcome("WRITER-LIMIT", "the spec writer hit a usage limit",
+                           reset_epoch=int(reset[1]) if reset else None)
         return Outcome("WRITER-FAILED", f"the spec writer failed (exit {r.returncode}): {tail(r.stderr)}")
     blocks = writer_blocks(r.stdout)
     if "CANNOT" in blocks and "END" in blocks and "SPEC" not in blocks:
@@ -1115,6 +1165,15 @@ def work(job: Job, action: str, answers: str = "", note: str = "") -> int:
         n = job.state["tries"]
         job.log.line(f"try {n} of {job.s.tries}: {action}")
         out = attempt(job, action, answers, note)
+        if out.row == "WRITER-LIMIT":
+            job.state["tries"] -= 1
+            if job.state.get("plan"):
+                job.state["step"] = "respec"
+            job.state["last"] = out.why
+            job.save()
+            job.status("spec writer reached its usage limit; waiting to resume")
+            print(f"OVERSEER_WRITER_LIMIT {out.reset_epoch or 0}", flush=True)
+            return 75
         answers, note = "", ""
         do, words = TABLE[out.row]
         job.state["last"] = f"{out.row}: {one_line(out.why, 200)}"
@@ -1154,6 +1213,24 @@ def card_log(card: B.Card) -> Path | None:
     return Path(logs[-1]) if logs and (Path(logs[-1]) / "state.json").is_file() else None
 
 
+def list_cards(s: Settings) -> list[dict]:
+    board, _ = B.read_board(s.board, B.load_coverage(s.coverage), s.base)
+    rows = []
+    for card in board.cards:
+        if card.refused or card.column not in ("Inbox", "Needs you"):
+            continue
+        row = {"line": card.line, "column": card.column, "project": card.project,
+               "text": card.text, "fingerprint": card_fingerprint(card)}
+        if card.column == "Needs you":
+            folder = card_log(card)
+            if folder and folder.resolve().parent == s.logs.resolve():
+                question = folder / "question.md"
+                if question.is_file() and question.resolve().parent == folder.resolve():
+                    row["question"] = question.read_text(encoding="utf-8")
+        rows.append(row)
+    return rows
+
+
 def orphan(s: Settings, cov: dict) -> tuple[B.Card, Path] | None:
     """A card a stopped overseer left in Doing (only one overseer runs, so any is left over)."""
     b, _ = B.read_board(s.board, cov, s.base)
@@ -1169,6 +1246,8 @@ def orphan(s: Settings, cov: dict) -> tuple[B.Card, Path] | None:
 def recover(s: Settings, cov: dict, card: B.Card, folder: Path) -> int:
     log = Log(folder, new=False)
     state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
+    if state.get("lead_model") and state["lead_model"] != s.lead_model:
+        s = Settings.from_env(state["lead_model"])
     job = Job(s, cov, card, "Doing", log, state)
     log.line("picked up after a reset: a stopped overseer left this card in Doing (box 4)")
     job.status("picked up after a reset")
@@ -1184,15 +1263,21 @@ def recover(s: Settings, cov: dict, card: B.Card, folder: Path) -> int:
     return work(job, state.get("step") or "fresh", state.get("resume_with", ""), state.get("note", ""))
 
 
-def take(s: Settings) -> int | None:
+def take(s: Settings, fingerprint: str | None = None) -> int | None:
     """A card left by a stopped overseer first; else the top Inbox card, from start to Done,
     Parked or Needs you. None: nothing to take."""
     cov = B.load_coverage(s.coverage)
     left = orphan(s, cov)
     if left:
+        if fingerprint and card_fingerprint(left[0]) != fingerprint:
+            raise B.BoardError("a different card is already in progress")
         return recover(s, cov, *left)
     b, _ = B.read_board(s.board, cov, s.base)
     inbox = [c for c in b.cards if c.column == "Inbox"]
+    if fingerprint:
+        inbox = [c for c in inbox if not c.refused and card_fingerprint(c) == fingerprint]
+        if len(inbox) != 1:
+            raise B.BoardError("scheduled card changed, was moved, or is ambiguous")
     while inbox and inbox[0].refused:
         bad = inbox.pop(0)
         b2, raw = B.read_board(s.board, cov, s.base)
@@ -1212,7 +1297,7 @@ def take(s: Settings) -> int | None:
     state = {"project": card.project, "text": card.text, "codebase": card.codebase or "",
              "root": str(card.root or s.base.resolve()), "plan": "", "spec": "", "branch": "",
              "tries": 0, "last": "", "waiting": None, "answers": [], "decisions": [], "step": "", "note": "",
-             "resume_with": "", "branches_before": None}
+             "resume_with": "", "branches_before": None, "lead_model": s.lead_model}
     job = Job(s, cov, card, "Inbox", log, state)
     job.save()
     log.line(f"card: {card.project}: {card.text}")
@@ -1233,6 +1318,8 @@ def answer(s: Settings, line: int, words: list[str]) -> int:
         raise B.BoardError(f"the card on line {line} has no overseer log; nothing changed")
     log = Log(folder, new=False)
     state = json.loads((log.folder / "state.json").read_text(encoding="utf-8"))
+    if state.get("lead_model") and state["lead_model"] != s.lead_model:
+        s = Settings.from_env(state["lead_model"])
     waiting = state.get("waiting") or {}
     reply = " ".join(words).strip()
     kind = waiting.get("kind")
@@ -1282,8 +1369,20 @@ def answer(s: Settings, line: int, words: list[str]) -> int:
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     try:
+        if argv[:1] == ["--grill"] and len(argv) <= 2:
+            prompt = ("Read and follow .claude/skills/grill-me/SKILL.md for an interactive interview. "
+                      "Ask one question at a time.")
+            if len(argv) > 1:
+                prompt += f" Interview topic: {argv[1]}"
+            interactive = ["--sandbox", "workspace-write"] if os.environ.get("OVERSEER_MODEL") == SOL else []
+            return subprocess.call(lead_command() + interactive + ["--", prompt], cwd=GAN)
         s = Settings.from_env()
+        if argv == ["--list-cards"]:
+            print(json.dumps(list_cards(s), ensure_ascii=False, indent=2))
+            return 0
         lock = Lock(s.logs)  # noqa: F841  (held until this process ends)
+        if len(argv) == 2 and argv[0] == "--card" and re.fullmatch(r"[0-9a-f]{64}", argv[1]):
+            return take(s, argv[1]) or 0
         if argv[:1] == ["answer"]:
             if len(argv) < 3 or not argv[1].isdigit():
                 raise B.BoardError("usage: run.sh answer <line> <answer...>")
@@ -1293,6 +1392,8 @@ def main(argv: list[str] | None = None) -> int:
                 r = take(s)
                 if r is None:
                     return 0
+                if r == 75:
+                    return r
         if argv:
             raise B.BoardError(f"unknown arguments: {' '.join(argv)}")
         r = take(s)

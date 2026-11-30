@@ -2,3 +2,4 @@ model	input	cached_input	output
 gpt-6-astra	10	1	50
 gpt-6.1-sol	2	0.2	10
 gpt-6-luna	0.10	0.01	0.50
+gpt-6.2-sol	2	0.10	10

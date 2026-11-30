@@ -188,10 +188,11 @@ run_one() {
     *" $job "*)
       out="$RUNS/$name-$(date +%Y%m%d-%H%M%S)"
       mkdir -p "$out" && mv "$f" "$out/request.txt" || { say "could not take $f"; return; }
+      printf '%s\n' "$name" > "$LOCK/current"
       say "running gated $job -> $out"
       git_job "$job" "$out/request.txt" "$out" > "$out/output.log" 2>&1; rc=$?
       printf '%s | %s | %s | %s | exit %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$name" "$job" "$out" "$rc" >> "$WLOG"
-      printf '%s\n' "$rc" > "$out/exit"; say "$name finished, exit $rc"; return ;;
+      printf '%s\n' "$rc" > "$out/exit"; : > "$LOCK/current"; say "$name finished, exit $rc"; return ;;
   esac
   if ! job_cmd "$job"; then refuse "$f" "unknown job '$job' (known: $JOBS)"; return; fi
   if [ -n "$filter" ]; then
@@ -203,11 +204,13 @@ run_one() {
   fi
   out="$RUNS/$name-$(date +%Y%m%d-%H%M%S)"
   mkdir -p "$out" && mv "$f" "$out/request.txt" || { say "could not take $f"; return; }
+  printf '%s\n' "$name" > "$LOCK/current"
   say "running $job${filter:+ -k $filter} -> $out"
   ( cd "$ROOT" && timeout "$LIMIT" "${CMD[@]}" ) > "$out/output.log" 2>&1
   rc=$?
   printf '%s | %s | %s | %s | exit %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$name" "$job" "$out" "$rc" >> "$WLOG"
   printf '%s\n' "$rc" > "$out/exit"
+  : > "$LOCK/current"
   say "$name finished, exit $rc"
 }
 

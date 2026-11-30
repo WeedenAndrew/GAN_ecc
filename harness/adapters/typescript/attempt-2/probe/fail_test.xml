@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<testsuites tests="1" failures="1" errors="0" skipped="0">
+  <testsuite name="test/fail.test.cjs" tests="1" failures="1" errors="0" skipped="0">
+    <testcase classname="test/fail.test.cjs" name="seed deliberately fails" file="test/fail.test.cjs"><failure type="AssertionError" message="Expected values to be strictly equal:&#10;&#10;2 !== 3">Expected values to be strictly equal:
+
+2 !== 3
+
+[Error [ERR_TEST_FAILURE]: Expected values to be strictly equal:
+
+2 !== 3
+] {
+  code: 'ERR_TEST_FAILURE',
+  failureType: 'testCodeFailure',
+  cause: AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  2 !== 3
+  
+      at TestContext.&lt;anonymous&gt; (C:\Users\andre\Desktop\projects\GAN_ecc\harness\adapters\typescript\attempt-2\probe\project\test\fail.test.cjs:6:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1382:25)
+      at Test.start (node:internal/test_runner/test:1242:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:387:17) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 2,
+    expected: 3,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+}
+		</failure></testcase>
+  </testsuite>
+</testsuites>

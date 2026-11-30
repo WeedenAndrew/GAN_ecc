@@ -52,3 +52,10 @@ watcher/state/
 # research runner: a machine's temporary model pins
 research/models.local.sh
 harness/plan-queues/
+
+# adapter probe build output (2026-11-29)
+harness/adapters/**/target/
+harness/adapters/**/node_modules/
+harness/adapters/**/.venv/
+harness/adapters/**/__pycache__/
+harness/adapters/**/dist/

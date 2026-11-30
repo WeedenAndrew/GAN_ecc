@@ -1,0 +1,107 @@
+param([switch]$Once)
+
+$python = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
+$overview = Join-Path $PSScriptRoot 'overview.py'
+$base = 'http://127.0.0.1:8765'
+$nextUsage = [DateTime]::MinValue
+$refresh = $null
+
+function Get-OverviewLines {
+    'GAN_ecc Overview'
+    try {
+        $s = Invoke-RestMethod "$base/status" -TimeoutSec 3
+        $d = Invoke-RestMethod "$base/overview-data" -TimeoutSec 3
+        $plan = (Invoke-RestMethod "$base/schedule" -TimeoutSec 3).result
+        foreach ($name in @('ChatGPT / Codex', 'Claude Code')) {
+            $provider = $d.quotas | Where-Object label -eq $name | Select-Object -First 1
+            $windows = @($provider.windows | Where-Object { $null -ne $_.used_percent } | ForEach-Object {
+                $label = if ($_.label -match 'week') { 'week' } elseif ($_.label -match 'session') { 'session' } else { $_.label }
+                "$($_.used_percent)% $label"
+            })
+            $line = if ($windows) { $windows -join ' / ' } else { 'usage unavailable' }
+            if ($provider.stale -and $windows) { $line += ' (last known)' }
+            "$name | $line"
+        }
+        ''
+        $active = @($s.lanes.PSObject.Properties | Where-Object { $_.Value.busy })
+        if ($active.Count) {
+            foreach ($lane in $active) {
+                $job = if ($lane.Value.current_job) { $lane.Value.current_job } else { 'starting or finishing' }
+                "$($lane.Name) | $job"
+            }
+        } else {
+            'Watcher idle'
+        }
+        'Chat in the Codex or Claude Code pane'
+        ''
+        $d.journal | ForEach-Object { $_ -replace '\[\[|\]\]', '' }
+        ''
+        foreach ($lane in $s.lanes.PSObject.Properties) {
+            $value = $lane.Value
+            if ($value.waiting_until) {
+                "$($lane.Name) holds until $(([DateTimeOffset]::Parse($value.waiting_until)).ToLocalTime().ToString('MMM d h:mm tt'))"
+            }
+            $pending = $s.pending.($lane.Name)
+            if ($pending) { "$($lane.Name) queued | $($pending -join ', ')" }
+        }
+        foreach ($job in ($plan | Where-Object { !$_.released_at })) {
+            "$($job.job) | $($job.run_at) | $($job.lane)"
+        }
+        foreach ($provider in $d.quotas) {
+            foreach ($window in $provider.windows) {
+                if ($window.resets_at) {
+                    "$($provider.label) $($window.label) resets $(([DateTimeOffset]::Parse($window.resets_at)).ToLocalTime().ToString('MMM d h:mm tt'))"
+                }
+            }
+        }
+    } catch {
+        'Waiting for the local watcher.'
+    }
+}
+
+if ($Once) {
+    Get-OverviewLines
+    exit
+}
+
+function Format-Frame([string[]]$lines, [int]$width, [int]$height) {
+    $rows = @(foreach ($line in $lines) {
+        $clean = $line -replace '[\x00-\x1f\x7f-\x9f]', ' '
+        while ($clean.Length -gt $width) {
+            $split = $clean.LastIndexOf(' ', $width)
+            if ($split -lt 1) { $split = $width }
+            $clean.Substring(0, $split)
+            $clean = $clean.Substring($split).TrimStart()
+        }
+        $clean
+    })
+    ($rows | Select-Object -First $height) -join "`r`n"
+}
+
+$esc = [char]27
+$previous = $null
+[Console]::Write("$esc[?1049h$esc[?25l")
+try {
+    while ($true) {
+        if ([DateTime]::UtcNow -ge $nextUsage -and (!$refresh -or $refresh.HasExited)) {
+            try {
+                $refresh = Start-Process -FilePath $python -ArgumentList ('"' + $overview + '"') -WindowStyle Hidden -PassThru -ErrorAction Stop
+            } catch {
+                $refresh = $null
+            }
+            $nextUsage = [DateTime]::UtcNow.AddMinutes(5)
+        }
+        $width = [Math]::Max(1, [Console]::WindowWidth - 1)
+        $height = [Math]::Max(1, [Console]::WindowHeight - 1)
+        $lines = @(Get-OverviewLines)
+        $frame = Format-Frame $lines $width $height
+        if ($frame -cne $previous) {
+            $paint = $frame -replace "`r`n", "$esc[K`r`n"
+            [Console]::Write("$esc[H$paint$esc[K$esc[J")
+            $previous = $frame
+        }
+        Start-Sleep -Seconds 10
+    }
+} finally {
+    [Console]::Write("$esc[?25h$esc[?1049l")
+}
