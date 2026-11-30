@@ -25,6 +25,9 @@ $servers = @{ mcpServers = @{ 'gan-watcher' = @{
     # Andrew signs jobs from this chat: manual permission mode asks him before every sign_job call.
     command = $python
     args = @((Join-Path $PSScriptRoot 'approvals_mcp.py'))
+}; 'gan-staging' = @{
+    command = $python
+    args = @((Join-Path $PSScriptRoot 'staging_mcp.py'))
 } } }
 $servers | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $config -Encoding utf8
 if ($CheckOnly) {
