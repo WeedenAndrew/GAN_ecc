@@ -11,4 +11,12 @@ if not exist "%HERDR%" (
   set "HERDR=herdr.exe"
 )
 start "GAN_ecc pane starter" /min "%W%.venv\Scripts\python.exe" "%W%start_gan_panes.py"
+rem 2026-11-30 (Andrew: "if there already exists a window it wont open a new one"): if a herdr client is
+rem already attached to gan-ecc, only start the cache and empty panes (above) and open no second window.
+powershell -NoProfile -Command "if (Get-CimInstance Win32_Process -Filter \"Name='herdr.exe'\" | Where-Object { $_.CommandLine -match 'attach\s+gan-ecc' }) { exit 0 } else { exit 1 }"
+if not errorlevel 1 (
+  echo The gan-ecc window is already open: started the cache and any empty panes there, no new window.
+  timeout /t 3 >nul
+  exit /b 0
+)
 "%HERDR%" session attach gan-ecc
