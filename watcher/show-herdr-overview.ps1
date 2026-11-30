@@ -13,6 +13,14 @@ $script:cacheLine = 'Research cache | not checked yet'
 $nextCache = [DateTime]::MinValue
 $cacheProc = $null
 $cacheStarted = [DateTime]::MinValue
+# 2026-11-30 (Andrew: "establish below the watcher a one minute check for the vm as well"): the gan-lab
+# WSL isolation check (linux_vm_mcp.py --check) once a minute, under the cache line. The first check
+# after gan-lab starts proves interop is off (~13 s); later checks reuse that proof (~1 s).
+$vmScript = Join-Path $PSScriptRoot 'linux_vm_mcp.py'
+$script:vmLine = 'Linux VM gan-lab | not checked yet'
+$nextVm = [DateTime]::MinValue
+$vmProc = $null
+$vmStarted = [DateTime]::MinValue
 $refresh = $null
 
 function Get-OverviewLines {
@@ -42,6 +50,7 @@ function Get-OverviewLines {
             'Watcher idle'
         }
         $script:cacheLine
+        $script:vmLine
         'Chat in the Codex or Claude Code pane'
         ''
         $d.journal | ForEach-Object { $_ -replace '\[\[|\]\]', '' }
@@ -110,6 +119,25 @@ try {
             try { $cacheProc.Kill() } catch {}
             $script:cacheLine = "Research cache | DOWN (no answer in 20 s) | checked $((Get-Date).ToString('h:mm tt'))"
             $cacheProc = $null
+        }
+        if ($vmProc -and $vmProc.HasExited) {
+            $state = if ($vmProc.ExitCode -eq 0) { 'ready' } else { 'NOT READY (ask the Overseer: linux_status)' }
+            $script:vmLine = "Linux VM gan-lab | $state | checked $((Get-Date).ToString('h:mm tt'))"
+            $vmProc = $null
+        } elseif ($vmProc -and ($now - $vmStarted).TotalSeconds -gt 45) {
+            try { $vmProc.Kill() } catch {}
+            $script:vmLine = "Linux VM gan-lab | NOT READY (no answer in 45 s) | checked $((Get-Date).ToString('h:mm tt'))"
+            $vmProc = $null
+        }
+        if (!$vmProc -and $now -ge $nextVm) {
+            try {
+                $vmProc = Start-Process -FilePath $python -ArgumentList ('"' + $vmScript + '" --check') -WindowStyle Hidden -PassThru -ErrorAction Stop
+                $null = $vmProc.Handle
+                $vmStarted = $now
+            } catch {
+                $script:vmLine = 'Linux VM gan-lab | NOT READY (check could not start)'
+            }
+            $nextVm = $now.AddMinutes(1)
         }
         if (!$cacheProc -and $now -ge $nextCache) {
             try {

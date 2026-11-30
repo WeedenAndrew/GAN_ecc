@@ -45,6 +45,9 @@ done
 echo OFF
 """
 _proven_boot = None       # the distro start for which the interop test last passed (it takes ~13 s)
+# Kept on disk too (2026-11-30, the Overview's once-a-minute check runs a fresh process each time):
+# interop is read from wsl.conf only when the distro starts, so one proof per distro start is enough.
+PROOF = os.path.join(os.path.dirname(os.path.abspath(__file__)), "state", "gan-lab-proof.txt")
 
 
 def wsl(script, timeout=60, cwd="~"):
@@ -92,11 +95,23 @@ def isolation():
     bad = sorted(set(lines) - {boot})
     if bad:
         return "isolation not in force (" + ", ".join(bad).lower() + "); run watcher\\setup-gan-lab-wsl.cmd"
+    if _proven_boot is None:
+        try:
+            with open(PROOF, encoding="utf-8") as f:
+                _proven_boot = f.read().strip() or None
+        except OSError:
+            pass
     if boot != _proven_boot:
         problem = interop_probe()
         if problem:
             return problem
         _proven_boot = boot
+        try:
+            os.makedirs(os.path.dirname(PROOF), exist_ok=True)
+            with open(PROOF, "w", encoding="utf-8") as f:
+                f.write(boot)
+        except OSError:
+            pass
     return ""
 
 
@@ -140,6 +155,13 @@ TOOLS = [
 ]
 
 
+def check():
+    """--check: one isolation check for the Overview pane; prints one line, exit 0 when ready."""
+    problem = isolation()
+    print("ready" if not problem else "NOT READY: " + problem)
+    return 0 if not problem else 1
+
+
 def main():
     # --status-only (the planning-only Overseer, 2026-11-29): only linux_status is offered or callable.
     tools = [t for t in TOOLS if "--status-only" not in sys.argv[1:] or t["name"] == "linux_status"]
@@ -171,4 +193,6 @@ def main():
 
 
 if __name__ == "__main__":
+    if "--check" in sys.argv[1:]:
+        sys.exit(check())
     main()
