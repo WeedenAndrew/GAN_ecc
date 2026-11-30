@@ -147,7 +147,7 @@ def native_args(provider):
         # asking for hook trust every time we open a fresh read-only chat.
         "--ask-for-approval", "never", "--disable", "hooks",
         "-c", 'forced_login_method="chatgpt"',
-        "-c", f'mcp_servers.gan-watcher.args={json.dumps([bridge, "--read-only"])}',
+        "-c", f'mcp_servers.gan-watcher.args={json.dumps([bridge, "--planner"])}',
         # The isolated gan-lab WSL distro (2026-11-29): no Windows drives, no interop.
         "-c", f'mcp_servers.linux-vm.command={json.dumps(str(WATCHER / ".venv/Scripts/python.exe").replace(chr(92), "/"))}',
         "-c", f'mcp_servers.linux-vm.args={json.dumps([str(WATCHER / "linux_vm_mcp.py").replace(chr(92), "/"), "--status-only"])}',

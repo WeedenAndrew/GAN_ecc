@@ -17,7 +17,7 @@ if ($LASTEXITCODE -or !$auth.loggedIn -or $auth.authMethod -ne 'claude.ai') {
 # linux-vm (2026-11-29): the isolated gan-lab WSL distro; no Windows drives, no interop.
 $servers = @{ mcpServers = @{ 'gan-watcher' = @{
     command = $python
-    args = @($bridge, '--read-only')
+    args = @($bridge, '--planner')
 }; 'linux-vm' = @{
     command = $python
     args = @((Join-Path $PSScriptRoot 'linux_vm_mcp.py'), '--status-only')
