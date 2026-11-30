@@ -23,7 +23,10 @@ PANES = [  # (pane, what, command typed into that pane's shell)
     ("w1:p2", "Overview", f"pwsh -NoProfile -File '{WATCHER / 'show-herdr-overview.ps1'}'"),
     ("w1:p1", "Overseer", f"& '{WATCHER / '.venv/Scripts/python.exe'}' '{WATCHER / 'herdr_overseer.py'}' auto w1:p1"),
 ]
-SHELL_PROMPT = re.compile(r"^(PS [^>]*>|[A-Z]:\\[^>]*>)\s*$")
+# Any shell prompt (PowerShell, cmd, oh-my-posh / starship styles): a short last line ending in a prompt
+# character. A chat's input line can look the same, so the Overseer pane is never "idle" while a chat is
+# open in it (state/overseer-active.json).
+SHELL_PROMPT = re.compile(r"^.{0,200}[>$#\u276f\u203a]\s*$")
 
 
 def herdr(*args, timeout=15):
@@ -32,7 +35,21 @@ def herdr(*args, timeout=15):
                           encoding="utf-8", errors="replace", timeout=timeout, creationflags=NO_WINDOW)
 
 
+LOG = WATCHER / "state" / "start-gan.log"
+
+
+def log(text):
+    """Everything this starter decides, for diagnosis (its own window closes when it is done)."""
+    try:
+        LOG.parent.mkdir(exist_ok=True)
+        with open(LOG, "a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {text}\n")
+    except OSError:
+        pass
+
+
 def notify(title, body=""):
+    log(f"{title} {body}".strip())
     try:
         herdr("notification", "show", title, "--body", body, "--position", "top-right")
     except Exception:
@@ -52,11 +69,26 @@ def wait_for_session(seconds=90):
     return False
 
 
+def chat_open():
+    try:
+        import json
+        return bool(json.loads((WATCHER / "state" / "overseer-active.json").read_text(encoding="utf-8")).get("provider"))
+    except (OSError, ValueError):
+        return False
+
+
 def idle(pane):
     """True when the pane shows nothing or only a bare shell prompt."""
-    out = herdr("pane", "read", "--source", "visible", pane).stdout
-    lines = [l for l in out.splitlines() if l.strip()]
-    return not lines or bool(SHELL_PROMPT.match(lines[-1].strip()))
+    if pane == PANES[-1][0] and chat_open():
+        log(f"pane {pane}: an Overseer chat is open -> leave")
+        return False
+    r = herdr("pane", "read", "--source", "visible", pane)
+    lines = [l for l in r.stdout.splitlines() if l.strip()]
+    last = lines[-1].strip() if lines else ""
+    answer = not lines or bool(SHELL_PROMPT.match(last))
+    log(f"pane {pane}: rc={r.returncode} lines={len(lines)} last={last[-120:]!r} -> {'start' if answer else 'leave'}"
+        + (f" stderr={r.stderr.strip()[:200]!r}" if r.returncode else ""))
+    return answer
 
 
 def cache_up():
