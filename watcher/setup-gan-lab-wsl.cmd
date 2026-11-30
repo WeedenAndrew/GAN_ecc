@@ -4,7 +4,8 @@ rem Andrew 2026-11-29 10:40 PM: "give both codex and the claude code cli access 
 rem (WSL on this PC). Creates a separate WSL distro "gan-lab" for agents, isolated from Windows:
 rem no drive automount (no /mnt/c), no Windows interop (cannot start .exe files), its own user "gan".
 rem Your other WSL distros are not touched. Safe to run again: it only (re)writes gan-lab's settings.
-wsl -l -q | findstr /x /c:"gan-lab" >nul
+rem "wsl -l" prints UTF-16, which findstr cannot match, so test by starting the distro instead.
+wsl -d gan-lab -u root -- true >nul 2>nul
 if errorlevel 1 (
   echo Installing Ubuntu 24.04 as "gan-lab" ^(downloads from Microsoft^) ...
   wsl --install Ubuntu-24.04 --name gan-lab --no-launch || (echo WSL could not install it. Update WSL with: wsl --update & pause & exit /b 1)
