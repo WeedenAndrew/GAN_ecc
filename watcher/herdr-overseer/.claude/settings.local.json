@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__linux-vm__linux_status",
+      "mcp__gan-watcher__watcher_status"
+    ]
+  }
+}

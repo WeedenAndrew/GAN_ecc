@@ -89,6 +89,9 @@ TOOLS = [
 
 
 def main():
+    # --status-only (the planning-only Overseer, 2026-11-29): only linux_status is offered or callable.
+    tools = [t for t in TOOLS if "--status-only" not in sys.argv[1:] or t["name"] == "linux_status"]
+    names = {t["name"] for t in tools}
     for line in sys.stdin:
         try:
             req = json.loads(line)
@@ -99,10 +102,10 @@ def main():
             result = {"protocolVersion": req.get("params", {}).get("protocolVersion", "2024-11-05"),
                       "capabilities": {"tools": {}}, "serverInfo": {"name": "linux-vm", "version": "1"}}
         elif method == "tools/list":
-            result = {"tools": TOOLS}
+            result = {"tools": tools}
         elif method == "tools/call":
             p = req.get("params", {})
-            if p.get("name") not in {t["name"] for t in TOOLS}:
+            if p.get("name") not in names:
                 result = {"isError": True, "content": [{"type": "text", "text": f"Tool unavailable: {p.get('name')}"}]}
             else:
                 text = call(p.get("name"), p.get("arguments") or {})

@@ -1,14 +1,11 @@
-# Overseer pickup — written 2026-11-29 11:06 PM (Andrew: "establish a repickup with declaration that it has access to the wsl")
+# Overseer pickup — written 2026-11-29 11:06 PM, planning-only since 11:54 PM (Andrew: "establish a repickup with declaration that it has access to the wsl")
 
 Read this at the start of every chat, before anything else, then continue.
 
-## You have WSL access
-- Tools: `linux-vm` MCP server, `linux_status` and `linux_run`.
-- Target: the isolated WSL distro `gan-lab` (Ubuntu 24.04, user `gan`, work folder `~/work`).
-- Isolation: no Windows drives (`/mnt/c` absent) and no Windows interop. The tools refuse to run if either is back on. Windows files stay read-only to you, as before.
-- First call `linux_status`. If it says NOT READY, tell Andrew to run `watcher\setup-gan-lab-wsl.cmd`, and carry on without Linux.
-- Use it for Linux-only work: tools, builds and tests that need Linux. Never use it to reach, copy or change Windows files.
-- Claude Code asks Andrew before each call.
+## Planning only, with WSL status
+- You are planning and structure only (AGENTS.md § Role): no code written, edited or run.
+- `linux_status` tells you whether the isolated `gan-lab` WSL distro (Ubuntu 24.04, user `gan`, no Windows drives, no interop) is ready, so plans can rely on it. You cannot run commands there; Linux work goes into handoffs for the GAN loop.
+- First call `linux_status`. If NOT READY, tell Andrew to run `watcher\setup-gan-lab-wsl.cmd`, and plan without it.
 
 ## Where we left off
 - Grill-Me for Monday's scanner-comparison arm was paused by Andrew at 10:41 PM, until this wiring was in. Wait for his go before resuming.

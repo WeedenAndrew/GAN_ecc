@@ -20,7 +20,7 @@ $servers = @{ mcpServers = @{ 'gan-watcher' = @{
     args = @($bridge, '--read-only')
 }; 'linux-vm' = @{
     command = $python
-    args = @((Join-Path $PSScriptRoot 'linux_vm_mcp.py'))
+    args = @((Join-Path $PSScriptRoot 'linux_vm_mcp.py'), '--status-only')
 } } }
 $servers | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $config -Encoding utf8
 if ($CheckOnly) {
