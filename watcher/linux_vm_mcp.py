@@ -31,9 +31,10 @@ def wsl(script, timeout=60, cwd="~"):
 
 
 def isolation():
-    """'' when isolated, else the reason. /mnt/c existing means automount is on."""
+    """'' when isolated, else the reason."""
     try:
-        r = wsl("test -e /mnt/c && echo MOUNTED; command -v cmd.exe >/dev/null && echo INTEROP; "
+        # A Windows drive appears in /proc/mounts as drvfs or 9p; an empty leftover /mnt/c folder does not count.
+        r = wsl("grep -qE ' (drvfs|9p) ' /proc/mounts && echo MOUNTED; command -v cmd.exe >/dev/null && echo INTEROP; "
                 "test -r /proc/sys/fs/binfmt_misc/WSLInterop && grep -q enabled /proc/sys/fs/binfmt_misc/WSLInterop && echo INTEROP; true",
                 timeout=60)
     except (OSError, subprocess.SubprocessError) as e:
