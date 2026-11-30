@@ -19,13 +19,13 @@ BASE = f"http://127.0.0.1:{os.environ.get('UNIVERSAL_PORT', '8765')}"
 # job only when Andrew has signed its exact hash, so scheduling is not approval.
 # Fixed, read-only gates the planning-only Overseer may queue itself: they run tooling, never a model,
 # and change nothing. Everything else still needs Andrew.
-PLANNER_CHECKS = {"spec-check", "vm-check", "ifc-unit", "git-status", "git-diff-stat", "git-log", "docker"}
+PLANNER_CHECKS = {"spec-check", "tools-scan", "vm-check", "ifc-unit", "git-status", "git-diff-stat", "git-log", "docker"}
 TOOLS = {
     "watcher_status": ("What each lane is doing, what's queued, and the latest observed usage-limit waits.",
                        {}, "GET", "/status"),
     "submit_research": ("Queue a research question file (markdown) for research/run.sh.",
                         {"name": "string", "text": "string"}, "POST", "/research"),
-    "submit_check": ("Queue one of checks/watch.sh's fixed jobs, with an optional pytest -k filter.",
+    "submit_check": ("Queue one of checks/watch.sh's fixed jobs. Filter is for drill-rounds (-k), spec-check (spec folder), or tools-scan (spec folder; writes that spec's tools.json).",
                      {"name": "string", "job": "string", "filter": "string"}, "POST", "/check"),
     "check_result": ("Read a check request's state: queued, running, or finished with its exit code and output tail.",
                      {"name": "string"}, "GET", "/check/{name}"),
