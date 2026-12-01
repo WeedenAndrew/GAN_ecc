@@ -43,7 +43,10 @@ def restart(dry_run=False, now=time.time, sleep=time.sleep):
     pane = active.get("pane") or panes.get(provider) or panes.get("auto")
     if not pane:
         return refuse("The Overseer pane has not registered.")
-    info = ov.pane_info(pane)
+    try:
+        info = ov.pane_info(pane)
+    except ov.PaneUnreadable as exc:
+        return refuse(f"{exc}. Run start-gan.cmd, then try again.")
     status = info.get("agent_status")
     if status != "idle":
         return refuse(f"The {ov.PANE_LABELS[provider]} is {status or 'not idle'}; try again when it is idle.")

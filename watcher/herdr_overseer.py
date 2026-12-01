@@ -223,8 +223,32 @@ def herdr(*args):
     return local_output([str(HERDR), "--session", "gan-ecc", "pane", *args])
 
 
-def pane_info(pane):
-    return json.loads(herdr("get", pane))["result"]["pane"]
+class PaneUnreadable(subprocess.SubprocessError, RuntimeError):
+    """herdr could not report a pane, even after retries; callers that keep the gate closed on
+    SubprocessError treat it like any other brief herdr hiccup."""
+
+
+def pane_info(pane, tries=3, pause=0.5):
+    """herdr's view of one pane. `pane get` can fail for a moment (2026-12-01 3:59 AM: exit 1 on w1:p1 right
+    after a chat closed), so retry, then fall back to `pane list`, then raise with herdr's own stderr."""
+    error = None
+    for attempt in range(tries):
+        try:
+            return json.loads(herdr("get", pane))["result"]["pane"]
+        except subprocess.CalledProcessError as exc:
+            error = exc
+        except (ValueError, KeyError) as exc:
+            error = exc
+        if attempt + 1 < tries:
+            time.sleep(pause)
+    try:
+        for entry in list_panes():
+            if entry.get("pane_id") == pane:
+                return entry
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        pass
+    detail = (getattr(error, "stderr", "") or "").strip()
+    raise PaneUnreadable(f"herdr cannot read pane {pane}" + (f": {detail[:300]}" if detail else f" ({error})")) from error
 
 
 def list_panes():
@@ -382,7 +406,11 @@ def main():
     parser.add_argument("provider", choices=[*PANE_LABELS, "auto"])
     parser.add_argument("pane")
     args = parser.parse_args()
-    label = pane_info(args.pane).get("label")
+    try:
+        label = pane_info(args.pane).get("label")
+    except PaneUnreadable as exc:
+        print(f"{exc}. Check that the gan-ecc herdr session is running, then run start-gan.cmd.")
+        return 2
     if args.provider == "auto" and label not in (SHARED_LABEL, *PANE_LABELS.values()):
         parser.error("Use the Overseer pane.")
     if args.provider != "auto" and label != PANE_LABELS[args.provider]:
