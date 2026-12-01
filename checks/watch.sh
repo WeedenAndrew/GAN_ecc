@@ -68,7 +68,7 @@ job_cmd() {
   case "$1" in
     docker)        CMD=(docker info --format "{{.ServerVersion}}") ;;
     spec-check)    CMD=("$VPY" "$ROOT/harness/spec_check.py" --spec) ;;
-    tools-scan)    ;; # + harness/specs/<filter>/tools.json, added below
+    tools-scan)    ;; # + harness/specs/<filter>/tools.candidates.json, added below (affirm_tools writes tools.json)
     spec-hashes)   CMD=(bash -c 'cd "$1" && sha256sum spec.md intake.md tools.json 2>/dev/null; true' _) ;;   # + harness/specs/<filter>
     pins-refresh)  CMD=("$VPY" -B "$ROOT/harness/pins.py" --all) ;;
     symbols-index) CMD=("$VPY" -B "$ROOT/harness/symbol_map.py") ;;
@@ -219,7 +219,7 @@ run_one() {
     if ! printf '%s' "$filter" | grep -Eq '^[a-z0-9][a-z0-9-]{0,80}$' || [ ! -f "$ROOT/harness/specs/$filter/spec.md" ]; then
       refuse "$f" "tools-scan needs filter: <an existing harness/specs folder name>"; return
     fi
-    CMD=("$VPY" "$ROOT/harness/scanners.py" "$ROOT/harness/specs/$filter/spec.md" --write-table "$ROOT/harness/specs/$filter/tools.json")
+    CMD=("$VPY" "$ROOT/harness/scanners.py" "$ROOT/harness/specs/$filter/spec.md" --write-candidates "$ROOT/harness/specs/$filter/tools.candidates.json")
     filter_done=1
   fi
   if [ -n "$filter" ] && [ -z "${filter_done:-}" ]; then

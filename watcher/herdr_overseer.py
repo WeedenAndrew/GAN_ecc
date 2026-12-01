@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import time
 
 WATCHER = Path(__file__).resolve().parent
@@ -162,6 +163,47 @@ def native_args(provider):
     ]
 
 
+# What a chat client switches on and, when it is killed (a usage limit: monitor() terminates it), never
+# switches off: enhanced key reporting (kitty, modifyOtherKeys, win32-input-mode), bracketed paste, focus and
+# mouse reports. 2026-12-01: after the 1:16 AM limit the standby prompt ignored every Enter.
+TERMINAL_RESET = ("\x1b[<10u" "\x1b[>4;0m" "\x1b[?9001l" "\x1b[?2004l" "\x1b[?1004l"
+                  "\x1b[?1000l" "\x1b[?1002l" "\x1b[?1003l" "\x1b[?1006l" "\x1b[?25h")
+# A key the terminal still encodes (CSI ... final byte) typed at standby is not an answer.
+ENCODED_KEY = re.compile(r"\x1b\[[0-9;:<=>?]*[ -/]*[@-~]|\x1b[O\]][^\x07\x1b]*")
+CONSOLE_COOKED = 0x0001 | 0x0002 | 0x0004   # processed, line and echo input
+CONSOLE_VT_INPUT = 0x0200
+
+
+def restore_terminal(stream=None, console=None):
+    """Put the pane back the way a shell prompt needs it: line input with echo, keys sent plainly.
+    Never raises; returns the console input mode it set (None off Windows or without a console)."""
+    stream = stream or sys.stdout
+    try:
+        stream.write(TERMINAL_RESET)
+        stream.flush()
+    except (OSError, ValueError):
+        pass
+    if console is None:
+        if os.name != "nt":
+            return None
+        console = ctypes.WinDLL("kernel32", use_last_error=True)
+    try:
+        handle = console.GetStdHandle(-10)          # STD_INPUT_HANDLE
+        mode = wintypes.DWORD()
+        if not console.GetConsoleMode(handle, ctypes.byref(mode)):
+            return None
+        wanted = (mode.value | CONSOLE_COOKED) & ~CONSOLE_VT_INPUT
+        if wanted != mode.value:
+            console.SetConsoleMode(handle, wanted)
+        return wanted
+    except (OSError, AttributeError, ValueError):
+        return None
+
+
+def standby_answer(raw):
+    return ENCODED_KEY.sub("", raw).strip().lower()
+
+
 def write_state(name, value):
     """Small JSON markers for herdr_switch.py (the hotkey); never part of any gate."""
     STATE.mkdir(exist_ok=True)
@@ -183,6 +225,48 @@ def herdr(*args):
 
 def pane_info(pane):
     return json.loads(herdr("get", pane))["result"]["pane"]
+
+
+def list_panes():
+    return json.loads(herdr("list"))["result"]["panes"]
+
+
+def resolve_pane(pane, label=SHARED_LABEL):
+    """The registered pane id if it still carries `label`, else the pane that does (and re-register it).
+    A herdr restart can renumber panes (2026-12-01: Overview came back as w1:p6, not w1:p2). None if no
+    pane has the label."""
+    try:
+        if pane and pane_info(pane).get("label") == label:
+            return pane
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        pass
+    try:
+        found = next((p["pane_id"] for p in list_panes() if p.get("label") == label), None)
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        return pane          # herdr unreadable: keep the registered id, as before
+    if found and found != pane:
+        panes = read_state("overseer-panes")
+        for key, value in list(panes.items()):
+            if value == pane:
+                panes[key] = found
+        write_state("overseer-panes", panes)
+    return found
+
+
+def usable(provider, now=None):
+    """No usage window of this provider is at 100% with a future reset (overview-data.json)."""
+    return quota_reset(STATE / "overview-data.json", QUOTA_PROVIDERS[provider],
+                       now or datetime.now().astimezone()) is None
+
+
+def pick_provider(preferred, now=None):
+    """`preferred` if it has usage, else the other provider if that has, else None.
+    2026-12-01: after a Claude limit the shared pane flips overseer-next to Codex; with Codex out until
+    Dec 3, Enter at standby then only printed "Usage limit reached" although Claude had reset."""
+    if usable(preferred, now):
+        return preferred
+    other = "claude" if preferred == "codex" else "codex"
+    return other if usable(other, now) else None
 
 
 def empty_prompt(output, provider):
@@ -286,6 +370,7 @@ def run_chat(provider, pane, gate, scope):
                 child.terminate()
                 child.wait(timeout=5)
             write_state("overseer-active", {"provider": None, "last": provider, "since": time.time()})
+            restore_terminal()   # a terminated client leaves raw input and encoded keys behind
         if reason != "next":
             return reason, detail
         scope = detail
@@ -313,13 +398,15 @@ def main():
         if fixed != "auto":
             return fixed
         chosen = read_state("overseer-next").get("provider")
-        return chosen if chosen in PANE_LABELS else "codex"
+        chosen = chosen if chosen in PANE_LABELS else "codex"
+        return pick_provider(chosen) or chosen   # both out: the usual "Usage limit reached" line
 
+    restore_terminal()   # also on a relaunch into a pane a killed chat left raw
     print(f"{'Overseer (Ctrl+Alt+O switches Codex / Claude Code)' if fixed == 'auto' else PANE_LABELS[fixed]} is on standby.")
     retry_after = 0.0
     while True:
         try:
-            answer = input(f"Enter to open a fresh {PANE_LABELS[provider_now()]} chat, or Q to leave standby: ").strip().lower()
+            answer = standby_answer(input(f"Enter to open a fresh {PANE_LABELS[provider_now()]} chat, or Q to leave standby: "))
         except (EOFError, KeyboardInterrupt):
             return
         if answer == "q":

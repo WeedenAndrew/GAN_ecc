@@ -147,7 +147,7 @@ Roles are bound to positions, not vendors, so changing a model is one line.
 
 | role | model | effort |
 |---|---|---|
-| builder | `gpt-6.1-sol` (Codex) | medium |
+| builder | `gpt-6.2-sol` (Codex) | medium |
 | tester | `claude-sonnet-5-5` (Claude Code) | medium |
 | reviewer | `claude-opus-5-5` (Claude Code) | auto |
 

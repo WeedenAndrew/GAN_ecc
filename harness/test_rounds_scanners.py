@@ -26,12 +26,25 @@ def skill(root, name, desc, body):
     (d / "SKILL.md").write_text(f"---\nname: {name}\ndescription: {desc}\n---\n\n{body}\n")
 
 
-def run_loop(tmp_path, scanners_on, table=None, builder_flags="", tester_flags=""):
+def write_affirmed(spec_dir, table, affirmed=True):
+    """The table as the Overseer's affirm_tools leaves it: candidates file plus affirmed tools.json."""
+    import hashlib
+    candidates = spec_dir / "tools.candidates.json"
+    candidates.write_text(json.dumps({**table, "candidates": True}), encoding="utf-8")
+    if affirmed:
+        table = {**table, "affirmed_by": "overseer", "affirmed_at": "2026-12-01T08:00:00+00:00",
+                 "candidates_sha256": hashlib.sha256(candidates.read_bytes()).hexdigest()}
+    (spec_dir / "tools.json").write_text(json.dumps(table), encoding="utf-8")
+
+
+def run_loop(tmp_path, scanners_on, table=None, builder_flags="", tester_flags="", affirmed=True, files=None):
     spec_dir = tmp_path / "spec"
     spec_dir.mkdir()
     shutil.copy(SPEC, spec_dir / "spec.md")
     if table is not None:
-        (spec_dir / "tools.json").write_text(json.dumps(table), encoding="utf-8")
+        write_affirmed(spec_dir, table, affirmed)
+    for name, data in (files or {}).items():
+        (spec_dir / name).write_bytes(data)
     home = tmp_path / "home"
     sk = home / ".claude" / "skills"
     skill(sk, "word-frequency-counting", "Count word frequency in text: whitespace, case-insensitive words, "
@@ -162,7 +175,7 @@ def test_table_preflight_never_calls_scanner(tmp_path, monkeypatch):
     import rounds
     spec_dir = tmp_path / "spec"
     spec_dir.mkdir()
-    (spec_dir / "tools.json").write_text(json.dumps(table_fixture()), encoding="utf-8")
+    write_affirmed(spec_dir, table_fixture())
     run_dir = tmp_path / "run"
     run_dir.mkdir()
     monkeypatch.setattr(rounds.scanners, "scan", lambda *a, **k: pytest.fail("scanner search was called"))
@@ -170,7 +183,7 @@ def test_table_preflight_never_calls_scanner(tmp_path, monkeypatch):
     try:
         rounds.preflight("spec", [], {"spec": str(spec_dir / "spec.md")}, run_dir)
         pre = json.loads((run_dir / "preflight.json").read_text())
-        assert pre["source"] == "tools.json"
+        assert pre["source"] == "tools.json" and pre["affirmed_by"] == "overseer"
     finally:
         if old is None:
             os.environ.pop("GAN_TOOLS_TABLE", None)
@@ -210,8 +223,93 @@ def test_tools_scan_job_refuses_bad_filters_and_writes_only_table(tmp_path):
         before = set(p.name for p in spec_dir.iterdir())
         result = run_request("tools-real", "proof-tools-scan")
         assert (result / "exit").read_text().strip() == "0"
-        assert set(p.name for p in spec_dir.iterdir()) == before | {"tools.json"}
-        data = json.loads((spec_dir / "tools.json").read_text(encoding="utf-8"))
-        assert data["generated_by"]["scanner"] == "scanners.py"
+        assert set(p.name for p in spec_dir.iterdir()) == before | {"tools.candidates.json"}  # never tools.json
+        data = json.loads((spec_dir / "tools.candidates.json").read_text(encoding="utf-8"))
+        assert data["generated_by"]["scanner"] == "scanners.py" and data["candidates"] is True
     finally:
         shutil.rmtree(spec_dir, ignore_errors=True)
+
+
+# --- the Overseer's affirmation gate (overseer-cold-save-restart, Part 2) ---------------------
+
+def test_unaffirmed_non_empty_table_is_refused_before_agents(tmp_path):
+    p, run, _ = run_loop(tmp_path, False, table_fixture(), affirmed=False)
+    assert p.returncode == 2 and "affirm_tools" in p.stderr and "not affirmed" in p.stderr
+    assert not (tmp_path / "argv.jsonl").exists() and not (tmp_path / "configs.jsonl").exists()
+
+
+def test_table_affirmed_against_old_candidates_is_refused(tmp_path):
+    spec_dir = tmp_path / "spec"
+    p, _, _ = run_loop(tmp_path, False, table_fixture())
+    assert p.returncode == 0, p.stdout + p.stderr
+    (spec_dir / "tools.candidates.json").write_text("{}", encoding="utf-8")   # a newer tools-scan
+    shutil.rmtree(tmp_path / "state", ignore_errors=True)
+    (tmp_path / "argv.jsonl").unlink()
+    env_run = subprocess.run([sys.executable, str(HERE / "rounds.py"), str(spec_dir)], input="", capture_output=True,
+                             text=True, timeout=120, env=dict(os.environ, GAN_TESTER_CMD="false", GAN_BUILDER_CMD="false",
+                                                              GAN_STATE_DIR=str(tmp_path / "state2")))
+    assert env_run.returncode == 2 and "different tools.candidates.json" in env_run.stderr
+
+
+def test_affirmed_subset_reaches_each_role_exactly(tmp_path, monkeypatch):
+    import tools_affirm
+    repo = tmp_path / "repo"
+    spec = repo / "harness" / "specs" / "wordcount"
+    spec.mkdir(parents=True)
+    shutil.copy(SPEC, spec / "spec.md")
+    candidates = table_fixture()
+    candidates["roles"]["builder"]["mcp_servers"].append(
+        {"name": "builder-extra", "config": {"command": "extra-mcp"}, "why": "Unrelated."})
+    (spec / "tools.candidates.json").write_text(json.dumps({**candidates, "candidates": True}), encoding="utf-8")
+    monkeypatch.setattr(tools_affirm, "REPO", repo)
+    tools_affirm.affirm("wordcount", [{"name": "builder-server", "why": "Counts words for the word frequency contract."}],
+                        [{"name": "tester-server", "why": "Checks word counts against the spec."}])
+    files = {n: (spec / n).read_bytes() for n in ("tools.json", "tools.candidates.json")}
+    p, run, log = run_loop(tmp_path, False, files=files)
+    assert p.returncode == 0, p.stdout + p.stderr
+    configs = [json.loads(line) for line in (tmp_path / "configs.jsonl").read_text().splitlines()]
+    assert {x["role"]: x["config"]["mcpServers"] for x in configs} == {
+        "builder": {"builder-server": {"command": "builder-mcp", "args": ["serve"]}},
+        "tester": {"tester-server": {"command": "tester-mcp", "args": ["serve"]}}}
+    pre = json.loads((run / "preflight.json").read_text())
+    assert pre["affirmed_by"] == "overseer" and pre["affirmed_at"]
+    assert all("builder-extra" not in x for x in prompts(log, "builder"))
+
+
+def test_empty_table_needs_no_affirmation(tmp_path):
+    empty = {"version": 1, "generated_by": {}, "roles": {r: {"skills": [], "mcp_servers": [], "note": ""}
+                                                         for r in ("builder", "tester")}}
+    p, run, _ = run_loop(tmp_path, False, files={"tools.json": json.dumps(empty).encode()})
+    assert p.returncode == 0, p.stdout + p.stderr
+    pre = json.loads((run / "preflight.json").read_text())
+    assert pre["affirmed_by"] is None and pre["source"] == "tools.json"
+
+
+def test_blackjack_split_table_is_unchanged_and_needs_no_affirmation():
+    import hashlib
+    import tools_affirm
+    folder = HERE / "specs" / "blackjack-split"
+    assert hashlib.sha256((folder / "tools.json").read_bytes()).hexdigest() ==         "7904a84478026df4d8cac1c813e44a4a905d20ec65fc91fe4233e48a0480faf4"
+    assert tools_affirm.check(folder) == {"affirmed_by": None, "affirmed_at": None}
+
+
+def test_research_note_reaches_only_its_role_prompt(tmp_path, monkeypatch):
+    import tools_affirm
+    repo = tmp_path / "repo"
+    spec = repo / "harness" / "specs" / "wordcount"
+    spec.mkdir(parents=True)
+    shutil.copy(SPEC, spec / "spec.md")
+    (spec / "tools.candidates.json").write_text(json.dumps({**table_fixture(), "candidates": True}), encoding="utf-8")
+    run_map = repo / "research" / "runs" / "fail-wc-1-20261201-010000"
+    run_map.mkdir(parents=True)
+    (run_map / "map.md").write_text("# map", encoding="utf-8")
+    monkeypatch.setattr(tools_affirm, "REPO", repo)
+    note = "RESEARCH-NOTE-MARKER: str.casefold folds case for words. Source: https://docs.python.org/3/library/stdtypes.html"
+    tools_affirm.affirm("wordcount", [], [], {"text": note, "research_run": "research/runs/fail-wc-1-20261201-010000"})
+    files = {n: (spec / n).read_bytes() for n in ("tools.json", "tools.candidates.json")}
+    p, _, log = run_loop(tmp_path, False, files=files)
+    assert p.returncode == 0, p.stdout + p.stderr
+    builder, tester = prompts(log, "builder"), prompts(log, "tester")
+    assert builder and tester
+    assert all("RESEARCH-NOTE-MARKER" in b for b in builder)
+    assert all("RESEARCH-NOTE-MARKER" not in t for t in tester)

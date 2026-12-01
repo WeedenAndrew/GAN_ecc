@@ -174,3 +174,135 @@ def snapshot(sources):
     return {"namespace": "overseer-harness", "files": files,
             "component_map": {"value": components, "sha256": sha(components)},
             "current_jobs": {"value": jobs, "sha256": sha(jobs)}}
+
+
+COMPONENT_SUMMARIES = {
+    "lanes": "Watcher lanes and the code that routes work through them.",
+    "job_types_and_hash_rules": "Job classification, hashes, scheduling and release rules.",
+    "gates_and_roles": "Role scopes, spec validation, round gates and watcher job gates.",
+    "checks": "Available checks, their fixed commands and where permissions are defined.",
+    "check_read_write_rules": "Check execution, filter handling and permitted cache writes.",
+    "models_per_role": "Model assignments, runtime commands and overhead tickets.",
+    "reports": "Overseer, watcher and handoff reporting rules.",
+}
+
+
+def section_text(value):
+    return json.dumps(value, ensure_ascii=False)
+
+
+def source_references(name, value):
+    lines_by_path = {}
+
+    def collect(item):
+        if isinstance(item, dict):
+            if "source" in item:
+                lines_by_path.setdefault(item["source"], set()).add(item.get("line", 1))
+            for child in item.values():
+                collect(child)
+        elif isinstance(item, list):
+            for child in item:
+                collect(child)
+
+    collect(value)
+    # The legacy full map uses line 1 for these excerpts. Locate their actual
+    # lines for the index while preserving the full values and their hashes.
+    if name == "checks":
+        path = "checks/watch.sh"
+        commands = {check["command"] for check in value.values()}
+        lines_by_path[path] = {
+            line for line, text in enumerate((ROOT / path).read_text(encoding="utf-8").splitlines(), 1)
+            if text.strip() in commands or text.startswith("git_job() {")
+        } or {1}
+    elif name == "models_per_role":
+        path = value["watcher"]["source"]
+        lines_by_path[path] = {entry["line"] for entry in matching_lines(path, r"^OVERSEER_MODELS\s*=")} or {1}
+    return [f"{path}:" + ",".join(map(str, sorted(lines)))
+            for path, lines in sorted(lines_by_path.items())]
+
+
+def indexed_jobs(snapshot_jobs):
+    import universal
+
+    handoffs = Path(os.environ.get("HANDOFF_DIR", ROOT / "research/handoffs"))
+    classifier = object.__new__(universal.Universal)
+    jobs = {entry["job"]: dict(entry) for entry in snapshot_jobs["jobs"]}
+    finished = {}
+
+    def marker_time(path):
+        try:
+            return datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat()
+        except FileNotFoundError:
+            return ""
+
+    # The full snapshot historically omitted terminal jobs without schedules.
+    # Use their markers for the index without rewriting that snapshot.
+    for folder in handoffs.iterdir() if handoffs.exists() else ():
+        if not folder.is_dir():
+            continue
+        for marker in ("DONE", "STOPPED"):
+            when = marker_time(folder / marker)
+            if not when:
+                continue
+            entry = jobs.get(folder.name)
+            if entry is None:
+                try:
+                    lane, digest = classifier.schedule_target(folder)
+                except (OSError, ValueError):
+                    break
+                entry = jobs[folder.name] = {"job": folder.name, "lane": lane, "sha256": digest}
+            entry["release_state"] = marker.lower()
+            finished[folder.name] = when
+            break
+
+    superseded = set()
+    for name in jobs:
+        fix = re.fullmatch(r"(.+)-fix-([1-9][0-9]*)", name)
+        if fix:
+            parent, number = fix.group(1), int(fix.group(2))
+            superseded.add(parent)
+            if number > 1:
+                superseded.add(f"{parent}-fix-{number - 1}")
+
+    active, done = [], []
+    for name, entry in jobs.items():
+        state = entry["release_state"]
+        released = entry.get("released_at")
+        if released in (None, "not set", "not released", "not scheduled"):
+            released = ""
+        if state == "ready":
+            state = "released"
+            released = released or marker_time(handoffs / name / "READY")
+        if state == "stopped" and name in superseded:
+            continue
+        if state not in ("scheduled", "released", "running", "stopped", "done"):
+            continue
+        when = finished.get(name) or released or entry.get("run_at", "")
+        if state == "running":
+            when = (marker_time(handoffs / name / ".running") or released
+                    or snapshot_jobs["lane_state_at"])
+        digest = entry.get("sha256", "")
+        job = {"name": name, "lane": entry["lane"], "state": state,
+               "sha": digest[:12] if re.fullmatch(r"[0-9a-fA-F]{64}", digest) else "unavailable",
+               "time": when}
+        (done if state == "done" else active).append(job)
+
+    return sorted(active, key=lambda job: job["name"]) + sorted(
+        done, key=lambda job: (job["time"], job["name"]), reverse=True)[:5]
+
+
+def harness_index(value):
+    return {
+        "namespace": value["namespace"],
+        "component_map": {
+            name: {"summary": COMPONENT_SUMMARIES[name], "chars": len(section_text(component)),
+                   "sha256": sha(component), "sources": source_references(name, component)}
+            for name, component in value["component_map"]["value"].items()
+        },
+        "files": {name: {"sha256": entry["sha256"], "version": entry["version"]}
+                  for name, entry in value["files"].items()},
+        "files_note": "If a hash differs from what the chat holds, re-read AGENTS.md / PICKUP.md.",
+        "current_jobs": indexed_jobs(value["current_jobs"]["value"]),
+        "version": value["version"],
+        "sync_time": value["sync_time"],
+    }

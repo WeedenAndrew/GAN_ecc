@@ -78,6 +78,24 @@ def now() -> dt.datetime:
     return dt.datetime.now().astimezone()
 
 
+def clock_reset(hour: int, minute: int, half: str, zone: str | None = None) -> dt.datetime | None:
+    """The next hour:minute am/pm, today or tomorrow, in `zone` (else local); None if not a time."""
+    if not (1 <= hour <= 12 and 0 <= minute <= 59):
+        return None
+    tz = None
+    if zone:
+        try:
+            from zoneinfo import ZoneInfo
+            tz = ZoneInfo(zone)
+        except Exception:
+            tz = None
+    current = now().astimezone(tz) if tz else now()
+    at = current.replace(hour=hour % 12 + (12 if half == "p" else 0), minute=minute, second=0, microsecond=0)
+    if at <= current:
+        at += dt.timedelta(days=1)
+    return at.astimezone()
+
+
 def stamp() -> str:
     return now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -121,6 +139,17 @@ def approval_line(sha: str) -> str | None:
         if line.startswith(sha + " "):
             return line
     return None
+
+
+def report_done(d: Path) -> bool:
+    """A Claude job whose report.md ends with "PART RESULT: DONE" finished, even if its final message
+    did not repeat the line (job cache-snapshot, 2026-12-01). STOPPED, or no result line, stays STOPPED."""
+    try:
+        lines = [l.strip() for l in (d / "report.md").read_text(encoding="utf-8", errors="replace").splitlines()]
+    except OSError:
+        return False
+    lines = [l for l in lines if l]
+    return bool(lines) and lines[-1] == "PART RESULT: DONE"
 
 
 def open_job(d: Path) -> bool:
@@ -344,7 +373,18 @@ class Universal:
             self.record_wait(lane, dt.datetime.fromtimestamp(int(m.group(1))).astimezone(), "claude-limit")
             lane.last = f"Claude usage limit; waiting until {lane.wait_until:%I:%M %p}"
             return True
-        if re.search(r"(?:usage|rate|weekly|session) limit|you(?:'|’)ve hit your limit", text, re.I):
+        # 2026-12-01: "You've hit your 5-hour limit · resets 1:50am (America/Denver)" did not match
+        # and the job was parked. A 12-hour reset time, with or without minutes, is the next such
+        # time (today or tomorrow) in the zone the message names, else Andrew's local zone.
+        m = re.search(r"you(?:'|’)ve hit your\b[^\n]{0,40}?\blimit\b[^\n]*?\bresets?\s+(?:at\s+)?"
+                      r"(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?(?:\s*\(([A-Za-z_]+/[A-Za-z_/]+)\))?", text, re.I)
+        if m:
+            until = clock_reset(int(m.group(1)), int(m.group(2) or 0), m.group(3).lower(), m.group(4))
+            if until is not None:
+                self.record_wait(lane, until, "claude-limit")
+                lane.last = f"Claude usage limit; waiting until {until:%I:%M %p}, then retrying the same job"
+                return True
+        if re.search(r"(?:usage|rate|weekly|session) limit|you(?:'|’)ve hit your\b[^\n]{0,40}?\blimit", text, re.I):
             self.record_wait(lane, now() + dt.timedelta(hours=1), "claude-limit-estimated")
             lane.last = "Claude usage limit (no reset time given); waiting an hour"
             return True
@@ -370,7 +410,7 @@ class Universal:
                     f.write(p.stdout + p.stderr + f"\nexit {p.returncode} {stamp()}\n")
                 if self.claude_limit(lane, p.stdout + p.stderr):
                     log(f"claude {d.name}: {lane.last}")
-                elif re.search(r"RESULT: DONE", p.stdout):
+                elif re.search(r"RESULT: DONE", p.stdout) or (report_done(d) and "RESULT: STOPPED" not in p.stdout):
                     (d / "DONE").write_text(f"done {stamp()} (universal watcher, Claude Code)\n", encoding="utf-8")
                     lane.last = f"{d.name}: done"
                 else:

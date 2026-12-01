@@ -61,12 +61,41 @@ def wait_for_session(seconds=90):
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         try:
-            if herdr("pane", "get", PANES[-1][0]).returncode == 0:
+            if herdr("pane", "list").returncode == 0:
                 return True
         except (OSError, subprocess.SubprocessError):
             pass
         time.sleep(2)
     return False
+
+
+def pane_list():
+    import json
+    r = herdr("pane", "list")
+    if r.returncode:
+        raise RuntimeError(r.stderr or f"herdr pane list exited {r.returncode}")
+    return json.loads(r.stdout)["result"]["panes"]
+
+
+def resolve(label, panes):
+    """The pane carrying `label`. A herdr restart can renumber panes: on 2026-11-30 the Overview came back
+    as w1:p6 and every start logged "pane w1:p2 not found". The id in PANES is only what it used to be."""
+    return next((p["pane_id"] for p in panes if p.get("label") == label), None)
+
+
+def create_overview(panes):
+    """No pane is labelled Overview: split the Watcher pane and label the new pane Overview."""
+    before = {p["pane_id"] for p in panes}
+    host = next((p["pane_id"] for p in panes if p.get("label") == "Watcher"), None) or panes[-1]["pane_id"]
+    r = herdr("pane", "split", host, "--direction", "down", "--cwd", str(REPO))
+    if r.returncode:
+        raise RuntimeError(r.stderr or f"herdr pane split exited {r.returncode}")
+    new = [p["pane_id"] for p in pane_list() if p["pane_id"] not in before]
+    if len(new) != 1:
+        raise RuntimeError(f"split made {len(new)} new panes")
+    herdr("pane", "rename", new[0], "Overview")
+    log(f"Overview: no pane had the label; split {host} into {new[0]} and labelled it Overview")
+    return new[0]
 
 
 def chat_open():
@@ -77,9 +106,9 @@ def chat_open():
         return False
 
 
-def idle(pane):
+def idle(pane, what=None):
     """True when the pane shows nothing or only a bare shell prompt."""
-    if pane == PANES[-1][0] and chat_open():
+    if (what == "Overseer" or (what is None and pane == PANES[-1][0])) and chat_open():
         log(f"pane {pane}: an Overseer chat is open -> leave")
         return False
     r = herdr("pane", "read", "--source", "visible", pane)
@@ -135,9 +164,24 @@ def main():
         return 1
     started = []
     failed = False
-    for pane, what, command in PANES:
+    try:
+        panes = pane_list()
+    except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
+        notify("Panes not started", f"herdr pane list failed: {str(error)[:100]}")
+        return 1
+    for default, what, command in PANES:
         try:
-            if idle(pane):
+            pane = resolve(what, panes)
+            if pane is None and what == "Overview":
+                pane = create_overview(panes)
+            if pane is None:
+                raise RuntimeError(f"no pane is labelled {what}")
+            if pane != default:
+                log(f"{what}: labelled pane is {pane} (was {default})")
+            if what == "Overseer":
+                # The Overseer runs as "auto <pane>": its own id, whatever herdr numbered it.
+                command = command.replace(f"auto {default}", f"auto {pane}")
+            if idle(pane, what):
                 result = herdr("pane", "run", pane, command)
                 if result.returncode:
                     raise RuntimeError(result.stderr or f"herdr exited {result.returncode}")

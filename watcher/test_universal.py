@@ -31,6 +31,8 @@ def env(tmp_path, monkeypatch):
         if mode == "limit":
             print("Claude AI usage limit reached|4102444800"); sys.exit(1)
         print("worked")
+        if mode == "silent":
+            sys.exit(0)
         print("PART RESULT: DONE" if mode == "part" else "RESULT: DONE" if mode == "done" else "RESULT: STOPPED - no")
     '''))
     monkeypatch.setenv("UNIVERSAL_CLAUDE_BIN", json.dumps([sys.executable, str(stub)]))
@@ -105,6 +107,33 @@ def test_signed_claude_job_runs_and_finishes(env):
     assert (d / "DONE").exists() and "RESULT: DONE" in (d / "claude-output.log").read_text()
 
 
+@pytest.mark.parametrize("report, marker", [
+    ("# report\n\nall done\nPART RESULT: DONE\n\n", "DONE"),          # cache-snapshot: only report.md said it
+    ("# report\nPART RESULT: STOPPED — cache down\n", "STOPPED"),
+    ("# report\nPART RESULT: DONE\nan afterthought\n", "STOPPED"),    # not the last non-empty line
+    (None, "STOPPED"),                                               # no report.md
+])
+def test_claude_report_md_result_line(env, monkeypatch, report, marker):
+    d = job(U.H, "c1", claude=True)
+    sign(U.APPROVED, U.claude_sha(d), "c1")
+    if report is not None:
+        (d / "report.md").write_text(report, encoding="utf-8")
+    monkeypatch.setenv("STUB_CLAUDE", "silent")       # the final message repeats no result line
+    u = U.Universal()
+    assert u.pass_once("claude")
+    assert (d / marker).exists() and not (d / ({"DONE": "STOPPED", "STOPPED": "DONE"}[marker])).exists()
+
+
+def test_claude_stdout_stopped_beats_report_md(env, monkeypatch):
+    d = job(U.H, "c1", claude=True)
+    sign(U.APPROVED, U.claude_sha(d), "c1")
+    (d / "report.md").write_text("PART RESULT: DONE\n", encoding="utf-8")
+    monkeypatch.setenv("STUB_CLAUDE", "stopped")      # prints RESULT: STOPPED - no
+    u = U.Universal()
+    u.pass_once("claude")
+    assert (d / "STOPPED").exists() and not (d / "DONE").exists()
+
+
 def test_claude_usage_limit_waits(env, monkeypatch):
     d = job(U.H, "c1", claude=True)
     sign(U.APPROVED, U.claude_sha(d), "c1")
@@ -112,6 +141,41 @@ def test_claude_usage_limit_waits(env, monkeypatch):
     u = U.Universal()
     u.pass_once("claude")
     assert u.lanes["claude"].waiting() and not (d / "DONE").exists() and not (d / "STOPPED").exists()
+
+
+FIVE_HOUR = "You've hit your 5-hour limit · resets 1:50am (America/Denver)"
+AT_0115 = dt.datetime(2026, 12, 1, 1, 15, tzinfo=dt.timezone(dt.timedelta(hours=-7)))
+
+
+@pytest.mark.parametrize("text, expected", [
+    (FIVE_HOUR, (1, 1, 50)),                                        # the exact message that parked the job
+    ("You've hit your 5-hour limit · resets 2am", (1, 2, 0)),       # no minutes, later today
+    ("You’ve hit your weekly limit · resets 1am", (2, 1, 0)),       # earlier than now: tomorrow
+    ("You've hit your 5-hour limit · resets 12:30pm (America/Denver)", (1, 12, 30)),
+])
+def test_claude_clock_reset_waits_until_that_local_time(env, monkeypatch, text, expected):
+    monkeypatch.setattr(U, "now", lambda: AT_0115)
+    u = U.Universal()
+    assert u.claude_limit(u.lanes["claude"], text)
+    until = u.lanes["claude"].wait_until.astimezone(AT_0115.tzinfo)
+    assert (until.day, until.hour, until.minute) == expected
+    assert u.status()["usage"]["claude"]["last_limit"]["source"] == "claude-limit"
+
+
+def test_five_hour_limit_waits_then_retries_the_same_job(env, monkeypatch):
+    stub = env / "claude_stub.py"
+    stub.write_text(stub.read_text().replace('mode == "limit":', 'mode == "five":\n    print('
+                                             + repr(FIVE_HOUR) + '); sys.exit(1)\nif mode == "limit":'))
+    d = job(U.H, "c1", claude=True)
+    sign(U.APPROVED, U.claude_sha(d), "c1")
+    monkeypatch.setenv("STUB_CLAUDE", "five")
+    u = U.Universal()
+    u.pass_once("claude")
+    assert u.lanes["claude"].waiting() and not (d / "STOPPED").exists() and not (d / "DONE").exists()
+    assert "retrying the same job" in u.lanes["claude"].last
+    monkeypatch.setenv("STUB_CLAUDE", "done")
+    u.set_wait("claude", minutes=0)  # the reset time has passed
+    assert u.pass_once("claude") and (d / "DONE").exists()
 
 
 def test_routing_to_claude_needs_route_on_the_signed_line(env, monkeypatch):

@@ -80,6 +80,7 @@ import edit_spec  # noqa: E402
 import edit_rounds  # noqa: E402
 import edit_slice  # noqa: E402
 import scanners  # noqa: E402
+import tools_affirm  # noqa: E402
 
 EXIT = {"PASS": 0, "AGENT": 3, "HALT": 5, "STALL": 6, "CAP": 7, "STOPPED": 8}
 
@@ -956,6 +957,9 @@ def preflight(spec_text: str, project: list, ctx: dict, run_dir: Path) -> None:
     table_path = spec_dir / "tools.json"
     if table_path.is_file():
         import hashlib
+        # 2026-12-01: a non-empty table must be the Overseer's affirmed subset of the current
+        # tools.candidates.json (tools_affirm.check); raises tools_affirm.Refused otherwise.
+        affirmed = tools_affirm.check(spec_dir)
         table = json.loads(table_path.read_text(encoding="utf-8"))
         notes = {role: table["roles"][role]["note"] for role in ("builder", "tester")}
         roles = {role: [x["name"] for x in table["roles"][role]["skills"] + table["roles"][role]["mcp_servers"]]
@@ -968,7 +972,7 @@ def preflight(spec_text: str, project: list, ctx: dict, run_dir: Path) -> None:
                   "mcp": {role: [x["name"] for x in table["roles"][role]["mcp_servers"]] for role in notes},
                   "sizes": role_sizes,
                   "note_chars": {role: len(notes[role]) for role in notes}, "source": "tools.json",
-                  "tools_json_sha256": hashlib.sha256(table_path.read_bytes()).hexdigest()}
+                  "tools_json_sha256": hashlib.sha256(table_path.read_bytes()).hexdigest(), **affirmed}
         PREFLIGHT.update(notes)
         os.environ["GAN_TOOLS_TABLE"] = str(table_path)
         (run_dir / "preflight.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
@@ -1007,6 +1011,8 @@ def run_spec(a: argparse.Namespace, spec_dir: Path, spec: Path) -> int:
     py = sys.executable
     try:
         edit = edit_spec.read(spec)
+        if (spec_dir / "tools.json").is_file():
+            tools_affirm.check(spec_dir)   # before anything in the run folder changes
     except (OSError, ValueError) as exc:
         print(f"REFUSED: {exc}", file=sys.stderr)
         return 2
@@ -1101,7 +1107,11 @@ def run_spec(a: argparse.Namespace, spec_dir: Path, spec: Path) -> int:
             print(f"REFUSED: {exc}", file=sys.stderr)
             return 2
     if (spec_dir / "tools.json").is_file() or os.environ.get("GAN_SCANNERS") == "1":
-        preflight(spec_text, project, ctx, run_dir)
+        try:
+            preflight(spec_text, project, ctx, run_dir)
+        except tools_affirm.Refused as exc:
+            print(f"REFUSED: {exc}", file=sys.stderr)
+            return 2
     if (spec_dir / "tools.json").is_file():
         conflict = table_config_conflict(spec_dir / "tools.json")
         if conflict:

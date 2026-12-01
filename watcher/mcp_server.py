@@ -60,6 +60,25 @@ def call(name, args):
         return f"the universal watcher is not running ({e}); start watcher\\start-universal-watcher.cmd"
 
 
+PLANNER_RESEARCH = ("Queue a research question about a failed job, named fail-<job>-<n> (n = 1 or 2, at most two per job). "
+                    "The job needs a STOPPED marker or a run whose rounds.json verdict is not PASS. The text may hold the spec, "
+                    "the failure category, failing test names and exception messages; never a test body or expected values. "
+                    "The map lands in research/runs/fail-<job>-<n>-<stamp>/map.md; pass a short note through affirm_tools.")
+
+
+def planner_refusal(name, args):
+    """The planning-only Overseer's limits on submit_check and submit_research; None if allowed."""
+    if name == "submit_check" and args.get("job") not in PLANNER_CHECKS:
+        return f"The Overseer may queue only {', '.join(sorted(PLANNER_CHECKS))}."
+    if name == "submit_research":
+        import research_gate
+        try:
+            research_gate.check(args.get("name", ""), args.get("text", ""))
+        except ValueError as error:
+            return f"refused: {error}"
+    return None
+
+
 def tool_list(available):
     out = []
     for name, (desc, params, _, _) in available.items():
@@ -78,7 +97,9 @@ def main():
     options = parser.parse_args()
     available = {name: tool for name, tool in TOOLS.items()
                  if not (options.read_only or options.planner) or tool[2] == "GET"
-                 or (options.planner and name in ("submit_check", "save_schedule"))}
+                 or (options.planner and name in ("submit_check", "save_schedule", "submit_research"))}
+    if options.planner:  # 2026-12-01: research on failure only (research_gate.py)
+        available["submit_research"] = (PLANNER_RESEARCH,) + TOOLS["submit_research"][1:]
     for line in sys.stdin:
         try:
             req = json.loads(line)
@@ -93,9 +114,9 @@ def main():
         elif method == "tools/call":
             p = req.get("params", {})
             name = p.get("name")
-            if options.planner and name == "submit_check" and (p.get("arguments") or {}).get("job") not in PLANNER_CHECKS:
-                result = {"isError": True, "content": [{"type": "text", "text":
-                          f"The Overseer may queue only {', '.join(sorted(PLANNER_CHECKS))}."}]}
+            refusal = planner_refusal(name, p.get("arguments") or {}) if options.planner else None
+            if refusal:
+                result = {"isError": True, "content": [{"type": "text", "text": refusal}]}
             elif name not in available:
                 result = {"isError": True, "content": [{"type": "text", "text": f"Tool unavailable: {name}"}]}
             else:

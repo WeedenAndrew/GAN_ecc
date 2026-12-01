@@ -58,8 +58,6 @@ function Get-OverviewLines {
         $script:cacheLine
         $script:vmLine
         ''
-        $d.journal | ForEach-Object { $_ -replace '\[\[|\]\]', '' }
-        ''
         foreach ($provider in $d.quotas) {
             foreach ($window in $provider.windows) {
                 if ($window.resets_at) {
@@ -138,10 +136,12 @@ try {
         if ($cacheProc -and $cacheProc.HasExited) {
             $state = if ($cacheProc.ExitCode -eq 0) { 'up' } else { 'DOWN' }
             $script:cacheLine = "Research cache | $state | checked $((Get-Date).ToString('h:mm tt'))"
+            try { Set-Content -LiteralPath (Join-Path $PSScriptRoot 'state\cache-last-check.txt') -Value "$((Get-Date).ToString('yyyy-MM-dd HH:mm:ss')) $script:cacheLine" -Encoding utf8 } catch { }
             $cacheProc = $null
         } elseif ($cacheProc -and ($now - $cacheStarted).TotalSeconds -gt 20) {
             try { $cacheProc.Kill() } catch {}
             $script:cacheLine = "Research cache | DOWN (no answer in 20 s) | checked $((Get-Date).ToString('h:mm tt'))"
+            try { Set-Content -LiteralPath (Join-Path $PSScriptRoot 'state\cache-last-check.txt') -Value "$((Get-Date).ToString('yyyy-MM-dd HH:mm:ss')) $script:cacheLine" -Encoding utf8 } catch { }
             $cacheProc = $null
         }
         if ($vmProc -and $vmProc.HasExited) {
@@ -172,6 +172,7 @@ try {
                 $cacheStarted = $now
             } catch {
                 $script:cacheLine = 'Research cache | DOWN (ping could not start)'
+                try { Set-Content -LiteralPath (Join-Path $PSScriptRoot 'state\cache-last-check.txt') -Value "$((Get-Date).ToString('yyyy-MM-dd HH:mm:ss')) $script:cacheLine" -Encoding utf8 } catch { }
             }
             $nextCache = $now.AddMinutes(1)
         }

@@ -29,7 +29,7 @@ Jobs run one at a time. The drills take 25–45 minutes and need Docker Desktop.
 | ifc-unit | venv pytest `harness/test_ifc_check.py harness/test_spec_check.py -q` |
 | ifc-loop | `harness/test-ifc-loop.sh` |
 | drill-rounds | `harness/drill-rounds.sh` (with `-k <filter>` if given) |
-| tools-scan | `harness/scanners.py harness/specs/<filter>/spec.md --write-table harness/specs/<filter>/tools.json` |
+| tools-scan | `harness/scanners.py harness/specs/<filter>/spec.md --write-candidates harness/specs/<filter>/tools.candidates.json` (2026-12-01: candidates only; the Overseer's `affirm_tools` writes `tools.json`) |
 | spec-check | `harness/spec_check.py --spec harness/specs/<filter>/spec.md`, then refresh that spec's `gan-pins` entry |
 | spec-hashes | `sha256sum spec.md intake.md tools.json` in the spec folder (missing files omitted; exit 0), then refresh that spec's `gan-pins` entry |
 | pins-refresh | `harness/pins.py --all`: refresh every spec folder in `gan-pins`; no filter |
@@ -47,8 +47,8 @@ after their existing work. Their existing output and exit code are preserved;
 a refresh failure adds exactly one `WARNING:` line. `pins-refresh` may write
 only `gan-pins`; `symbols-index` writes only `gan-symbols`.
 These cache additions write no other namespace,
-file or repository. Existing check result logs and tools-scan's existing
-`tools.json` output retain their established behavior.
+file or repository. Existing check result logs retain their established
+behavior; tools-scan writes `tools.candidates.json` instead of `tools.json`.
 
 `gan-pins` keys are folder names under `harness/specs`. Each value has UTC
 `at`, the repository's `head` commit id, and `files` with the following worked

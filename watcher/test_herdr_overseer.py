@@ -85,3 +85,49 @@ class GateTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+import pytest  # noqa: E402
+
+ov = run
+
+
+# 2026-12-01 (job prefill-and-reopen): Claude was killed at the 1:16 AM usage limit and left the pane's console
+# in raw mode with encoded keys; the standby prompt then ignored every Enter until a bare LF was sent.
+class FakeConsole:
+    def __init__(self, mode):
+        self.mode, self.set = mode, []
+
+    def GetStdHandle(self, n):
+        return 7
+
+    def GetConsoleMode(self, handle, ref):
+        ref._obj.value = self.mode
+        return 1
+
+    def SetConsoleMode(self, handle, mode):
+        self.set.append(mode)
+        self.mode = mode
+        return 1
+
+
+def test_restore_terminal_turns_line_input_echo_back_on_and_plain_keys():
+    import io
+    out, console = io.StringIO(), FakeConsole(0x0001 | 0x0200)      # raw: no line, no echo, VT input
+    assert ov.restore_terminal(out, console) == 0x0007
+    assert console.set == [0x0007]
+    assert "\x1b[<10u" in out.getvalue() and "\x1b[?9001l" in out.getvalue() and "\x1b[>4;0m" in out.getvalue()
+
+
+def test_restore_terminal_leaves_a_cooked_console_alone():
+    import io
+    console = FakeConsole(0x01E7)
+    assert ov.restore_terminal(io.StringIO(), console) == 0x01E7 and console.set == []
+
+
+@pytest.mark.parametrize("raw, answer", [
+    ("", ""), ("\x1b[13u", ""), ("\x1b[13;28;13;1;0;1_\x1b[13;28;13;0;0;1_", ""), ("\r\r", ""),
+    (" Q ", "q"), ("\x1b[113uq", "q"), ("plan it", "plan it"),
+])
+def test_an_encoded_enter_at_standby_is_enter(raw, answer):
+    assert ov.standby_answer(raw) == answer

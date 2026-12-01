@@ -52,10 +52,22 @@ def switch(now=time.time, sleep=time.sleep):
     current = active.get("provider")
     shared = panes.get("auto")      # one "Overseer" pane carrying both providers
     if shared:
-        target = other(current or ov.read_state("overseer-next").get("provider") or "codex")
+        # A herdr restart can renumber panes: follow the "Overseer" label, not a remembered id.
+        shared = ov.resolve_pane(shared, ov.SHARED_LABEL)
+        if not shared:
+            notify("Overseer switch refused", "No pane is labelled Overseer; run start-gan.cmd.")
+            return 2
         panes = {"codex": shared, "claude": shared}
+    if current:
+        target = other(current)
     else:
-        target = other(current or active.get("last") or "claude")
+        # Nothing open: this is a reopen, not a switch (2026-12-01). Open the last provider if it has
+        # usage, else the other; never flip blindly onto one that is out.
+        preferred = active.get("last") or ov.read_state("overseer-next").get("provider") or "claude"
+        target = ov.pick_provider(preferred if preferred in ov.PANE_LABELS else "claude")
+        if target is None:
+            notify("Overseer reopen refused", "Codex and Claude Code are both out of usage.")
+            return 2
     if target not in panes:
         notify("Overseer switch refused", f"No {ov.PANE_LABELS[target]} pane has registered; open it once.")
         return 2

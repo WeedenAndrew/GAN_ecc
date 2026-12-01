@@ -21,7 +21,10 @@ Worked example:
   }
 }
 The note is copied verbatim into that role's prompt. Run `checks/watch.sh` with `job: tools-scan`
-and `filter: <spec-folder>` to write the table.
+and `filter: <spec-folder>` to write the candidates, harness/specs/<name>/tools.candidates.json:
+the same shape, plus "candidates": true and each item's score and reason (skills also carry their
+body). tools.json itself is written only by the Overseer's affirm_tools (harness/tools_affirm.py),
+which keeps the affirmed subset; rounds.py refuses a non-empty tools.json it did not affirm.
 
     python harness/scanners.py SPEC [--project DIR] [--online] [--json]
 
@@ -288,24 +291,34 @@ def make_table(spec_path: Path, out: Path, project: Path | None = None, use_onli
     excluded_skills = sorted(s["name"] for s in inventory if is_tool_discovery_skill(s))
     skills = {s["name"]: s for s in inventory if not is_tool_discovery_skill(s)}
     servers = {m["name"]: m for m in inventory_mcp(project)}
+    scores = {s["name"]: s["score"] for s in record["skills"]} | {m["name"]: m["score"] for m in record["mcp"]}
     roles = {}
     for role in ("builder", "tester"):
         names = [n for n in record["roles"][role] if n not in excluded_skills]
         skill_names = [n for n in names if n in skills]
-        mcp_names = ([n for n in names if n in servers] if role == "builder" else
-                     [m["name"] for m in rank(list(servers.values()),
-                                              clean_query(spec_query(spec_text) + " testing validation"), min_terms=1)])
+        if role == "builder":
+            mcp_names = [n for n in names if n in servers]
+        else:
+            ranked = rank(list(servers.values()), clean_query(spec_query(spec_text) + " testing validation"), min_terms=1)
+            mcp_names = [m["name"] for m in ranked]
+            scores |= {m["name"]: m["score"] for m in ranked}
         role_skills = [skills[n] for n in skill_names]
         role_servers = [servers[n] for n in mcp_names]
         role_note = _note(role, role_skills, role_servers)
+        # Candidates (2026-12-01): score and reason per item, and each skill's body within the budget,
+        # so the Overseer's affirm_tools can rebuild the note for the subset it affirms.
         roles[role] = {
-            "skills": [{"name": n, "why": skills[n]["description"] or f"Ranked as relevant to {spec_path.parent.name}."}
+            "skills": [{"name": n, "why": skills[n]["description"] or f"Ranked as relevant to {spec_path.parent.name}.",
+                        "score": scores.get(n, 0.0), "reason": f"BM25 over name and description against the spec ({role} pool)",
+                        "body": skills[n]["body"][:BODY_BUDGET]}
                        for n in skill_names],
             "mcp_servers": [{"name": n, "config": servers[n]["config"],
-                             "why": servers[n]["description"]} for n in mcp_names],
+                             "why": servers[n]["description"], "score": scores.get(n, 0.0),
+                             "reason": ("ranked against the spec" if scores.get(n) else
+                                        "the spec language's own tooling server")} for n in mcp_names],
             "note": role_note,
         }
-    table = {"version": 1, "generated_by": {"scanner": "scanners.py", "version": SCANNER_VERSION,
+    table = {"version": 1, "candidates": True, "generated_by": {"scanner": "scanners.py", "version": SCANNER_VERSION,
              "inputs": {"spec": spec_path.name, "spec_sha256": hashlib.sha256(spec_path.read_bytes()).hexdigest(),
                         "online": bool(use_online), "project": str(project) if project else None},
              "excluded_skills": [{"name": n, "reason": TOOL_DISCOVERY_REASON} for n in excluded_skills]},
@@ -320,10 +333,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--project", type=Path)
     ap.add_argument("--online", action="store_true")
     ap.add_argument("--json", action="store_true")
-    ap.add_argument("--write-table", type=Path, help="write the role-separated tools table to this path")
+    ap.add_argument("--write-candidates", type=Path,
+                    help="write the role-separated candidates (tools.candidates.json) to this path; "
+                         "tools.json is written only by the Overseer's affirm_tools")
     a = ap.parse_args(argv)
-    if a.write_table:
-        make_table(a.spec, a.write_table, a.project, a.online or os.environ.get("GAN_SCANNERS_ONLINE") == "1")
+    if a.write_candidates:
+        if a.write_candidates.name == "tools.json":
+            ap.error("tools.json is written only by affirm_tools; write tools.candidates.json")
+        make_table(a.spec, a.write_candidates, a.project, a.online or os.environ.get("GAN_SCANNERS_ONLINE") == "1")
         return 0
     r = scan(a.spec.read_text(encoding="utf-8"), a.project, a.online or os.environ.get("GAN_SCANNERS_ONLINE") == "1")
     if a.json:

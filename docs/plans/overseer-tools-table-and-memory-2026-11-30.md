@@ -21,3 +21,10 @@ Andrew 1:24 AM: "only the overseer is to run the mcp search and skill search for
 
 ## Order
 Build 1 and 2 as one signed job after fantasy-scanners-arm-2 reports. Andrew signs the plan first.
+
+## Affirmation (2026-12-01, job overseer-cold-save-restart)
+Andrew 12:51 AM: "ensure that gated tool usage is affirmed by passthrough from the overseer to the builder and descriminator, based on what might help them based on their task".
+- `tools-scan` now writes `harness/specs/<spec>/tools.candidates.json` (same shape, plus each item's score and reason) and no longer writes `tools.json`.
+- The Overseer reads the candidates and calls gan-staging's `affirm_tools(spec, builder, tester)`, each item `{name, why}` with a why of at most 200 chars naming the part of the spec or task it helps. It writes `tools.json` with that subset only, plus `affirmed_by: "overseer"`, `affirmed_at` and the candidates file's sha256. It refuses non-candidates, an empty why, tool-finding skills, and any filesystem, shell or git server or config naming a run, impl or tests path.
+- `rounds.py` refuses a non-empty `tools.json` that is not affirmed, or whose candidates sha no longer matches; an empty table needs no affirmation. `preflight.json` records `affirmed_by` and `affirmed_at`. Each role still gets only its own table, and `spec-hashes` still pins `tools.json`, so the signed job covers the affirmed table.
+- Optional per-role research notes (`builder_note` / `tester_note`, at most 1,500 chars with sources, from a `fail-<job>-<n>` research run) ride in the same table and are recorded with their run folder.

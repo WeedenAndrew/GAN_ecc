@@ -151,6 +151,8 @@ watcher schedule and job approval flow continue independently.
 
 After opening the session, start all three panes with `watcher\start-gan-panes.cmd` (a herdr restart on Windows brings back the layout but not the programs). The single Overseer pane carries both providers: Ctrl+Alt+O switches between Codex and Claude Code, saving the end of the old chat to `state/overseer-switch.md` for the new one.
 
+`watcher\restart-overseer.cmd` is the established Overseer-only restart (same provider, idle chat at an empty prompt only, `--dry-run` to preview), and a signed Claude-lane job may run it.
+
 **Startup (2026-11-29):** double-click `start-gan.cmd` in the repo root. It starts the research cache, syncs the Overseer harness, then the Watcher, Overview and Overseer panes, and attaches. The Overview shows a once-a-minute research cache ping under the watcher line.
 
 ### Overseer harness memory
@@ -200,3 +202,69 @@ this planning map. The Claude launcher permits all three read-only memory tools.
 Restart/reconnect `gan-memory`, `gan-watcher`, the checks watcher, and the Claude
 Overseer pane as applicable to load the tools/allowances. No process was
 restarted by this build.
+
+**Cold save, affirmed tools, research on failure (2026-12-01).** When the sweep in
+`sync_overseer_harness.py` (or a read) evicts a `gan-lookup` entry from the 7-day
+window, `lookup_cache.ColdStore` first writes it to the `gan-lookup-cold` namespace
+(no TTL, one record per content sha256): the harness files and component index,
+`skills()`, pins, day counters and rotated PICKUP sections keep their value
+(gzip+base64); other pages keep a pointer (path, sha256, git HEAD). The native TTL
+is now the window plus `GAN_COLD_GRACE_DAYS` (7), so the cold-saving pass evicts
+first. Cache down: records go to `state/cold/cold-YYYY-MM.jsonl.gz` and the next
+sweep uploads them (sent shas listed in `<file>.uploaded`). Past `GAN_COLD_MAX_MB`
+(200) the oldest values become pointers and `lookup_stats()["cold"]` says so. The
+Overseer reads them with gan-memory's read-only `cold_index()` / `cold_get()`.
+`tools-scan` now writes `tools.candidates.json`; the Overseer's gan-staging
+`affirm_tools` writes `tools.json` (affirmed subset, `affirmed_by`, `affirmed_at`,
+candidates sha256, optional per-role research note), and `rounds.py` refuses a
+non-empty table that is not affirmed against the current candidates
+(`harness/tools_affirm.py`). `mcp_server.py --planner` allows `submit_research`
+only as `fail-<job>-<1|2>` for a STOPPED job or a non-PASS run, and refuses test
+bodies (`research_gate.py`).
+
+**Solution memory, the second-run rule, the limit wait (2026-12-01, job
+overseer-cold-save-restart-2).** gan-staging's `save_solution(job, problem,
+solution, sources)` is refused unless the job or a `<job>-fix-N` has a DONE marker
+and refuses test bodies (the `research_gate.py` check). It cuts the solution into
+~800-char chunks (sha256 each, reassembling exactly), indexed by failure category,
+exception types, spec name and libraries, into the `gan-solutions` namespace: the
+same 7-day sliding window, and the sweep cold-saves them by value into
+`gan-lookup-cold` before evicting (`watcher/solution_memory.py`). gan-memory's
+read-only `find_solution(query, k=3)` ranks them with `research/chunk_search.py`
+BM25, L2 then cold, at most 4,000 chars. The second run's path forward is written
+with gan-staging's `write_path_forward(job, text)`: `path-forward.md` in that
+existing job folder only, at most 6,000 chars, never a job file. AGENTS.md's Job
+events give the order: a clear fix now, else `find_solution`, else `fail-<job>-1`;
+on `<job>-fix-1` STOPPED the same, then `fail-<job>-2` and `path-forward.md`; after
+fix-2 hand back to Andrew; `save_solution` on any DONE that followed a fix.
+`universal.py` now reads "You've hit your 5-hour limit · resets 1:50am" as a wait
+until that local time (today or tomorrow) and retries the same job instead of
+parking it; it takes effect at the next herd restart.
+
+**Cache snapshot (2026-12-01).** `watcher/cache_snapshot.py` copies the cache, reads only, into `state/cache-snapshot/` (it may be stale; `index.json` has the time and up/down): after each sync, after `save_solution` or a fresh `gan-memory` build (once those MCP processes restart), or by hand with `py watcher\cache_snapshot.py`.
+
+**3-day prefill, Overseer reopen, Watcher refresh (2026-12-01, job prefill-and-reopen).**
+`watcher/cache_prefill.py` warms L2 (`gan-lookup`, and `gan-solutions`) with the last `GAN_PREFILL_DAYS` (3)
+days: always `harness()` and `skills()`; every entry read in the window; `pins(spec)` for specs named by jobs
+staged or run there (handoff files and markers, `approved-jobs.txt` dates); solutions saved or found there; cold
+records evicted and used there (rebuilt from source; solution chunks restored by value). Order: always, then job
+pins, then (1 + that day's reads in `stats/<day>`) x recency; capped at `GAN_PREFILL_MAX_KB` (512). An entry
+whose source sha changed is rebuilt from source; one still current is left alone. Prefill writes keep each
+entry's real `last_used` and move no hit counter; rebuilds add to that day's `l3_builds` (field `prefill`). The
+summary is `stats/prefill`, shown as `lookup_stats()["prefill"]` (when, keys, bytes). `sync_overseer_harness.py`
+launches it in its own process after the sweep, and that process takes the snapshot when it is done
+(`start_gan_panes` allows the sync 30 s; with the cache answering in ~6 s per call a prefill takes about a minute).
+gan-memory fills L1 from those keys when it starts. By hand: `py watcher\cache_prefill.py`.
+
+Reopening the Overseer: Ctrl+Alt+O with no chat open now reopens `last` (or the other provider if `last` is out
+of usage) instead of flipping, and the standby prompt offers a provider that has usage. Panes are found by their
+herdr label (Overseer, Overview, Watcher), not a remembered id; `start-gan.cmd` creates and labels an Overview
+pane if none exists. After a chat ends, `herdr_overseer.py` restores the pane's console (line input, echo) and
+switches off the key encodings a killed client leaves on (a Claude chat killed at a usage limit left the standby
+prompt ignoring Enter). That fix loads the next time the Overseer launcher starts in its pane.
+
+The Claude lane also files DONE when the job's `report.md` ends with the line `PART RESULT: DONE` (unless its
+final message says `RESULT: STOPPED`). `watcher\refresh-watcher.cmd [--dry-run] [--after JOB]` restarts only the
+Watcher pane's universal watcher, the way `start_gan_panes.py` starts it; it refuses while a lane is busy or a
+READY job is open, and logs to `state/refresh-watcher.log`. A job may launch `--after <itself>` detached as its
+last step (it waits up to 30 min for the job's DONE/STOPPED and an idle Claude lane).
