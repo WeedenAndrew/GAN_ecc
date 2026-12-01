@@ -343,9 +343,34 @@ def test_sync_launches_the_prefill_then_snapshot_last(monkeypatch, fails, prefil
     monkeypatch.setattr(writer, "sweep", lambda: steps.append("sweep"))
     monkeypatch.setattr(cache_prefill, "launch", prefill)
     monkeypatch.setattr(writer.cache_snapshot, "launch", lambda: steps.append("snapshot"))
-    assert writer.main() == (1 if fails else 0)
+    monkeypatch.setattr(writer, "launch_sweep", writer.after_sync)   # the detached step, run inline
+    assert writer.main([]) == (1 if fails else 0)
     last = "prefill+snapshot" if prefill_launches else "snapshot"
-    assert steps == (["sync", last] if fails else ["sync", "sweep", last])
+    # 2026-12-01: the sweep now always follows (in its own process), also after a failed sync.
+    assert steps == ["sync", "sweep", last]
+
+
+def test_sync_calls_get_the_raised_timeout_and_sweep_runs_detached(monkeypatch):
+    seen, launched = [], []
+    monkeypatch.delenv("CACHE_TIMEOUT", raising=False)
+    if not hasattr(writer.cache_helper, "CALL_TIMEOUT"):
+        import contextvars
+        monkeypatch.setattr(writer.cache_helper, "CALL_TIMEOUT", contextvars.ContextVar("t", default=5.0), raising=False)
+    monkeypatch.setattr(writer, "sync", lambda: seen.append(writer.cache_helper.CALL_TIMEOUT.get()))
+    monkeypatch.setattr(writer, "launch_sweep", lambda: launched.append(True))
+    assert writer.main([]) == 0
+    assert seen == [writer.SYNC_TIMEOUT] and writer.SYNC_TIMEOUT >= 20 and launched == [True]
+    assert writer.cache_helper.CALL_TIMEOUT.get() != writer.SYNC_TIMEOUT or writer.SYNC_TIMEOUT == 5.0
+
+
+def test_failed_sweep_launch_runs_it_inline(monkeypatch):
+    steps = []
+    monkeypatch.setattr(writer, "sync", lambda: steps.append("sync"))
+    def boom():
+        raise OSError("no process")
+    monkeypatch.setattr(writer, "launch_sweep", boom)
+    monkeypatch.setattr(writer, "after_sync", lambda: steps.append("inline"))
+    assert writer.main([]) == 0 and steps == ["sync", "inline"]
 
 
 def rpc(module, monkeypatch, name, arguments, times=1):

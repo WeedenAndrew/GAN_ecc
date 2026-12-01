@@ -157,7 +157,7 @@ def main():
         return 1
     sync = subprocess.run([str(WATCHER / ".venv/Scripts/python.exe"), str(WATCHER / "sync_overseer_harness.py")],
                           capture_output=True, text=True, encoding="utf-8", errors="replace",
-                          timeout=30, creationflags=NO_WINDOW)
+                          timeout=45, creationflags=NO_WINDOW)
     notify("Overseer harness " + ("synced" if sync.returncode == 0 else "sync failed"),
            sync.stdout.strip() if sync.returncode == 0 else sync.stderr[-200:])
     if sync.returncode:
