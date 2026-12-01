@@ -61,6 +61,14 @@ Plan and stage one Codex job, `showcase-cleanup` (gpt-6.1-sol), in two parts. Yo
 
 - Andrew 10:51 AM: "switch all applicable sol applications to 6.2 Sol". Codex jobs now use `model` gpt-6.2-sol (it is on the handoff allowlist and runs on the newer CLI). The "use gpt-6.1-sol" lesson above now reads gpt-6.2-sol. A fix keeps its parent's model (sign_fix).
 - Research planner and overview are on gpt-6.2-sol in research/models.sh. models.local.sh has been moved to _to_delete/sol-62-20261130/.
-- Plan docs/plans/overseer-slim-2026-11-30.md is a DRAFT. Stage nothing for it until Andrew signs the plan.
+- Plan docs/plans/overseer-slim-2026-11-30.md was signed and built by job `overseer-slim` (DONE 2026-11-30).
 
 - Andrew 30 Nov 1:26 PM: "no more Gan runs for now until the 3rd". No staging or signing before Dec 3 unless he asks.
+
+## Update 2026-12-01
+- `overseer-skills-kv-cache` DONE: skills()/skill()/lookup_stats() and the L1/L2/L3 lookup cache.
+- `overseer-cold-save-restart-2`: Parts 1-3, 5, 6 done (cold store, affirm_tools, submit_research gate, solution memory, find_solution, write_path_forward, sign_fix order, 5-hour-limit wait). Part 4 (restart) refused: no Overseer chat was open.
+- `cache-snapshot`: work done (report `PART RESULT: DONE`, exit 0), but the watcher parked it STOPPED: its final chat message lacked the `PART RESULT` line.
+- `overseer-find-and-fit`: fit-check skill added; `--plugin-dir` left for Andrew.
+- `overseer-slim-cleanup`: fixed the fit-check rows; see research/handoffs/overseer-slim-cleanup/report.md.
+- Job-writing lesson (`cache-snapshot`): a job's last chat message must end with the `PART RESULT:` line, not only report.md.

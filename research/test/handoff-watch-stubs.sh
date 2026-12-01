@@ -6,6 +6,7 @@ ROOT="$(mktemp -d)"; trap 'rm -rf "$ROOT"' EXIT
 mkdir -p "$ROOT/research/handoffs" "$ROOT/bin"; cp "$R/handoff-watch.sh" "$ROOT/research/"
 cat > "$ROOT/bin/codex" <<'STUB'
 #!/usr/bin/env bash
+echo "${STUB_CLI:-base}" >> "$STUB_LOG.cli"
 out=""; while [ $# -gt 0 ]; do [ "$1" = -o ] && { out=$2; shift; }; [ "$1" = --sandbox ] && echo "sandbox=$2" >> "$STUB_LOG.sb"; [ "$1" = -m ] && echo "model=$2" >> "$STUB_LOG.m"; shift; done
 in="$(cat)"; part="$(printf '%s' "$in" | sed -n 's/^## \(Part [0-9]*\).*/\1/p' | head -1)"
 echo "$part" >> "$STUB_LOG"
@@ -71,4 +72,25 @@ mkjob j14; echo gpt-6-luna > "$H/j14/model"; approve j14; echo gpt-6-astra > "$H
 check "changing the model after approval is refused" bash -c "[ ! -s $STUB_LOG ] && grep -q \"not approved\" $H/j14/STOPPED"
 mkjob j15; echo gpt-9-mega > "$H/j15/model"; approve j15; touch "$H/j15/READY"; : > "$STUB_LOG"; bash "$W" --once > /dev/null 2>&1
 check "a model off the allowlist is parked, no call" bash -c "[ ! -s $STUB_LOG ] && grep -q allowlist $H/j15/STOPPED"
+echo "9 — gpt-6.2-sol runs on the newer CLI; models.sh falls back to 6.1 without it"
+CLI62_REL="runs/_tools/codex-cli-0.172.0/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe"
+CLI62="$ROOT/research/$CLI62_REL"; mkdir -p "$(dirname "$CLI62")"
+printf '#!/usr/bin/env bash\nSTUB_CLI=newer exec "$STUB_BASE" "$@"\n' > "$CLI62"; chmod +x "$CLI62"
+# Without CODEX_BIN the watcher asks npm, then PATH, for codex: both are stand-ins, never the real CLI.
+printf '#!/usr/bin/env bash\nexit 1\n' > "$ROOT/bin/npm"; chmod +x "$ROOT/bin/npm"
+export STUB_BASE="$ROOT/bin/codex"
+nobin() { env -u CODEX_BIN PATH="$ROOT/bin:$PATH" bash "$W" --once > /dev/null 2>&1; }
+calls() { [ "$(tr '\n' ' ' < "$STUB_LOG.$1")" = "$2" ]; }
+: > "$STUB_LOG.cli"; : > "$STUB_LOG.m"; mkjob j16; echo gpt-6.2-sol > "$H/j16/model"; approve j16; touch "$H/j16/READY"; nobin
+check "a gpt-6.2-sol job runs every part on the newer CLI" calls cli "newer newer newer "
+check "  with model gpt-6.2-sol, to DONE" bash -c "[ \"\$(grep -cx model=gpt-6.2-sol $STUB_LOG.m)\" = 3 ] && [ -e $H/j16/DONE ]"
+: > "$STUB_LOG.cli"; mkjob j17; echo gpt-6.1-sol > "$H/j17/model"; approve j17; touch "$H/j17/READY"; nobin
+check "a gpt-6.1-sol job stays on the usual codex" calls cli "base base base "
+: > "$STUB_LOG.cli"; mkjob j18; echo gpt-6.2-sol > "$H/j18/model"; approve j18; touch "$H/j18/READY"; bash "$W" --once > /dev/null 2>&1
+check "a given CODEX_BIN is used even for gpt-6.2-sol" calls cli "base base base "
+mkdir -p "$ROOT/no62/research"; cp "$R/models.sh" "$ROOT/research/"; cp "$R/models.sh" "$ROOT/no62/research/"
+pins() { env -u CODEX_BIN "${@:2}" bash -c '. "$1"; printf "%s %s %s" "$PLANNER_MODEL" "$SYNTH_A_MODEL" "${CODEX_BIN:-none}"' _ "$1"; }
+check "models.sh with the newer CLI: 6.2 pins on it" [ "$(pins "$ROOT/research/models.sh")" = "gpt-6.2-sol gpt-6.2-sol $CLI62" ]
+check "models.sh without it: both pins fall back to 6.1" [ "$(pins "$ROOT/no62/research/models.sh")" = "gpt-6.1-sol gpt-6.1-sol none" ]
+check "models.sh without it, CODEX_BIN given: pins stay 6.2" [ "$(pins "$ROOT/no62/research/models.sh" CODEX_BIN=given)" = "gpt-6.2-sol gpt-6.2-sol given" ]
 echo; echo "RESULT: $PASS passed, $FAIL failed"; [ "$FAIL" = 0 ]

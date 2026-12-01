@@ -44,6 +44,7 @@ $instructions = [IO.File]::ReadAllText($rules)
 # 2026-11-30 9:10 PM, Andrew: "curate a cleanup skill to ensure the implemented code fits": Skill added
 # for fit-check. --restricted still hides .claude/skills from it, so the pane Reads the SKILL.md instead
 # (see AGENTS.md). No --plugin-dir: plugin hooks run even under --restricted. Never add Write, Edit or Bash.
+# --allowedTools, 2026-12-01: skills, skill, lookup_stats from job overseer-skills-kv-cache (Andrew 12:17 AM: "open only the overseer access to the skills map and list"); cold_index, cold_get, find_solution from job overseer-cold-save-restart-2 and the run it finished (Andrew 12:45 AM to 1:02 AM: "ensure that it establishes a cold save of important context upon offload of the week", "establish as well that if it finds a good solution it chunks it and feeds it through the kv cache for quick retrieval").
 $arguments = @('--model', 'opus', '--effort', 'high', '--restricted',
     '--permission-mode', 'manual', '--tools', 'Read,Grep,Glob,Skill',
     '--allowedTools', 'mcp__gan-memory__harness', 'mcp__gan-memory__harness_section', 'mcp__gan-memory__pins', 'mcp__gan-memory__symbols', 'mcp__gan-memory__skills', 'mcp__gan-memory__skill', 'mcp__gan-memory__lookup_stats', 'mcp__gan-memory__cold_index', 'mcp__gan-memory__cold_get', 'mcp__gan-memory__find_solution', 'mcp__gan-approvals__sign_fix',

@@ -1,4 +1,4 @@
-# Slim the Overseer: a small harness() and a short PICKUP (2026-11-30) — DRAFT, for Andrew to sign
+# Slim the Overseer: a small harness() and a short PICKUP (2026-11-30) — SIGNED 2026-11-30, built by job `overseer-slim` (DONE)
 
 Andrew 10:51 AM: "lets focus on slimming the overseer next but establish it as a plan".
 
@@ -37,7 +37,7 @@ PICKUP.md is 9,186 chars and keeps growing, because every session appends to it 
 2. **`harness_section(name, offset=0, max_chars=8000)`** returns one component, or `jobs`, in full and in pages. The Overseer asks for a section only when a plan touches it.
 3. **References instead of copied code.** Where a component today pastes function bodies, it keeps `path:line` and a sha. The Overseer has Read and Grep for the code itself. The sha of each component is computed on the full content, as now, so skew detection and pins keep working.
 4. **`sync_overseer_harness.py`** writes the full value, as today, plus the index. Older cache entries fall back to building the index from disk.
-5. **PICKUP rotation.** A new `watcher/pickup_rotate.py`, run by the sync, moves sections marked `Status: done` (or older than 3 days with no open line) into `herdr-overseer/PICKUP-archive.md`. The Overseer reads the archive only when asked. One time, the job tags today's finished sections, which Andrew reviews in the diff.
+5. **PICKUP rotation.** A new `watcher/pickup_rotate.py`, run by the sync, moves sections marked `Status: done` (or older than 3 days with no open line) into `herdr-overseer/PICKUP-archive.md`. The Overseer reads the archive only when asked. One time, the job tags today's finished sections, which Andrew reviews in the diff. **Amended 2026-12-01:** rotation was built manual (job `overseer-slim`): it is run by hand, the sync does not call it, and only `Status: done` sections move (no 3-day rule).
 6. **AGENTS.md** keeps its rules, adding one line: "call harness() for the index; harness_section() only for what the plan touches".
 
 ## Job (after signing)
@@ -52,7 +52,7 @@ One Codex job, `overseer-slim`: model `gpt-6.2-sol`, workspace-write, in two par
     - component sha values are unchanged;
     - the fallback still works with no cache.
 - **Part 2: PICKUP rotation.**
-  - **Code:** `pickup_rotate.py`, called by the sync.
+  - **Code:** `pickup_rotate.py`, run by hand (amended 2026-12-01: built manual by job `overseer-slim`; the sync does not call it).
   - **Tests:** the rotation moves only finished sections, never loses a line (archive plus PICKUP equal the old PICKUP), and is idempotent.
   - **One time:** today's finished sections get tagged.
 - **Gates, before and after each part:**
@@ -77,4 +77,4 @@ One Codex job, `overseer-slim`: model `gpt-6.2-sol`, workspace-write, in two par
 ## For Andrew to decide
 
 1. Is 8,000 chars right for the default `harness()`, or should it be smaller, such as 4,000?
-2. Should PICKUP rotate automatically through the sync, or only when the Overseer or Andrew runs it?
+2. Should PICKUP rotate automatically through the sync, or only when the Overseer or Andrew runs it? **Amended 2026-12-01:** built manual (job `overseer-slim`): only when run by hand.

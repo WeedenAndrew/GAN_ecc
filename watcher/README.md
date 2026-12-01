@@ -135,11 +135,11 @@ watcher's signed-hash check, and the existing runner's checks.
 
 ## Interactive Overseers in Herdr
 
-Open the existing Herdr session with `watcher\open-gan-herdr.cmd`. In either
+Open the existing Herdr session with `start-gan.cmd` in the repo root. In the
 Overseer pane, press Enter on standby to open a fresh native chat. Only one
-pane can hold the shared local lock. Use Ctrl+D at an empty Codex prompt or
-/exit in Claude Code to switch providers. A provider usage hold blocks only
-that provider, and the other pane can be activated as soon as the active
+Overseer chat can hold the shared local lock. Use Ctrl+D at an empty Codex prompt or
+/exit in Claude Code to close it. A provider usage hold blocks only
+that provider, and the other provider can be opened as soon as the active
 client exits.
 
 The launcher watches the Engineering Journal's `Projects/_Resume.md` WIP and
@@ -149,7 +149,7 @@ pane to standby. Task transitions wait for the chat to be idle with an empty
 prompt. Native transcripts remain in each client's history. The existing
 watcher schedule and job approval flow continue independently.
 
-After opening the session, start all three panes with `watcher\start-gan-panes.cmd` (a herdr restart on Windows brings back the layout but not the programs). The single Overseer pane carries both providers: Ctrl+Alt+O switches between Codex and Claude Code, saving the end of the old chat to `state/overseer-switch.md` for the new one.
+`start-gan.cmd` also starts all three panes through `watcher/start_gan_panes.py` (a herdr restart on Windows brings back the layout but not the programs). The single Overseer pane carries both providers: Ctrl+Alt+O switches between Codex and Claude Code, saving the end of the old chat to `state/overseer-switch.md` for the new one.
 
 `watcher\restart-overseer.cmd` is the established Overseer-only restart (same provider, idle chat at an empty prompt only, `--dry-run` to preview), and a signed Claude-lane job may run it.
 
@@ -157,7 +157,7 @@ After opening the session, start all three panes with `watcher\start-gan-panes.c
 
 ### Overseer harness memory
 
-The git files `herdr-overseer/AGENTS.md` and `herdr-overseer/PICKUP.md` are the source of truth. `start-gan.cmd` runs `watcher/sync_overseer_harness.py` into the existing `overseer-harness` cache namespace. After any session edits either file, run `watcher/.venv/Scripts/python.exe watcher/sync_overseer_harness.py` before relying on the live `harness()` MCP result. The read-only `gan-memory` MCP server returns the text, per-file SHA-256, namespace version and sync time; when the cache is empty or unreachable it returns the disk files and explains the fallback.
+The git files `herdr-overseer/AGENTS.md` and `herdr-overseer/PICKUP.md` are the source of truth. `start-gan.cmd` runs `watcher/sync_overseer_harness.py` into the existing `overseer-harness` cache namespace. After any session edits either file, run `watcher/.venv/Scripts/python.exe watcher/sync_overseer_harness.py` before relying on the live `harness()` MCP result. The read-only `gan-memory` MCP server returns per-file SHA-256, namespace version and sync time from `harness()` and the file text from `harness_section("files")`; when the cache is empty or unreachable it builds the answer from disk and explains the fallback.
 
 The same sync also builds the component map from watcher definitions, the checks
 command table and permissions, policy role scopes, round gates, model assignments
@@ -166,8 +166,14 @@ SHA-256 values retain the actual rules. Builder reports land in the job's
 `results.md` or a named report such as `BUILD-REPORT.md`; never write a builder
 report to `part-NN-report.md`, which the watcher owns.
 
-`harness()` now includes `component_map` and `current_jobs`, each with a value,
-SHA-256, sync version and UTC sync time. The job snapshot includes staged jobs,
+`harness()` is an index of at most 8,000 characters: per component a summary,
+size, SHA-256 and `path:line` sources; the `AGENTS.md` / `PICKUP.md` SHA-256 and
+version (no text); the scheduled, released, running and stopped jobs (not a stop
+that a later `-fix-N` replaces) and the last five done, each with name, lane,
+state, a 12-character hash and time; and the version and sync time.
+`harness_section(name, offset)` pages one full component, `jobs` or `files`,
+8,000 characters at a time by default (follow `next_offset`; an unknown name
+returns the valid ones). The `jobs` section includes staged jobs,
 schedule history and the watcher's lane state, with hashes, lane, run time and
 release state. `taken_at` is the snapshot time; `lane_state_at` is the heartbeat's
 own time. Saved schedule hashes and freshly computed hashes are separate fields.
@@ -198,10 +204,42 @@ snapshot. Missing/unreachable cache results include `fallback: true`, a reason
 and a disk source inventory; the reader never indexes or writes. The format,
 incremental counts and worked example are in `checks/README.md`.
 Runtime edit slices and job hash gates remain authoritative and do not consume
-this planning map. The Claude launcher permits all three read-only memory tools.
+this planning map. The Claude launcher (`start-herdr-claude.ps1` `--allowedTools`)
+pre-allows these `gan-memory` tools: `harness`, `harness_section`, `pins`,
+`symbols`, `skills`, `skill`, `lookup_stats`, `cold_index`, `cold_get` and
+`find_solution`, plus `gan-approvals`' `sign_fix`.
 Restart/reconnect `gan-memory`, `gan-watcher`, the checks watcher, and the Claude
 Overseer pane as applicable to load the tools/allowances. No process was
 restarted by this build.
+
+**Skills and the lookup cache (2026-12-01).** `skills()` lists the Overseer's
+skills (name, description, source folder, SHA-256, lines; at most 6,000 chars)
+from `herdr-overseer/.claude/skills`, `herdr-overseer/.agents/skills`, `skills/`
+and, for `grill-me` only, `.claude/skills`; the first folder holding a name wins.
+`skill(name, offset)` pages one `SKILL.md`: text only, nothing executes.
+`harness`, `harness_section`, `pins`, `symbols`, `skills` and `skill` read through
+a cascade (this process, then the `gan-lookup` namespace with a 7-day sliding
+window, then disk) and take `if_sha`, answering `{"unchanged": true}` when it
+matches. `lookup_stats()` reports hits per tier, evictions, and bytes served and
+avoided.
+
+**fit-check.** The `fit-check` skill judges a finished job's changes before the
+DONE report. Its two copies, `herdr-overseer/.agents/skills/fit-check/SKILL.md`
+and `herdr-overseer/.claude/skills/fit-check/SKILL.md`, are identical; keep them
+so. `--restricted` hides project skills from the Claude pane's `Skill` tool, so
+the pane reads the file's text instead: `AGENTS.md` says to load it with
+gan-memory's `skill("fit-check")`, which returns the `.claude` copy.
+
+**PICKUP rotation.** `watcher/pickup_rotate.py` moves each `## ` section of
+`herdr-overseer/PICKUP.md` that has a `Status: done` line to `PICKUP-archive.md`
+and cold-saves it. Run it by hand (`py watcher\pickup_rotate.py`, `--dry-run` to
+preview), then run the sync; the sync never rotates.
+
+**Remote check.** `watcher/remote_check.py` prints `ALERT` lines (broken, or
+waiting on Andrew), `NEWS` lines (new since the last run), one `STATUS` line and a
+`SUMMARY` count, and exits 0. It reads `watcher/state` and `research/handoffs`,
+uses no network, and writes only `state/remote-check-seen.json` (by way of a
+`.tmp` file it renames). Tests: `watcher/test_remote_check.py`.
 
 **Cold save, affirmed tools, research on failure (2026-12-01).** When the sweep in
 `sync_overseer_harness.py` (or a read) evicts a `gan-lookup` entry from the 7-day
@@ -253,7 +291,7 @@ whose source sha changed is rebuilt from source; one still current is left alone
 entry's real `last_used` and move no hit counter; rebuilds add to that day's `l3_builds` (field `prefill`). The
 summary is `stats/prefill`, shown as `lookup_stats()["prefill"]` (when, keys, bytes). `sync_overseer_harness.py`
 launches it in its own process after the sweep, and that process takes the snapshot when it is done
-(`start_gan_panes` allows the sync 30 s; with the cache answering in ~6 s per call a prefill takes about a minute).
+(`start_gan_panes` allows the sync 45 s; with the cache answering in ~6 s per call a prefill takes about a minute).
 gan-memory fills L1 from those keys when it starts. By hand: `py watcher\cache_prefill.py`.
 
 Reopening the Overseer: Ctrl+Alt+O with no chat open now reopens `last` (or the other provider if `last` is out

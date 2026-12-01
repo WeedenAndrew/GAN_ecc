@@ -58,6 +58,8 @@ function Get-OverviewLines {
         $script:cacheLine
         $script:vmLine
         ''
+        # No journal lines (Active project / Next journal action). Andrew 2026-11-30 10:49 AM: "drop the next
+        # journal action and active project since it just finished both fantasy blackjack and the supposed backend for goblin-flip".
         foreach ($provider in $d.quotas) {
             foreach ($window in $provider.windows) {
                 if ($window.resets_at) {
