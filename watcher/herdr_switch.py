@@ -61,7 +61,8 @@ def switch(now=time.time, sleep=time.sleep):
     if current:
         target = other(current)
     else:
-        # Nothing open: this is a reopen, not a switch (2026-12-01). Open the last provider if it has
+        # Nothing open: this is a reopen, not a switch. Andrew 2026-12-01 2:55 AM: "establish a claude code run
+        # to refresh the watcher window and fix the failure upon reopening the overseer window". Open the last provider if it has
         # usage, else the other; never flip blindly onto one that is out.
         preferred = active.get("last") or ov.read_state("overseer-next").get("provider") or "claude"
         target = ov.pick_provider(preferred if preferred in ov.PANE_LABELS else "claude")
