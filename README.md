@@ -198,9 +198,7 @@ and reports only new failures. Details are in `research/README.md`.
 
 ![The GAN_ecc herdr workspace: the Overseer chat on the left, the Overview and Watcher panes on the right](docs/assets/herdr-overseer.png)
 
-*The Overseer has just signed `blackjack-split-table-run` with Andrew's word
-"approved"; the watcher queues it, and the Overview shows the cache, the
-gan-lab VM and both CLIs' usage.*
+*The Overseer establishes a run through a /grill-me skill and chunks the work, the watcher queues it into the loop, and the Overview shows the cache, the gan-lab VM and both CLIs' usage.*
 
 The loop is now driven from one herdr
 session, `gan-ecc`, with three panes:
