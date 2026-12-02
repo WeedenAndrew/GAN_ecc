@@ -14,3 +14,13 @@ check = ['{python}', '{adapter}/command.py', 'check']
 literals = ['{python}', '{adapter}/command.py', 'literals']
 mutants = ['{python}', '{adapter}/command.py', 'mutants']
 dead = ['{python}', '{adapter}/command.py', 'dead']
+
+[gan]
+name = "TypeScript"
+implementation = "src/feature.ts"
+test = "test/feature.test.cjs"
+test_instruction = "Use CommonJS with node:test and node:assert/strict. Require ../src/feature.ts and write uniquely named tests."
+
+[gan.files]
+"package.json" = '{"private":true,"type":"module"}'
+"tsconfig.json" = '{"compilerOptions":{"strict":true,"noEmit":true,"target":"es2022","module":"esnext","types":[],"skipLibCheck":true},"include":["src/**/*.ts"]}'

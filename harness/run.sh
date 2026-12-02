@@ -55,7 +55,17 @@ SPEC="$SPEC_DIR/spec.md"
 [[ -f "$SPEC" ]] || { echo "no spec.md in $SPEC_DIR" >&2; exit 2; }
 
 RUN_DIR="$SPEC_DIR/run"
-rm -rf "$RUN_DIR"
+LANGUAGE="$("$PYBIN" "$HERE/adapter_grade.py" lang "$SPEC")" || exit 2
+LANGUAGE="${LANGUAGE%$'\r'}"
+ADAPTER=0
+if [[ "$LANGUAGE" == dart || "$LANGUAGE" == python ]]; then
+  rm -rf "$RUN_DIR"
+else
+  ADAPTER=1
+  layout="$("$PYBIN" "$HERE/adapter_grade.py" preflight "$SPEC" "$MODE")" || exit 2
+  mapfile -t fields <<< "$(printf '%s\n' "$layout" | tr -d '\r')"
+  printf '   %s\n' "${fields[0]}"
+fi
 # Rule 29 (infrastructure from code): a spec must say what infrastructure the
 # code may use, before any agent runs. ifc_check.py refuses it otherwise.
 # A spec with a ## Target needs a current steward plan, made before it was written (target.py).
@@ -70,9 +80,6 @@ HOUSE_RULES="$("$PYBIN" "$HERE/ifc_check.py" --spec "$SPEC" --house-rules ${IFC_
 
 mkdir -p "$RUN_DIR/tests" "$RUN_DIR/impl"
 
-# A spec with `## Language` dart is built and graded as pure Dart (dart_grade.py).
-# Every other spec is Python, exactly as before.
-LANGUAGE="$("$PYBIN" "$HERE/dart_grade.py" lang --spec "$SPEC")"; LANGUAGE="${LANGUAGE%$'\r'}"
 if [[ "$LANGUAGE" == dart ]]; then
   LANG_NAME="Dart"; EXT="dart"; TEST_FILE="feature_test.dart"; IMPL_FILE="feature.dart"
   TEST_ASK="Write Dart tests with package:test for the specification below."
@@ -80,11 +87,15 @@ if [[ "$LANGUAGE" == dart ]]; then
   BUILD_ASK="Implement the specification below in pure Dart: no Flutter, dart:io, network or file access."
   # Rule 29 for Dart: no declared infrastructure, so the house rules are the plain ones.
   HOUSE_RULES="House rules: pure Dart only. Use no infrastructure: no files, network, databases, timers that outlive a call, or platform channels."
-else
+elif [[ "$LANGUAGE" == python ]]; then
   LANG_NAME="Python"; EXT="py"; TEST_FILE="test_feature.py"; IMPL_FILE="feature.py"
   TEST_ASK="Write pytest tests for the specification below."
   TEST_IMPORT="Import exactly the module path and names given in the Contract section."
   BUILD_ASK="Implement the specification below."
+else
+  LANG_NAME="${fields[1]}"; IMPL_FILE="${fields[2]}"; TEST_FILE="${fields[3]}"
+  TEST_ASK="${fields[4]}"; BUILD_ASK="${fields[5]}"
+  TEST_IMPORT="Import exactly the module path and names in the Contract section."
 fi
 
 # --- the two agent commands ----------------------------------------------
@@ -147,7 +158,11 @@ fi
 banner "A  tester  (sees spec.md only — never the implementation)"
 
 if [[ "$MODE" == "--stub" ]]; then
-  TESTS_OUT="$(cat "$SPEC_DIR/stub/test_stub.$EXT")"; TESTS_ERR=""; TESTS_RC=0
+  if [[ "$ADAPTER" == 1 ]]; then
+    TESTS_OUT="$(cat "$SPEC_DIR/stub/test_stub.${TEST_FILE##*.}")"; TESTS_RC=$?; TESTS_ERR=""
+  else
+    TESTS_OUT="$(cat "$SPEC_DIR/stub/test_stub.$EXT")"; TESTS_ERR=""; TESTS_RC=0
+  fi
   echo "   [stub] canned tests held in memory"
 else
   RES="$( {
@@ -167,7 +182,11 @@ fi
 banner "B  builder  (fresh process — the tests do not exist on disk yet)"
 
 if [[ "$MODE" == "--stub" ]]; then
-  IMPL_OUT="$(cat "$SPEC_DIR/stub/impl_stub.$EXT")"; IMPL_ERR=""; IMPL_RC=0
+  if [[ "$ADAPTER" == 1 ]]; then
+    IMPL_OUT="$(cat "$SPEC_DIR/stub/impl_stub.${IMPL_FILE##*.}")"; IMPL_RC=$?; IMPL_ERR=""
+  else
+    IMPL_OUT="$(cat "$SPEC_DIR/stub/impl_stub.$EXT")"; IMPL_ERR=""; IMPL_RC=0
+  fi
   echo "   [stub] canned implementation held in memory"
 else
   RES="$( {
@@ -213,8 +232,10 @@ banner "C  grading  (tooling only — no model has a vote)"
 cd "$RUN_DIR" || exit 2
 # no --project here: how the tests run depends on the spec alone, never on an exception
 RUNNER=python
-[[ "$LANGUAGE" == dart ]] || RUNNER="$("$PYBIN" "$HERE/ifc_check.py" --spec "$SPEC" --runner)"
-if [[ "$LANGUAGE" == dart ]]; then         # pure Dart: dart test, converted to JUnit
+[[ "$LANGUAGE" == dart || "$ADAPTER" == 1 ]] || RUNNER="$("$PYBIN" "$HERE/ifc_check.py" --spec "$SPEC" --runner)"
+if [[ "$ADAPTER" == 1 ]]; then
+  "$PYBIN" "$HERE/adapter_grade.py" grade "$SPEC" || exit 3
+elif [[ "$LANGUAGE" == dart ]]; then         # pure Dart: dart test, converted to JUnit
   "$PYBIN" "$HERE/dart_grade.py" grade --run-dir . 2>&1 | tail -20
   [[ -f report.xml ]] || { echo "   could not grade with dart test (see above). Not graded." >&2; exit 3; }
 elif [[ "$RUNNER" == nitric ]]; then        # spec lists resources: grade inside `nitric start`

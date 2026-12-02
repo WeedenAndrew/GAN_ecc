@@ -78,11 +78,43 @@ its directory except probe.json, *.md, `probe-runs/`, `attempt-N/` and `__pycach
 absolute file a command names. Shared harness code it imports (`contract_jobs.py`, `edit_slice.py`,
 ...) is not part of the hash. `adapters.load()` admits an adapter for real runs only when
 `approved-adapters.txt` lists that hash for that language; a one-byte change un-admits it.
-`probe.py` alone reads unsigned candidates. The ledger is written only by
+`probe.py` and the GAN's explicit feature trial path read unsigned candidates. The ledger is written only by
 `watcher/approve-adapter.cmd` (Y/N), `sign_adapter` on gan-approvals (Claude Overseer, behind its
 manual permission prompt), or Claude in Andrew's main chat on his quoted approval. Dart and
 Python were grandfathered at the universal-adapter build (Andrew 2026-12-01 10:49 PM).
 `python watcher/approve_adapter.py LANG` shows the hashed files and the hash.
+
+## Standalone GAN feature runs
+
+In a standalone spec with `## Resources` set to `none`, `## Language` names the adapter
+directory. Python and Dart keep their existing graders. Other adapters provide a
+hash-covered `[gan]` table with `name`, `implementation`, `test`, and `test_instruction`.
+The two paths are project-relative. Optional `[gan.files]` maps project-relative paths to the
+fixed scaffolding content. The harness gives the agents the language and paths, runs IFC,
+and stages a fresh project for `setup`, `compile`, `check`, and `test`. It feeds the adapter's
+compiler attribution and JUnit results into the shared classifier. Mutation scoring uses the
+adapter's `mutants` job and the same compiler and test jobs. The existing Dart edit path
+continues to use `slice` through signed admission.
+
+The version-1 contract has no test source spans. A passing check freezes the entire native
+test file, and each subsequent successful compilation must report the frozen test identities.
+The builder gets failed check names and exception types. The tester gets the spec, never the
+implementation or diagnostic output.
+
+Set `GAN_ADAPTER_TRIAL=1` for an unsigned feature adapter under a canonical
+`harness/specs/trial-*` directory. The run header and both `run/preflight.json` and
+`run/rounds.json` record the trial and adapter hash. The JSON records also include the
+adapter's manifest status. Quest refuses trial runs, including when the environment variable
+is gone. Quest requires an independent example-anchor runner before it can accept an adapter
+language beyond Python and Dart.
+
+The December 2, 2026 unsigned word-count trials passed in round one for
+[TypeScript](../specs/trial-wordcount-typescript/spec.md) and
+[C#](../specs/trial-wordcount-csharp/spec.md). The
+[Rust](../specs/trial-wordcount-rust/spec.md) trial stopped at sign-off with an
+unresolved import. The local handoff report at
+`research/handoffs/adapter-trial-runs/results.md` links the run records and
+lists the digests verified for the passing trials.
 
 ## Formulating a new adapter
 

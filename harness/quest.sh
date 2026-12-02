@@ -69,6 +69,8 @@ fi
 [[ -n "$RUN_DIR" && -n "$SPEC" ]] || { echo "usage: quest.sh specs/<name> [--dry-run]" >&2; exit 2; }
 
 echo "== gated quest: $(basename "$(dirname "$SPEC")") $( [[ $DRY -eq 1 ]] && echo '(dry run)')"
+ADAPTER_CHECK="$("$PYBIN" "$HERE/adapter_grade.py" quest "$SPEC" "$RUN_DIR" 2>&1)" \
+  || fail "0 preflight" "$ADAPTER_CHECK"
 # A `## Language` dart spec is graded as pure Dart (dart_grade.py); every other spec is Python.
 LANGUAGE="$("$PYBIN" "$HERE/dart_grade.py" lang --spec "$SPEC" 2>/dev/null)"; LANGUAGE="${LANGUAGE%$'\r'}"
 if [[ "$LANGUAGE" == dart ]]; then IMPL_FILE=feature.dart; TEST_FILE=feature_test.dart

@@ -37,6 +37,8 @@ import anchors  # noqa: E402  (the loop's runner choice)
 import mutate as M  # noqa: E402
 import target  # noqa: E402
 import dart_grade  # noqa: E402
+import adapter_grade  # noqa: E402
+import classify  # noqa: E402
 
 BAR = 0.60
 LIMIT = 80
@@ -123,7 +125,52 @@ def measure_dart(run_dir: Path, limit: int = DART_LIMIT, adapter=None) -> Result
                   wrong_tests=k["wrong_tests"], survivors=[m["what"] for m, x in pairs if not x])
 
 
+def measure_adapter(spec: Path, run_dir: Path, limit: int) -> Result:
+    result = Result()
+    try:
+        feature = adapter_grade.open_feature(spec)
+        evidence = json.loads((run_dir / "rounds.json").read_text(encoding="utf-8"))
+        if not isinstance(evidence, dict) or any(evidence.get(k) != v for k, v in feature.evidence.items()):
+            return Result(problem="adapter admission or hash differs from the graded run")
+        impl = run_dir / "impl" / Path(feature.implementation).name
+        tests = run_dir / "tests" / Path(feature.test).name
+        with tempfile.TemporaryDirectory(prefix="gan-adapter-mutants-") as staging:
+            run = Path(staging)
+            project = run / "adapter-project"
+            report, diagnostics = adapter_grade.grade(
+                feature, run, tests.read_text(encoding="utf-8"), impl.read_text(encoding="utf-8"))
+            baseline = classify.classify(report)
+            if diagnostics or not baseline.passed or baseline.behaviour or baseline.contract:
+                return Result(problem="adapter mutation grading requires a clean baseline")
+            result.tests = len(baseline.passed)
+            expected = sorted(baseline.passed)
+            variants = feature.adapter.call(
+                "mutants", project=project, file=feature.implementation, limit=limit)["mutants"]
+            for index, variant in enumerate(variants):
+                adapter_grade.put(project, feature.implementation, variant["source"])
+                if feature.check(project):
+                    continue
+                report = run / f"mutant-{index}.xml"
+                feature.test_report(project, report)
+                scored = classify.classify(report)
+                ran = sorted(scored.passed + [name for name, _ in scored.behaviour])
+                if scored.contract or ran != expected:
+                    raise ValueError("adapter mutant did not produce a comparable JUnit suite")
+                result.planted += 1
+                if scored.behaviour:
+                    result.killed += 1
+                else:
+                    result.survivors.append(variant["what"])
+    except adapter_grade.TOOL_ERRORS as exc:
+        return Result(problem=str(exc))
+    if not result.planted:
+        result.problem = "none of the planted bugs compiled, so the tests cannot be graded"
+    return result
+
+
 def measure(spec: Path, run_dir: Path, limit: int = LIMIT) -> Result:
+    if adapter_grade.language(spec) not in adapter_grade.CORE:
+        return measure_adapter(spec, run_dir, limit)
     if dart_grade.language(spec) == "dart":
         if anchors.section_lines(spec.read_text(encoding="utf-8"), "Edit") is not None:
             import adapters

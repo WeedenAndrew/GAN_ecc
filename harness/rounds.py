@@ -67,6 +67,7 @@ os.environ["LANGSMITH_TRACING"] = "false"
 os.environ["LANGCHAIN_TRACING_V2"] = "false"
 sys.path.insert(0, str(HERE))
 import agent_run  # noqa: E402
+import adapter_grade  # noqa: E402
 import ifc_check  # noqa: E402
 import ledger  # noqa: E402
 import ratchet  # noqa: E402
@@ -104,9 +105,10 @@ def strip_fences(code: str) -> str:
 # --- prompts ------------------------------------------------------------------------
 # Round 1's two prompts are run.sh's, word for word: round 1 is a v0 run.
 
-# The spec's language (dart_grade.language): "python" unless `## Language` says dart.
+# The spec's language and optional feature adapter, selected before any agent runs.
 # Set once per spec in run_spec(); every prompt, file name and grading step follows it.
 LANG = "python"
+FEATURE = None
 EDIT_MODE = False
 # GAN_SCANNERS=1: each role's tools note from skills-scanner and mcp-scanner (and the
 # codebase-chunker's relevant symbols for the builder), set once per spec in run_spec().
@@ -138,6 +140,13 @@ _DART_WORDS = [
 
 
 def in_language(prompt: str) -> str:
+    if FEATURE:
+        for template, role in (("Write pytest tests for the specification below.", "tester"),
+                               ("Implement the specification below.", "builder")):
+            if prompt.startswith(template):
+                prompt = FEATURE.prompt(role) + prompt[len(template):]
+                break
+        return prompt.replace("Print ONLY Python code.", f"Print ONLY {FEATURE.name} code.", 1)
     if LANG != "dart":
         return prompt
     for a, b in _DART_WORDS:
@@ -168,10 +177,14 @@ def _toml_value(value) -> str:
 
 
 def tfile() -> str:
+    if FEATURE:
+        return Path(FEATURE.test).name
     return "feature_test.dart" if LANG == "dart" else "test_feature.py"
 
 
 def ifile() -> str:
+    if FEATURE:
+        return Path(FEATURE.implementation).name
     return "feature.dart" if LANG == "dart" else "feature.py"
 
 
@@ -490,6 +503,28 @@ def grade(ctx: dict, rnd: int, tests: str, impl: str, what: str = "grading") -> 
         if ifc.returncode != 0:
             out.update(ifc_blocked=True, ifc=ifc.stdout.strip(), results=[])
             return out
+        if FEATURE:
+            try:
+                report, diagnostics = adapter_grade.grade(FEATURE, rdir, tests, impl)
+                results = ratchet.outcomes(str(report), ctx["spec"])
+                if diagnostics:
+                    for outcome, row in zip(results, diagnostics, strict=True):
+                        outcome.kind = f"contract-{row['blame']}"
+                        outcome.exc_type = "CompileError"
+                # Contract v1 reports test identities but has no test source
+                # spans. Treat the native test file as the smallest edit unit.
+                for outcome in results:
+                    outcome.unit = ""
+                    outcome.why = ""
+                    outcome.raw = ""
+                if len({o.test_id for o in results}) != len(results):
+                    raise ValueError("adapter JUnit contains duplicate test identities")
+                out.update(results=[o.__dict__ for o in results],
+                           adapter_tested=not diagnostics, report=report.read_text(encoding="utf-8"),
+                           classify=classify_report(py, report, ctx["spec"]))
+            except adapter_grade.TOOL_ERRORS as exc:
+                out["classify"] = str(exc)
+            return out
         # no --project: how the tests run depends on the spec alone, never on an exception
         runner = "dart" if LANG == "dart" else subprocess.run(
             [py, str(HERE / "ifc_check.py"), "--spec", ctx["spec"], "--runner"],
@@ -514,14 +549,18 @@ def grade(ctx: dict, rnd: int, tests: str, impl: str, what: str = "grading") -> 
             out["classify"] = (p.stdout + p.stderr)[-2000:]
             return out
         out["results"] = [o.__dict__ for o in ratchet.outcomes(str(report), ctx["spec"])]
-        out["classify"] = subprocess.run([py, str(HERE / "classify.py"), str(report), ctx["spec"]],
-                                         capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
+        out["classify"] = classify_report(py, report, ctx["spec"])
         out["report"] = report.read_text(encoding="utf-8")
         return out
     finally:
         # The tests, the report, pytest's scratch and Nitric's project folder all
         # leave the disk before any agent runs again. Fail closed if any stays.
         out["leftover"] = clear_round(rdir)
+
+
+def classify_report(py, report, spec):
+    return subprocess.run([py, str(HERE / "classify.py"), str(report), spec],
+                          capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
 
 
 @task
@@ -631,6 +670,8 @@ def loop(ctx: dict) -> dict:
         summary = {"verdict": verdict, "reason": reason, "rounds": s.get("history", []),
                    "frozen": sorted(s.get("frozen", {})), "ledger": s.get("ledger", []),
                    "decisions": s.get("decisions", []), "wrong_tests": s.get("wrong_tests", [])}
+        if FEATURE:
+            summary.update(FEATURE.evidence)
         if ctx.get("edit"):
             summary["edit"] = {"passed_before": ctx["edit"]["passed_before"],
                                "rings": ctx["edit"]["rings"], "build": s.get("edit_built")}
@@ -654,7 +695,7 @@ def loop(ctx: dict) -> dict:
         so a failure now is the code's), a method in a class (the loop cannot
         splice one), and a round that halts anyway (a spec fault, an IFC block).
         -> (results, grading, the record or None, a halt reason or None)."""
-        if g["ifc_blocked"] or any(o.kind == "contract-spec" for o in results):
+        if FEATURE or g["ifc_blocked"] or any(o.kind == "contract-spec" for o in results):
             return results, g, None, None
         done = s.setdefault("read", [])
         units = sorted({o.unit for o in results if o.kind == "behaviour" and o.unit and "." not in o.unit
@@ -764,13 +805,21 @@ def loop(ctx: dict) -> dict:
                 entry.update(first_grading=first, second_reading=reading)
             s["history"].append(entry)
             s["actions"] = []
-            broken = ratchet.check_freeze(s["frozen"], s["tests"])
+            if FEATURE:
+                suite_hash = adapter_grade.suite_digest(s["tests"])
+                broken = [name for name, sha in s["frozen"].items() if sha != suite_hash]
+                if g.get("adapter_tested"):
+                    broken += sorted(set(s["frozen"]) - {o.test_id for o in results})
+            else:
+                broken = ratchet.check_freeze(s["frozen"], s["tests"])
             if broken:   # the loop's own bug, never an agent's: stop loudly
                 return stop("HALT", f"harness bug: frozen tests changed: {broken}", s, g)
-            units_now = ratchet.unit_hashes(s["tests"])
+            units_now = ({o.test_id: suite_hash for o in results} if FEATURE
+                         else ratchet.unit_hashes(s["tests"]))
             for o in results:
-                if o.kind == "pass" and o.unit and o.unit not in s["frozen"]:
-                    s["frozen"][o.unit] = units_now[o.unit]
+                unit = o.test_id if FEATURE else o.unit
+                if o.kind == "pass" and unit and unit not in s["frozen"]:
+                    s["frozen"][unit] = units_now[unit]
             verdict, reason = ratchet.decide(s["rnd"], results, g["ifc_blocked"], set(s["frozen"]), s["streak"])
             if os.environ.get("GAN_REVIEWER_CMD"):
                 # The reviewer: once per round, after the verdict, before the sign-off. With no
@@ -795,6 +844,8 @@ def loop(ctx: dict) -> dict:
         reply = str(answer).strip()
         judged: list[str] = []
         if reply.lower().startswith("test"):
+            if FEATURE:
+                return stop("HALT", "the adapter has no individual test source spans", s, g)
             judged, problem = judged_units(reply, results)
             if problem:
                 return stop("HALT", f"Andrew's answer `{reply}` after round {s['rnd']}: {problem}", s, g)
@@ -823,7 +874,8 @@ def loop(ctx: dict) -> dict:
         tester_faults = [o for o in results if o.kind == "contract-tester"]
         whole = [o for o in tester_faults if o.unit == ""]
         if whole:
-            prompt = (own_code_file_prompt(house, spec, rnd) if ratchet.own_code(whole[0])
+            prompt = (tests_prompt(house, spec) if FEATURE else
+                      own_code_file_prompt(house, spec, rnd) if ratchet.own_code(whole[0])
                       else whole_file_prompt(house, spec, rnd, invented_name(whole[0])))
             t = call_agent("tester", prompt, rnd, "whole_file", house, spec).result()
             s["logs"].append({"round": rnd, "role": "tester", "n": 1, "err": t["err"]})
@@ -847,7 +899,7 @@ def loop(ctx: dict) -> dict:
                     return stop("HALT", f"the tester's replacement for {unit} was unusable: {exc}", s, g)
 
         # Behaviour failures, builder-fault contract failures and an IFC block: the code regenerates.
-        feedback = ratchet.builder_feedback(results, s["tests"])
+        feedback = ratchet.builder_feedback(results, "" if FEATURE else s["tests"])
         reran = bool(feedback) or g["ifc_blocked"]
         s["streak"] = ratchet.next_streak(s["streak"], results, reran)
         if reran:
@@ -1009,11 +1061,13 @@ def table_config_conflict(table_path: Path) -> str | None:
 def run_spec(a: argparse.Namespace, spec_dir: Path, spec: Path) -> int:
     """One spec's run, from its checks to its verdict. main() holds the spec's guard meanwhile."""
     py = sys.executable
+    global LANG, EDIT_MODE, FEATURE
     try:
+        FEATURE = adapter_grade.open_feature(spec)
         edit = edit_spec.read(spec)
         if (spec_dir / "tools.json").is_file():
             tools_affirm.check(spec_dir)   # before anything in the run folder changes
-    except (OSError, ValueError) as exc:
+    except adapter_grade.TOOL_ERRORS as exc:
         print(f"REFUSED: {exc}", file=sys.stderr)
         return 2
     tchk = subprocess.run([py, str(HERE / "target.py"), "--spec", str(spec)], capture_output=True, text=True)
@@ -1037,8 +1091,7 @@ def run_spec(a: argparse.Namespace, spec_dir: Path, spec: Path) -> int:
     if graded_by["problem"]:
         print(f"REFUSED: {graded_by['problem']}", file=sys.stderr); return 2
     spec_text = spec.read_text(encoding="utf-8")
-    global LANG, EDIT_MODE
-    LANG = dart_grade.language(spec)
+    LANG = FEATURE.evidence["adapter_language"] if FEATURE else dart_grade.language(spec)
     EDIT_MODE = edit is not None
     if LANG == "dart":
         house = DART_HOUSE                 # rule 29 for Dart: Resources must be none (dart_grade.py ifc)
@@ -1047,12 +1100,22 @@ def run_spec(a: argparse.Namespace, spec_dir: Path, spec: Path) -> int:
         # only: nothing about the environment (a path, a version, what is installed) is added.
         house = (house + "\n\n" + target.packages_note(spec_text)).strip()
     run_dir = spec_dir / "run"
+    if FEATURE:
+        banner(adapter_grade.header(FEATURE))
+        if run_dir.exists() and (not a.resume or (run_dir / "tests").exists()):
+            print("REFUSED: existing adapter run may contain tests visible to the builder", file=sys.stderr)
+            return 2
     priors = ratchet.prior_tests(spec_dir, HERE)
+    if FEATURE:
+        priors += adapter_grade.prior_tests(FEATURE, spec_dir)
     if priors:
         print("Earlier tests for this spec are on disk, where the builder's sandbox can read them:", file=sys.stderr)
         for f in priors:
             print(f"   {f}", file=sys.stderr)
-        if not a.allow_prior_tests:
+        if FEATURE or not a.allow_prior_tests:
+            if FEATURE:
+                print("REFUSED: move earlier adapter tests out of the builder's reach.", file=sys.stderr)
+                return 2
             print("Move them off this machine, or pass --allow-prior-tests to run anyway (recorded in run.json,\n"
                   "and every command the builder runs is listed at each sign-off).", file=sys.stderr)
             return 2
@@ -1060,6 +1123,8 @@ def run_spec(a: argparse.Namespace, spec_dir: Path, spec: Path) -> int:
            "run_dir": str(run_dir), "resume": None, "project": project,
            "python": graded_by["python"], "own_python": graded_by["own"]}
     grading = {"python": graded_by["python"], "python_version": graded_by["version"]}
+    if FEATURE:
+        grading.update(FEATURE.evidence)
     # Keep machine authorship in the run's evidence without changing unflagged runs.
     if re.search(r"^## Autonomous[ \t]*$", spec_text, re.M):
         grading.update(autonomous=True, spec_author="machine")
@@ -1069,6 +1134,12 @@ def run_spec(a: argparse.Namespace, spec_dir: Path, spec: Path) -> int:
         if not meta.is_file():
             print(f"nothing to resume: {meta} is missing", file=sys.stderr); return 2
         saved = json.loads(meta.read_text())
+        if FEATURE and any(saved.get(k) != v for k, v in FEATURE.evidence.items()):
+            print("REFUSED: adapter admission or hash changed since the saved run", file=sys.stderr)
+            return 2
+        if not FEATURE and saved.get("adapter_language"):
+            print("REFUSED: cannot resume an adapter run as a built-in language", file=sys.stderr)
+            return 2
         ctx["run_id"] = saved["run_id"]
         if {k: saved.get(k) for k in grading} != grading:      # run.json names the interpreter grading now
             meta.write_text(json.dumps({**saved, **grading}, indent=2) + "\n")
@@ -1093,7 +1164,7 @@ def run_spec(a: argparse.Namespace, spec_dir: Path, spec: Path) -> int:
             archive = HERE.parent / "_to_delete" / "gan-edit-mode" / uuid.uuid4().hex
             archive.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(run_dir), str(archive))
-        elif not edit:
+        elif not edit and not FEATURE:
             shutil.rmtree(run_dir, ignore_errors=True)
         run_dir.mkdir(parents=True)
         ctx["run_id"] = uuid.uuid4().hex[:12]
@@ -1112,13 +1183,19 @@ def run_spec(a: argparse.Namespace, spec_dir: Path, spec: Path) -> int:
         except tools_affirm.Refused as exc:
             print(f"REFUSED: {exc}", file=sys.stderr)
             return 2
+    if FEATURE:
+        path = run_dir / "preflight.json"
+        other = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+        adapter_grade.write_json(path, {**other, **FEATURE.evidence})
+        adapter_grade.write_json(run_dir / "rounds.json", {**FEATURE.evidence, "verdict": "PENDING"})
     if (spec_dir / "tools.json").is_file():
         conflict = table_config_conflict(spec_dir / "tools.json")
         if conflict:
             print(conflict, file=sys.stderr)
             return 2
-    say(f"this spec's code and tests run on {grading['python']} (Python {grading['python_version']})"
-        + (f": {graded_by['target']}'s own environment" if graded_by["own"] else ""))
+    if not FEATURE:
+        say(f"this spec's code and tests run on {grading['python']} (Python {grading['python_version']})"
+            + (f": {graded_by['target']}'s own environment" if graded_by["own"] else ""))
 
     config = {"configurable": {"thread_id": str(uuid.uuid4())}}
     result = loop.invoke(ctx, config)

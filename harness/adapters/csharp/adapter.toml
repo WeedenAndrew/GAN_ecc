@@ -22,3 +22,26 @@ env = {}
 
 [toolchain.install]
 gan-lab = ["bash", "-lc", "curl -sSL https://dot.net/v1/dotnet-install.sh -o $HOME/dotnet-install.sh && bash $HOME/dotnet-install.sh --channel 10.0 --install-dir $HOME/.dotnet --no-path"]
+
+[gan]
+name = "C#"
+implementation = "src/Feature.cs"
+test = "tests/FeatureTests.cs"
+test_instruction = "Write an MSTest class with uniquely named [TestMethod] methods."
+
+[gan.files]
+"Feature.csproj" = """
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="MSTest" Version="4.0.2" />
+    <Using Include="Microsoft.VisualStudio.TestTools.UnitTesting" />
+  </ItemGroup>
+</Project>
+"""
+"MSTestSettings.cs" = "[assembly: Parallelize(Scope = ExecutionScope.MethodLevel)]"

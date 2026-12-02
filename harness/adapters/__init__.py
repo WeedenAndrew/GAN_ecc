@@ -4,7 +4,7 @@ Admission (2026-12-01): a real run loads an adapter only when its hash, sha256 o
 adapter.toml and every file its commands run, is listed for that language in
 approved-adapters.txt. That ledger is written only by watcher/approve-adapter.cmd,
 gan-approvals sign_adapter, or Claude in Andrew's main chat on his quoted approval;
-this module only reads it. probe.py reads candidates through _read, never load().
+this module only reads it. Probe and explicit trial paths read candidates through _read.
 """
 from dataclasses import dataclass
 import hashlib
@@ -130,9 +130,8 @@ def admission(language, sha, ledger=None):
 def load(language="dart"):
     if not isinstance(language, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", language):
         raise ValueError("invalid adapter language")
-    adapter, manifest = _read(HERE / language)
-    # Real runs need Andrew's signature on this exact hash; probe.py alone
-    # reads unsigned candidates (through _read).
+    adapter, _ = _read(HERE / language)
+    # Ordinary runs are admitted only on Andrew's signature for this exact hash.
     sha = digest(adapter.root)
     if not admission(language, sha):
         raise ValueError(f"unsigned or changed adapter refused for real runs: {language} {sha}; "

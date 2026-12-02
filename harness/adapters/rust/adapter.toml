@@ -12,3 +12,20 @@ check = ["{python}", "{adapter}/command.py", "check"]
 literals = ["{python}", "{adapter}/command.py", "literals"]
 mutants = ["{python}", "{adapter}/command.py", "mutants"]
 dead = ["{python}", "{adapter}/command.py", "dead"]
+
+[gan]
+name = "Rust"
+implementation = "src/lib.rs"
+test = "tests/feature.rs"
+test_instruction = "Write Rust integration tests with #[test] and unique function names. The library crate is feature."
+
+[gan.files]
+"Cargo.toml" = """
+[package]
+name = "feature"
+version = "0.1.0"
+edition = "2021"
+build = false
+
+[workspace]
+"""

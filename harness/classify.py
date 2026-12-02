@@ -357,7 +357,11 @@ def attribution_report(xml_path: str, spec_path: str | None) -> str:
         # the generic "collection failure"; the name is in the traceback text.
         if node.tag != "error" and not _is_contract_failure(_first_line(detail)):
             continue
-        who, why = attribute_contract(detail, declared, tests)
+        who = node.get("gan-blame")
+        if node.tag == "error" and node.get("message") == "CompileError" and who in {"builder", "tester"}:
+            why = _first_line(node.text)
+        else:
+            who, why = attribute_contract(detail, declared, tests)
         if who == "spec":
             continue
         found = True

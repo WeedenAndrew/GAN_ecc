@@ -1,4 +1,3 @@
-import hashlib
 import io
 import json
 import os
@@ -299,10 +298,6 @@ def find(meths, project, file, symbol, first=None):
     return hits
 
 
-def project_key(project):
-    return hashlib.sha256(os.path.abspath(project).encode('utf-8')).hexdigest()[:16]
-
-
 def pack(project):
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode='w', format=tarfile.PAX_FORMAT) as tar:
@@ -321,7 +316,16 @@ def vm(project, command, timeout=900):
     wsl = shutil.which('wsl.exe') or shutil.which('wsl')
     if not wsl:
         raise Fail('RuntimeError', 'wsl.exe not found; the .NET SDK exists only inside the gan-lab VM')
-    script = ('export PATH=$HOME/.dotnet:$PATH DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1; ' + 'if [ ! -x $HOME/.dotnet/dotnet ]; then echo ' + NODOTNET + '; exit 97; fi; ' + 'd=$HOME/work/gan-csharp/' + project_key(project) + '; ' + 'mkdir -p $d && cd $d && find . -mindepth 1 -maxdepth 1 ! -name bin ! -name obj -exec rm -rf {} + && tar -xf - && echo ' + DIRMARK + '$(pwd) && { ' + command + '; }')
+    # Round sources and build products must leave no copy in the toolchain VM.
+    vm_limit = str(max(1, timeout - 10))
+    script = (
+        'export PATH=$HOME/.dotnet:$PATH DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1; '
+        'if [ ! -x "$HOME/.dotnet/dotnet" ]; then echo ' + NODOTNET + '; exit 97; fi; '
+        'd=$(mktemp -d /tmp/gan-csharp.XXXXXXXX) || exit 1; '
+        'trap \'rm -rf -- "$d"\' EXIT; '
+        'cd "$d" && tar -xf - && echo ' + DIRMARK + '$(pwd) && '
+        + quote(['timeout', '--kill-after=2s', vm_limit, 'bash', '-c', command])
+    )
     data = pack(project)
     try:
         proc = subprocess.run([wsl, '-d', 'gan-lab', '--exec', 'bash', '-lc', script], input=data, capture_output=True, timeout=timeout)
