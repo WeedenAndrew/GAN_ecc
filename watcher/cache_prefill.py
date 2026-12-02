@@ -11,6 +11,8 @@ What is prefilled (gan-lookup, plus gan-solutions for solutions):
             files and markers modified there, and approved-jobs.txt lines dated there)
   solutions gan-solutions chunks saved or found in the window
   cold      gan-lookup-cold records evicted in the window that were also used in it: brought back to L2
+  journal   when a journal root is configured (journal_map.root()): journal_index(), _Resume.md and _Board.md
+            always; Projects/*.md changed in the window (read ones are already "used"). Never Daily/ or Feelings/.
 
 Relevance. L2 keeps no per-key use count, only per-day totals (stats/<day>, every process's l1_hits +
 l2_hits + l3_builds) and each entry's last_used. So an entry scores
@@ -155,6 +157,9 @@ def live_builders(g=None):
                            lambda p: g.pins_current(a["spec"], p)),
         "symbols": lambda a: (lambda: g.symbols_fingerprint(a["repo"]), lambda: g.symbols(a["repo"], a["query"]),
                               lambda p: g.symbols_current(a["repo"])),
+        "journal_index": lambda a: (g.journal_map.fingerprint_index, g.journal_map.index, lambda p: True),
+        "journal": lambda a: (lambda: g.journal_map.fingerprint_note(a["path"]),
+                              lambda: g.journal_map.note(a["path"]), lambda p: True),
     }
 
 
@@ -164,14 +169,17 @@ def live():
     import solution_memory
     store = lookup_cache.HttpStore(cache_helper)
     cold = lookup_cache.ColdStore(lookup_cache.HttpStore(cache_helper, lookup_cache.COLD_NAMESPACE))
-    return Prefill(store, cold, lookup_cache.HttpStore(cache_helper, solution_memory.NAMESPACE), live_builders())
+    import journal_map
+    return Prefill(store, cold, lookup_cache.HttpStore(cache_helper, solution_memory.NAMESPACE), live_builders(),
+                   journal=journal_map)
 
 
 # ---- the prefill ------------------------------------------------------------------------------
 
 class Prefill:
-    def __init__(self, store, cold, solutions, builders, clock=time.time, handoffs=None, ledger=None):
+    def __init__(self, store, cold, solutions, builders, clock=time.time, handoffs=None, ledger=None, journal=None):
         self.store, self.cold, self.solutions, self.builders = store, cold, solutions, builders
+        self.journal = journal  # journal_map (or a stand-in); None: no journal candidates
         self.clock, self.handoffs, self.ledger = clock, handoffs, ledger
 
     def day(self, when):
@@ -219,6 +227,7 @@ class Prefill:
         for tool in ("harness", "skills"):
             key = key_of(tool, {})
             add(2, 0.0, "always", key, held.get(key), float(held[key]["last_used"]) if key in held else now)
+        self.journal_candidates(add, held, since, now)
         jobs = window_jobs(since, self.handoffs, self.ledger)
         for spec, when in job_specs(jobs, self.handoffs).items():
             key = key_of("pins", {"spec": spec})
@@ -240,6 +249,25 @@ class Prefill:
             add(0, (1 + reads.get(self.day(last), 0)) * max(0.0, 1.0 - (now - last) / span), "cold", key,
                 None, last, rec)
         return sorted(found.values(), key=lambda c: (c[0], c[1]), reverse=True), jobs
+
+    def journal_candidates(self, add, held, since, now):
+        """journal_index(), _Resume.md, _Board.md always; Projects notes changed since `since`. Only with a root."""
+        try:
+            base = self.journal.root() if self.journal is not None else None
+        except Exception:
+            base = None
+        if base is None:
+            return
+
+        def last(key, fallback):
+            return float(held[key]["last_used"]) if key in held else fallback
+
+        for key in [key_of("journal_index", {}), *(key_of("journal", {"path": rel}) for rel in self.journal.pinned(base))]:
+            add(2, 0.0, "always", key, held.get(key), last(key, now))
+        for rel, mtime in self.journal.projects(base):
+            if mtime >= since:
+                key = key_of("journal", {"path": rel})
+                add(1, mtime, "journal", key, held.get(key), last(key, mtime))
 
     def cold_record(self, sha):
         try:

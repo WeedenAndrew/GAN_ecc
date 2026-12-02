@@ -306,3 +306,16 @@ final message says `RESULT: STOPPED`). `watcher\refresh-watcher.cmd [--dry-run] 
 Watcher pane's universal watcher, the way `start_gan_panes.py` starts it; it refuses while a lane is busy or a
 READY job is open, and logs to `state/refresh-watcher.log`. A job may launch `--after <itself>` detached as its
 last step (it waits up to 30 min for the job's DONE/STOPPED and an idle Claude lane).
+
+**Journal tools, Memory line, backend (2026-12-01, job journal-cache-persistence).** gan-memory's read-only
+`journal_index()` (each note's path, title, mtime, 12-char sha and first heading, newest first, at most 4,000
+chars) and `journal(path, offset, max_chars)` (paged) read the Engineering Journal through the same cascade
+(`gan-lookup`, 7-day window, `if_sha`, cold pointer on offload). They are on whenever a journal root exists:
+`GAN_JOURNAL_DIR`, else `herdr_overseer.JOURNAL` (the journal's `Projects` folder); the variable may name the
+whole vault, and an empty value turns them off (they then say so). `watcher/journal_map.py` never lists, reads or
+hashes anything under a `Daily/` or `Feelings/` folder and refuses those paths, `..`, absolute paths, links and
+non-`.md` files. The 3-day prefill also warms `journal_index()`, `_Resume.md`, `_Board.md` and `Projects/*.md`
+changed in the window (read ones come in as "used"), inside the 512 KB cap. `lookup_stats()` and the snapshot's
+`index.json` carry `backend` (`postgres` / `memory` / `unknown`, from config: `CUSTOM_DATABASE_BACKEND` and the
+service's `nitric.yaml`). gan-memory writes `state/lookup-stats.json` (today's UTC-day totals, backend) at most
+once a minute; the Overview's `Memory` line, under the cache line, reads it or the snapshot index, whichever is newer.

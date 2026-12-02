@@ -73,7 +73,8 @@ def test_reader_has_no_write_tool():
     assert {tool["name"] for tool in reader.TOOLS} == {"harness", "harness_section", "pins", "symbols",
                                                        "skills", "skill", "lookup_stats",
                                                        "cold_index", "cold_get",
-                                                       "find_solution"}  # read-only (2026-12-01)
+                                                       "find_solution",
+                                                       "journal_index", "journal"}  # read-only (2026-12-01)
 
 
 def test_snapshot_is_cache_compatible():

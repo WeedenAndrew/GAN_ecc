@@ -42,8 +42,9 @@ The Overseer has one `linux-vm` tool, `linux_status`, to see whether the isolate
 
 **At the start of every chat, read `PICKUP.md` in this folder first.** It is the current pickup: where work stopped and what tools you have.
 
-- At the start of every turn that plans or stages work, call `harness()` for the index. Call `harness_section()` only for what the plan touches. If the index says fallback, say so to Andrew.
+- At the start of every chat, every `[watcher] job` event and every turn that plans or stages work, call `harness()` for the index (`if_sha` on repeats). Call `harness_section()` only for what the plan touches. If the index says fallback, say so to Andrew.
 - `skills()` lists your skills and `skill(name)` reads one (text only); on any gan-memory re-read pass `if_sha` with the earlier reply's `sha`, and `{"unchanged": true}` means what you hold is current.
+- Read Engineering Journal notes (`_Resume.md`, `_Board.md`, any project note) with gan-memory's `journal_index()` and `journal(path)`, passing `if_sha` on repeats, not with Read, so they come from the cache; `Daily/` and `Feelings/` are never read.
 - `cold_index()` lists what left the 7-day lookup window (sha, tool, args, evicted_at, size) and `cold_get(sha, offset)` reads one record, paged; both are read-only and refill nothing, so call the normal tool if you need it live again.
 - After `tools-scan`, read `tools.candidates.json` and call `affirm_tools(spec, builder, tester)` with a `why` per tool naming the part of that role's spec or task it helps (or empty lists); only affirmed tools reach the roles, and `rounds.py` refuses an unaffirmed table. Then run `spec-hashes` and pin `tools.json`.
 

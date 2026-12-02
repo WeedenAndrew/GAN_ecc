@@ -29,6 +29,36 @@ function Get-When($v) {
     return ([DateTimeOffset]::Parse([string]$v)).LocalDateTime
 }
 
+# 2026-12-01 (Andrew: "verify the cache and check it runs for savings"): a Memory line under the cache line,
+# read once a minute from state\lookup-stats.json (gan-memory writes it) or the snapshot's index.json,
+# whichever is newer: today's (UTC day) L1/L2/L3 lookups, KB avoided by if_sha, and the cache backend.
+$script:memoryLine = 'Memory | not read yet'
+$nextMemory = [DateTime]::MinValue
+
+function Get-MemoryLine {
+    $today = [DateTime]::UtcNow.ToString('yyyy-MM-dd')
+    $best = $null
+    try {
+        $s = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'state\lookup-stats.json') -Raw -ErrorAction Stop | ConvertFrom-Json
+        $best = [pscustomobject]@{ at = (Get-When $s.written_at); day = $s.day; l1 = $s.l1_hits; l2 = $s.l2_hits; l3 = $s.l3_builds; avoided = $s.bytes_avoided; backend = $s.backend }
+    } catch { }
+    try {
+        $i = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'state\cache-snapshot\index.json') -Raw -ErrorAction Stop | ConvertFrom-Json
+        $t = $i.lookup_today
+        if ($t -and -not $t.error) {
+            $at = Get-When $i.snapshot_time
+            if (-not $best -or $at -gt $best.at) {
+                $best = [pscustomobject]@{ at = $at; day = $t.day; l1 = $t.l1_hits; l2 = $t.l2_hits; l3 = $t.l3_builds; avoided = $t.bytes_avoided; backend = $i.backend }
+            }
+        }
+    } catch { }
+    if (-not $best) { return 'Memory | no stats yet' }
+    $backend = if ($best.backend) { $best.backend } else { 'unknown' }
+    if ($best.day -ne $today) { return "Memory | no lookups today | $backend" }
+    $kb = [Math]::Round([double]$best.avoided / 1024, 1)
+    "Memory | today L1 $($best.l1) / L2 $($best.l2) / L3 $($best.l3) | $kb KB avoided | $backend"
+}
+
 function Get-OverviewLines {
     'GAN_ecc Overview'
     try {
@@ -56,6 +86,7 @@ function Get-OverviewLines {
             'Watcher idle'
         }
         $script:cacheLine
+        $script:memoryLine
         $script:vmLine
         ''
         # No journal lines (Active project / Next journal action). Andrew 2026-11-30 10:49 AM: "drop the next
@@ -103,6 +134,7 @@ function Get-OverviewLines {
 }
 
 if ($Once) {
+    $script:memoryLine = Get-MemoryLine
     Get-OverviewLines
     exit
 }
@@ -177,6 +209,10 @@ try {
                 try { Set-Content -LiteralPath (Join-Path $PSScriptRoot 'state\cache-last-check.txt') -Value "$((Get-Date).ToString('yyyy-MM-dd HH:mm:ss')) $script:cacheLine" -Encoding utf8 } catch { }
             }
             $nextCache = $now.AddMinutes(1)
+        }
+        if ($now -ge $nextMemory) {
+            try { $script:memoryLine = Get-MemoryLine } catch { $script:memoryLine = 'Memory | unreadable' }
+            $nextMemory = $now.AddMinutes(1)
         }
         $width = [Math]::Max(1, [Console]::WindowWidth - 1)
         $height = [Math]::Max(1, [Console]::WindowHeight - 1)

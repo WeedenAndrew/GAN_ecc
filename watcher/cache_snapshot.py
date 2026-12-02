@@ -278,6 +278,19 @@ def write_index(out, index):
     return index
 
 
+def lookup_summary(helper, now):
+    """The cache backend (postgres / memory / unknown, from config) and today's gan-lookup totals (UTC day),
+    for the Overview's Memory line. GETs only."""
+    store = lookup_cache.HttpStore(helper)
+    out = lookup_cache.backend(store)
+    day = datetime.fromtimestamp(now, timezone.utc).date().isoformat()
+    try:
+        out["lookup_today"] = {"day": day, **lookup_cache.today_totals(store, day)}
+    except Exception as error:
+        out["lookup_today"] = {"day": day, "error": f"{type(error).__name__}: {error}"[:200]}
+    return out
+
+
 def take(helper, out, trash):
     now = time.time()
     readme = out / "README.txt"
@@ -295,7 +308,7 @@ def take(helper, out, trash):
     skipped = size_guard(data)
     index = {"snapshot_time": iso(now), "cache": "up",
              "version": {"snapshot_format": FORMAT, "overseer_harness": data[HARNESS]["harness_version"]},
-             "key_columns": COLUMNS, "namespaces": {}}
+             **lookup_summary(helper, now), "key_columns": COLUMNS, "namespaces": {}}
     if skipped:
         index["values_skipped"] = {"namespaces": skipped,
                                    "reason": f"values total over {TOTAL_MAX // (1024 * 1024)} MB"}

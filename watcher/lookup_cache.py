@@ -96,6 +96,8 @@ def pointer_path(tool, args, payload):
         return f"watcher/harness_map.py#{args.get('name', '')}"
     if tool == "symbols":
         return f"harness/symbol_map.py#{args.get('repo', '')}"
+    if tool == "journal":
+        return f"journal:{args.get('path', '')}"
     return tool
 
 
@@ -105,6 +107,87 @@ def canonical(value):
 
 def digest(value):
     return hashlib.sha256(canonical(value).encode("utf-8")).hexdigest()
+
+
+CACHE_SERVICE = REPO.parent / "custom_Database" / "tools" / "cache-service"
+_backend = {}
+
+
+def backend_selector():
+    """(CUSTOM_DATABASE_BACKEND, where) as the cache service sees it at start: this process's env, else the
+    Windows user then machine env (start-gan.cmd launches the service from a fresh shell)."""
+    if "CUSTOM_DATABASE_BACKEND" in os.environ:
+        return os.environ["CUSTOM_DATABASE_BACKEND"], "process env"
+    if os.name == "nt":
+        try:
+            import winreg
+            for hive, sub, label in ((winreg.HKEY_CURRENT_USER, "Environment", "user env"),
+                                     (winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
+                                      "machine env")):
+                try:
+                    with winreg.OpenKey(hive, sub) as key:
+                        return winreg.QueryValueEx(key, "CUSTOM_DATABASE_BACKEND")[0], label
+                except OSError:
+                    continue
+        except ImportError:
+            pass
+    return None, "unset everywhere"
+
+
+def backend(store, service=None):
+    """{"backend": postgres | memory | unknown, "backend_evidence": why}. From config, not a live probe:
+    custom_database picks _pg.py when CUSTOM_DATABASE_BACKEND is unset/empty/postgres, and the service's
+    nitric.yaml must enable the sql-databases preview for it. An in-process store (tests) is memory."""
+    if not isinstance(store, HttpStore):
+        return {"backend": "memory", "backend_evidence": f"in-process store ({type(store).__name__}), no cache service"}
+    service = Path(service or CACHE_SERVICE)
+    if service in _backend:
+        return dict(_backend[service])
+    value, where = backend_selector()
+    chosen = (value or "").strip().lower() or "postgres"
+    try:
+        sql = "sql-databases" in (service / "nitric.yaml").read_text(encoding="utf-8")
+    except OSError:
+        sql = False
+    setting = f"CUSTOM_DATABASE_BACKEND={value!r} ({where})" if value is not None else "CUSTOM_DATABASE_BACKEND unset"
+    if chosen == "postgres" and sql:
+        out = {"backend": "postgres", "backend_evidence": f"{setting} selects _pg.py; nitric.yaml enables sql-databases"}
+    else:
+        out = {"backend": "unknown", "backend_evidence": f"{setting}; nitric.yaml sql-databases={sql}"}
+    _backend[service] = out
+    return dict(out)
+
+
+def today_totals(store, day):
+    """Every process's counters in stats/<day>, summed (the prefill's rebuilds included)."""
+    totals = dict.fromkeys(COUNTERS, 0)
+    for counters in store.hgetall(STATS_PREFIX + day).values():
+        if isinstance(counters, dict):
+            for name in COUNTERS:
+                totals[name] += int(counters.get(name, 0))
+    return totals
+
+
+STATS_FILE_SECONDS = 60.0
+
+
+def write_stats_file(cascade, path, force=False):
+    """state/lookup-stats.json for the Overview: today's (UTC day) totals and the backend. At most once a
+    minute (by the file's own mtime). Never raises; the file is replaced atomically."""
+    path = Path(path)
+    try:
+        if not force and path.is_file() and time.time() - path.stat().st_mtime < STATS_FILE_SECONDS:
+            return False
+        day = cascade.day()
+        out = {"day": day, "written_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+               **today_totals(cascade.store, day), **backend(cascade.store)}
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp = path.with_name(path.name + ".tmp")
+        temp.write_text(json.dumps(out, sort_keys=True), encoding="utf-8")
+        os.replace(temp, path)
+        return True
+    except Exception:
+        return False
 
 
 class HttpStore:
@@ -348,6 +431,7 @@ class Cascade:
         self.days = {}  # this process's cumulative counters per day
         self.lock = threading.Lock()
         self.writes = None
+        self.on_flush = None  # gan-memory: write state/lookup-stats.json after the counters reach L2
 
     def ttl(self):
         return window_days() * DAY
@@ -492,6 +576,8 @@ class Cascade:
             self.flushed_at = self.clock()
             snapshot = dict(totals)
         self.later(self.store.hset, STATS_PREFIX + today, self.process, snapshot)
+        if self.on_flush is not None:
+            self.later(self.on_flush)
 
     def sweep(self):
         """Upload the cold spool; a last_used pass that cold-saves each entry before evicting it (so a

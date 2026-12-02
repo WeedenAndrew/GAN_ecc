@@ -21,6 +21,7 @@ import symbol_map  # noqa: E402
 from symbol_map import symbols  # noqa: E402
 sys.path.insert(0, str(WATCHER))
 import harness_map  # noqa: E402
+import journal_map  # noqa: E402
 from harness_map import COMPONENT_SUMMARIES, harness_index, section_text, snapshot  # noqa: E402
 import lookup_cache  # noqa: E402
 import skills_map  # noqa: E402
@@ -35,6 +36,7 @@ SECTION_NAMES = (*COMPONENT_SUMMARIES, "jobs", "files")
 # Keep a section stable between page requests, even if the cache syncs mid-read.
 section_pages = {}
 skill_pages = {}
+journal_pages = {}
 COLD = lookup_cache.ColdStore(lookup_cache.HttpStore(cache_helper, lookup_cache.COLD_NAMESPACE))
 CACHE = lookup_cache.Cascade(lookup_cache.HttpStore(cache_helper), background=True, cold=COLD)
 SOLUTIONS = solution_memory.Memory(lookup_cache.HttpStore(cache_helper, solution_memory.NAMESPACE), COLD)
@@ -246,8 +248,29 @@ def skill(name, offset=0, max_chars=8000, if_sha=None):
                       shape=lambda payload: paged(skill_pages, name, payload, offset, max_chars))
 
 
+def journal_index(if_sha=None):
+    """Read-only: the journal's notes (path, title, mtime, sha, first heading), at most 4,000 chars.
+    Never Daily/ or Feelings/. Disabled (says so) when no journal root is configured."""
+    if journal_map.root() is None:
+        return journal_map.disabled()
+    return CACHE.read("journal_index", {}, journal_map.fingerprint_index, journal_map.index, if_sha)
+
+
+def journal(path, offset=0, max_chars=8000, if_sha=None):
+    """Read-only, paged: one journal note. Refuses Daily/, Feelings/, paths outside the root and links."""
+    base = journal_map.root()
+    if base is None:
+        return journal_map.disabled()
+    check_page(offset, max_chars)
+    _, rel = journal_map.resolve(base, path)
+    return CACHE.read("journal", {"path": rel}, lambda: journal_map.fingerprint_note(rel),
+                      lambda: journal_map.note(rel), if_sha,
+                      held=journal_pages.get(rel) if offset else None,
+                      shape=lambda payload: paged(journal_pages, rel, payload, offset, max_chars))
+
+
 def lookup_stats():
-    return CACHE.stats()
+    return {**CACHE.stats(), **lookup_cache.backend(CACHE.store)}
 
 
 def cold_index(limit=20):
@@ -290,6 +313,11 @@ TOOLS = [
     {"name": "skill", "description": "Read one skill's SKILL.md by name, paged; use next_offset to continue. Text only, nothing executes.",
      "inputSchema": {"type": "object", "properties": {"name": {"type": "string"}, **PAGE, "if_sha": IF_SHA},
                      "required": ["name"]}},
+    {"name": "journal_index", "description": "List the Engineering Journal's notes (path, title, mtime, sha, first heading), newest first, at most 4,000 chars. Read-only; never Daily/ or Feelings/.",
+     "inputSchema": {"type": "object", "properties": {"if_sha": IF_SHA}, "required": []}},
+    {"name": "journal", "description": "Read one Engineering Journal note by its journal_index() path, paged; use next_offset to continue. Read-only; refuses Daily/, Feelings/ and paths outside the journal.",
+     "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}, **PAGE, "if_sha": IF_SHA},
+                     "required": ["path"]}},
     {"name": "lookup_stats", "description": "Lookup cache hits per tier, evictions, and bytes served versus bytes avoided by if_sha over the sliding window.",
      "inputSchema": {"type": "object", "properties": {}, "required": []}},
     {"name": "cold_index", "description": "List cold-saved lookups that left the 7-day window (newest first): sha, tool, args, evicted_at, size. At most 4,000 chars. Read-only.",
@@ -319,6 +347,10 @@ def call(name, args):
         return skill(args.get("name", ""), args.get("offset", 0), args.get("max_chars", 8000), if_sha)
     if name == "lookup_stats":
         return lookup_stats()
+    if name == "journal_index":
+        return journal_index(if_sha)
+    if name == "journal":
+        return journal(args.get("path", ""), args.get("offset", 0), args.get("max_chars", 8000), if_sha)
     if name == "cold_index":
         return cold_index(args.get("limit", 20))
     if name == "cold_get":
@@ -340,7 +372,11 @@ def warm_l1():
         print(f"prefill L1 fill skipped: {error}", file=sys.stderr)
 
 
+STATS_FILE = WATCHER / "state" / "lookup-stats.json"  # the Overview's Memory line
+
+
 def main():
+    CACHE.on_flush = lambda: lookup_cache.write_stats_file(CACHE, STATS_FILE)
     atexit.register(lambda: (CACHE.flush(), CACHE.drain(5.0)))
     import threading
     threading.Thread(target=warm_l1, daemon=True, name="prefill-l1").start()
