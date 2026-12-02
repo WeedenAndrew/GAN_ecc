@@ -14,6 +14,7 @@ import xml.etree.ElementTree as ET
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from edit_slice import _relative
 from adapters.python.index import Index, module_name, source_files
+from adapters import contract_jobs
 
 
 def path_in(root, name):
@@ -219,7 +220,8 @@ def merge(old, new):
 def dispatch(job, request):
     if job == "detect":
         root = Path(request["project"])
-        return {"detected": any((root / name).is_file() for name in ("pyproject.toml", "setup.py"))}
+        return {"detected": any((root / name).is_file() for name in ("pyproject.toml", "setup.py")),
+                "jobs": list(contract_jobs.OPTIONAL)}
     if job == "literals":
         result = {"words": {"True": "True", "False": "False", "None": "None"},
                   "errors": sorted(name for name, value in vars(builtins).items()
@@ -237,6 +239,21 @@ def dispatch(job, request):
         return {"argv": [str(runner(root))]}
     if job == "setup":
         return setup(root)
+    if job == "packages":
+        packages = contract_jobs.packages_list(request.get("packages"), r"[A-Za-z0-9][A-Za-z0-9._-]*")
+        if (root / "pyproject.toml").is_file():
+            name, edit = "pyproject.toml", contract_jobs.pyproject
+        elif any(p["dev"] for p in packages):
+            raise ValueError("dev packages need pyproject.toml optional-dependencies")
+        else:
+            name, edit = "requirements.txt", contract_jobs.requirements
+        return contract_jobs.write_manifest(root, name, edit, packages, request.get("apply", True))
+    if job == "assets":
+        return contract_jobs.assets(root, request.get("assets"))
+    if job == "migrate":
+        if not runner(root).is_file():
+            raise ValueError("Python project venv is missing; run setup")
+        return contract_jobs.migrate(root, request, lambda script, path: [runner(root), "-B", script, path])
     if job in {"slice", "seams", "index"}:
         if job == "seams" and request.get("symbol_map"):
             from symbol_map import python_map

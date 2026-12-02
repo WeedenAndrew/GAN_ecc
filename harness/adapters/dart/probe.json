@@ -25,5 +25,15 @@
     "true": "True",
     "false": "False",
     "null": "None"
+  },
+  "docs_provider": {
+    "provider": "none",
+    "sources": [],
+    "skipped": [
+      {
+        "provider": "docs_provider",
+        "reason": "hand-written bundled adapter, before docs_provider (2026-12-01)"
+      }
+    ]
   }
 }

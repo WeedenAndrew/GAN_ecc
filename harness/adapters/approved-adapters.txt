@@ -1,0 +1,4 @@
+# Admitted language adapters: <sha256>  <language>  <date time> (<Andrew's words or how he signed>)
+# Written only by watcher/approve-adapter.cmd, gan-approvals sign_adapter, or Claude in Andrew's main chat.
+b73d4b3e9acbd512dd28bbd429d33221273d14ba2c70d2944d1de7d75bfc08df  dart  2026-12-01 23:24 (grandfathered at universal-adapter build, Andrew 2026-12-01 10:49 PM)
+fa25e7abf7cd05284f6009022a62b6f46f330470851e67e2b6b02f665676aa77  python  2026-12-01 23:24 (grandfathered at universal-adapter build, Andrew 2026-12-01 10:49 PM)

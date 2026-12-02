@@ -146,6 +146,56 @@ def install_step(target: str, coverage: dict, base: Path = GAN, net=None, stdin=
     return result
 
 
+def toolchain_step(target: str, coverage: dict, base: Path = GAN, stdin=None, languages=None,
+                   load=None, provision=None) -> dict[str, dict]:
+    """The target's language toolchain, for every language (universal-language-adapter plan,
+    item 2; Andrew 2026-12-01 10:49 PM). Each admitted adapter whose detect claims the target
+    reports its [toolchain]: on Windows a missing system toolchain is only reported, with the
+    gan-lab command, and nothing is installed. With the toolchain present, the adapter's own
+    project-local setup (dart pub get, node_modules, ...) is shown and runs only on a yes.
+    Python stays with the venv step above (install_step reads its pins). -> {language: state}"""
+    sys.path.insert(0, str(HERE))
+    import adapters
+    from adapters import toolchain
+    load = load or adapters.load
+    provision = provision or toolchain.provision
+    root = (base / codebase(coverage, target)["root"]).resolve()
+    if languages is None:
+        languages = sorted(p.parent.name for p in adapters.HERE.glob("*/adapter.toml"))
+    out: dict[str, dict] = {}
+    for language in languages:
+        if language == "python":
+            continue
+        try:
+            adapter = load(language)          # admitted adapters only; unsigned ones never run here
+        except (ValueError, OSError):
+            continue
+        try:
+            if not adapter.call("detect", project=str(root)).get("detected"):
+                continue
+        except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired) as exc:
+            out[language] = {"detect_error": str(exc)}
+            continue
+        banner(f"the {language} toolchain for {target}")
+        state = provision(adapter.root)
+        say(state["message"])
+        out[language] = {"toolchain": state, "setup": None}
+        if state["missing"]:
+            continue
+        say(f"   project-local setup: the {language} adapter's setup job in {root}")
+        if install_ask_yes("   run it? [y/N] ", stdin):
+            out[language]["setup"] = adapter.call("setup", project=str(root))
+            say(f"   setup: {out[language]['setup']}")
+        else:
+            say("   not run")
+    return out
+
+
+def install_ask_yes(prompt: str, stdin=None) -> bool:
+    import install
+    return install.ask_yes(prompt, stdin)
+
+
 # --- 1. the plan ----------------------------------------------------------------------------------
 
 def fresh_warnings(target: str, head: str, reports: Path) -> dict | None:
@@ -659,6 +709,7 @@ def main(argv: list[str] | None = None) -> int:
         codebase(coverage, a.target)               # an unknown target is refused before anything runs
         net = detect.Net()
         install_step(a.target, coverage, net=net)
+        toolchain_step(a.target, coverage)
         banner(f"the steward on GAN_ecc and {a.target}, before any spec is written")
         p = make_plan(a.target, coverage, net=net, scan=a.scan)
         say((p.parent / "plan.md").read_text(encoding="utf-8"))

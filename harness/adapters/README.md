@@ -40,6 +40,50 @@ and an optional runner argv, so its shared command hook remains observable.
 Test accepts precomputed events to convert exactly the run already inspected
 for frozen regressions and widening. The JUnit converter is unchanged.
 
+## Optional jobs (version 1 stays compatible)
+
+An adapter may also expose `packages`, `assets` and `migrate`; none is required, and an adapter
+without them loads exactly as before. `detect` lists the ones it supports in an optional `jobs`
+array (Dart and Python: all three). The request fields come from a spec's `## Packages`,
+`## Assets` and `## Migration` sections (`harness/change_spec.py`, checked by `spec_check.py`).
+
+| Job | Request fields beyond project | Response |
+| --- | --- | --- |
+| packages | packages: [{name, version, dev}]; apply (default true) | manifest, changed, applied, text; next: run setup |
+| assets | assets: [{path (project-relative), source (absolute), sha256}] | assets: [{path, sha256, placed, verified}] |
+| migrate | from, to, runner (project-relative), fixtures: absolute old files | cases: [{fixture, before, after, exit, stderr, before_json?, after_json?}] |
+
+packages only edits the manifest (pubspec.yaml; pyproject.toml, or requirements.txt; for new
+languages package.json, Cargo.toml, the csproj); setup installs project-locally. assets refuses a
+source whose bytes differ from its sha256 and verifies the placed copy. migrate copies each old
+fixture into the project's `.gan-migrate/`, runs the runner on the copy, and fails if an old
+fixture changed; grading before/after belongs to the grader. Shared code: `contract_jobs.py`.
+
+## Toolchain
+
+`adapter.toml` may carry a `[toolchain]` table: tool, version pin, check argv, cache_dir
+(project-relative), env, and `[toolchain.install]` with a `gan-lab` argv only.
+`toolchain.py` checks it; setup provisions project-local dependencies only (venv,
+node_modules, cargo target dir, dotnet local tool manifest, dart pub get). On Windows a missing
+toolchain is reported with its gan-lab command and nothing is installed; an install runs only
+inside the gan-lab WSL VM after its isolation check (`watcher/linux_vm_mcp.py`).
+`gan.sh <target>` runs this after the venv step (`gan.toolchain_step`): every admitted adapter
+whose detect claims the target reports its toolchain, and its project-local setup runs only on
+a yes. Python stays with the steward's venv step, which reads its pins.
+
+## Admission by signature
+
+An adapter's hash is sha256 over adapter.toml and every file its commands can run: every file in
+its directory except probe.json, *.md, `probe-runs/`, `attempt-N/` and `__pycache__/`, plus any
+absolute file a command names. Shared harness code it imports (`contract_jobs.py`, `edit_slice.py`,
+...) is not part of the hash. `adapters.load()` admits an adapter for real runs only when
+`approved-adapters.txt` lists that hash for that language; a one-byte change un-admits it.
+`probe.py` alone reads unsigned candidates. The ledger is written only by
+`watcher/approve-adapter.cmd` (Y/N), `sign_adapter` on gan-approvals (Claude Overseer, behind its
+manual permission prompt), or Claude in Andrew's main chat on his quoted approval. Dart and
+Python were grandfathered at the universal-adapter build (Andrew 2026-12-01 10:49 PM).
+`python watcher/approve_adapter.py LANG` shows the hashed files and the hash.
+
 ## Formulating a new adapter
 
 Run the harness interpreter on `harness/adapters/formulate.py LANG`. It saves
@@ -64,9 +108,8 @@ files inside the new language directory and refuses an existing adapter or a
 restart after drafting began. Each attempt retains its prompt, stdout, stderr,
 usage, candidate and probe fixture. Failed attempts are never deleted.
 The root manifest is published last, only after the probe passes, with
-`status = "probed, unsigned"`. The real loader refuses generated adapters.
-Signing support is deferred; this command never signs. The bundled Dart and
-Python adapters retain their existing loading behavior.
+`status = "probed, unsigned"`. The real loader refuses it until Andrew signs its
+hash (see Admission by signature); this command never signs.
 
 Run a candidate's tooling gate independently:
 

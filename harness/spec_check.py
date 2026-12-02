@@ -16,6 +16,7 @@ import tomllib
 from pathlib import Path
 
 import anchors
+import change_spec
 import classify
 import ifc_check
 import target
@@ -43,6 +44,10 @@ def problems(spec: Path) -> list[str]:
     # Living spec deltas (2026-11-26): only a spec with ## Baseline is checked here;
     # every other spec gets no new lines, so existing specs check exactly as before.
     out.extend(spec_delta.problems(text))
+
+    # ## Packages / ## Assets / ## Migration (universal adapter, 2026-12-01): each is optional;
+    # a spec with none of them gets no new lines.
+    out.extend(change_spec.problems(text, spec.parent))
 
     try:
         ifc_check.resources(text, ifc_check.load_policy()["kinds"])

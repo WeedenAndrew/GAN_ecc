@@ -22,6 +22,13 @@ Tool
       - the hash equals expected_sha and the fix has not been signed before.
     It always marks READY. There is no fix-3: the third stop goes back to Andrew.
     `--fix-only` serves just this tool (the Codex Overseer, which has no permission prompt).
+
+  sign_adapter(language, expected_sha, andrew_words)   [universal-language-adapter plan, item 1;
+                                                        Andrew 2026-12-01 10:49 PM]
+    admits one language adapter (harness/adapters/LANG) at its exact hash, mirroring sign_job:
+    refused unless the adapter's hash equals expected_sha (the hash shown to Andrew); appends the
+    ledger line with his words. Never pre-allowed: the manual permission prompt is his signature.
+    Not served with --fix-only.
 """
 import datetime
 import json
@@ -55,6 +62,28 @@ FIX_TOOL = {
         "expected_sha": {"type": "string", "description": "the fix job's 64-hex hash"}},
         "required": ["job", "expected_sha"]},
 }
+ADAPTER_TOOL = {
+    "name": "sign_adapter",
+    "description": ("Admit one language adapter (harness/adapters/LANG) for real runs at its exact hash. Call "
+                    "only after Andrew approves in this chat; pass the hash you showed him (approve_adapter.py "
+                    "LANG prints it) and his exact words. Claude Code asks Andrew to allow this call; that is "
+                    "his signature."),
+    "inputSchema": {"type": "object", "properties": {
+        "language": {"type": "string", "description": "adapter directory name under harness/adapters"},
+        "expected_sha": {"type": "string", "description": "the 64-hex adapter hash shown to Andrew"},
+        "andrew_words": {"type": "string", "description": "Andrew's approval, quoted exactly"}},
+        "required": ["language", "expected_sha", "andrew_words"]},
+}
+
+
+def sign_adapter(language, expected_sha, andrew_words):
+    import approve_adapter
+    words = " ".join(str(andrew_words or "").split())
+    if not words or '"' in words:
+        return "REFUSED: andrew_words must be his exact words, without double quotes"
+    return approve_adapter.sign_adapter(language, expected_sha, f"Andrew in the Overseer chat: '{words}'")
+
+
 FIX_NAME = __import__("re").compile(r"^(?P<parent>.+)-fix-(?P<n>[12])$")
 
 
@@ -153,12 +182,15 @@ def main():
             result = {"protocolVersion": req.get("params", {}).get("protocolVersion", "2024-11-05"),
                       "capabilities": {"tools": {}}, "serverInfo": {"name": "gan-approvals", "version": "1"}}
         elif method == "tools/list":
-            result = {"tools": [FIX_TOOL] if FIX_ONLY else [TOOL, FIX_TOOL]}
+            result = {"tools": [FIX_TOOL] if FIX_ONLY else [TOOL, FIX_TOOL, ADAPTER_TOOL]}
         elif method == "tools/call":
             p = req.get("params", {})
             a = p.get("arguments") or {}
             if p.get("name") == "sign_fix":
                 text = sign_fix(a.get("job"), a.get("expected_sha"))
+                result = {"content": [{"type": "text", "text": text}], "isError": text.startswith("REFUSED")}
+            elif p.get("name") == "sign_adapter" and not FIX_ONLY:
+                text = sign_adapter(a.get("language"), a.get("expected_sha"), a.get("andrew_words"))
                 result = {"content": [{"type": "text", "text": text}], "isError": text.startswith("REFUSED")}
             elif p.get("name") != "sign_job" or FIX_ONLY:
                 result = {"isError": True, "content": [{"type": "text", "text": "Tool unavailable"}]}

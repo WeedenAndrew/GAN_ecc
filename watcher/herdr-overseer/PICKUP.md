@@ -72,3 +72,7 @@ Plan and stage one Codex job, `showcase-cleanup` (gpt-6.1-sol), in two parts. Yo
 - `overseer-find-and-fit`: fit-check skill added; `--plugin-dir` left for Andrew.
 - `overseer-slim-cleanup`: fixed the fit-check rows; see research/handoffs/overseer-slim-cleanup/report.md.
 - Job-writing lesson (`cache-snapshot`): a job's last chat message must end with the `PART RESULT:` line, not only report.md.
+
+## Runs ungated (Andrew 2 Dec 3:40 AM)
+
+Andrew: "Codex usage has reset and now I'm ungating gan runs and research exclusively through codex, your usage has reset so I'm allowing the runs that weren't able to be finished to be operated through gan_ecc now". The Dec 3 pause is lifted: GAN runs and research may be staged again. Research runs on Codex only (research/models.sh; no Claude reader pass). Every job still needs Andrew's signature. language-adapter-universal (Claude lane) resumed at 3:40 AM after a Claude limit; language-adapter-affirm is signed and waits for it.

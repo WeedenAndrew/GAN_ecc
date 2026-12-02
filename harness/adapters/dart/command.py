@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import dart_grade
 import dart_mutate
 import dart_units
+from adapters import contract_jobs
 from edit_slice import TOOLS, _relative
 
 
@@ -169,8 +170,18 @@ def dispatch(job, request):
     if job == "mutants" and "source" in request:
         return {"mutants": dart_mutate.mutants(request["source"], request.get("limit", 40))}
     if job == "detect":
-        return {"detected": (Path(request["project"]) / "pubspec.yaml").is_file()}
+        return {"detected": (Path(request["project"]) / "pubspec.yaml").is_file(),
+                "jobs": list(contract_jobs.OPTIONAL)}
     root = Path(request["project"]).resolve(strict=True)
+    if job == "packages":
+        packages = contract_jobs.packages_list(request.get("packages"), r"[a-z_][a-z0-9_]*")
+        return contract_jobs.write_manifest(root, "pubspec.yaml", contract_jobs.pubspec, packages,
+                                            request.get("apply", True))
+    if job == "assets":
+        return contract_jobs.assets(root, request.get("assets"))
+    if job == "migrate":
+        return contract_jobs.migrate(root, request, lambda runner, path: dart_grade._dart() + [
+            "run", runner.relative_to(root).as_posix(), str(path)])
     if job == "runner":
         manifest = (root / "pubspec.yaml").read_text(encoding="utf-8")
         runner = ([request["flutter"]] if request.get("flutter")

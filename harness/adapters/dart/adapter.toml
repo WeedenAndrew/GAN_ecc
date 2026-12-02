@@ -15,3 +15,19 @@ runner = ["{python}", "{adapter}/command.py", "runner"]
 events = ["{python}", "{adapter}/command.py", "events"]
 merge = ["{python}", "{adapter}/command.py", "merge"]
 cleanup = ["{python}", "{adapter}/command.py", "cleanup"]
+packages = ["{python}", "{adapter}/command.py", "packages"]
+assets = ["{python}", "{adapter}/command.py", "assets"]
+migrate = ["{python}", "{adapter}/command.py", "migrate"]
+
+# The system toolchain. setup installs only project-local dependencies (dart pub get);
+# a missing SDK is reported on Windows and installed only inside the gan-lab VM.
+[toolchain]
+tool = "dart"
+version = ">=3.5.0 <4.0.0"
+check = ["dart", "--version"]
+cache_dir = ".dart_tool"
+env = {}
+
+[toolchain.install]
+# dart.dev/get-dart, Linux "Install using apt-get".
+gan-lab = ["bash", "-lc", "sudo apt-get update && sudo apt-get install -y apt-transport-https wget gpg && wget -qO- https://dl-ssl.google.com/linux/linux_signing_key.pub | sudo gpg --dearmor -o /usr/share/keyrings/dart.gpg && echo 'deb [signed-by=/usr/share/keyrings/dart.gpg arch=amd64] https://storage.googleapis.com/download.dartlang.org/linux/debian stable main' | sudo tee /etc/apt/sources.list.d/dart_stable.list && sudo apt-get update && sudo apt-get install -y dart"]

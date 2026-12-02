@@ -1,0 +1,1 @@
+<testsuites tests="1" failures="0" errors="0" skipped="0"><testsuite name="dotnet-test" tests="1" failures="0" errors="0" skipped="0"><testcase classname="Probe.Tests.PassTest" name="CallerTriplesSeed" /></testsuite></testsuites>

@@ -1,0 +1,24 @@
+status = "probed, unsigned"
+version = 1
+
+[commands]
+detect = ["{python}", "{adapter}/command.py", "detect"]
+setup = ["{python}", "{adapter}/command.py", "setup"]
+slice = ["{python}", "{adapter}/command.py", "slice"]
+seams = ["{python}", "{adapter}/command.py", "seams"]
+test = ["{python}", "{adapter}/command.py", "test"]
+compile = ["{python}", "{adapter}/command.py", "compile"]
+check = ["{python}", "{adapter}/command.py", "check"]
+literals = ["{python}", "{adapter}/command.py", "literals"]
+mutants = ["{python}", "{adapter}/command.py", "mutants"]
+dead = ["{python}", "{adapter}/command.py", "dead"]
+
+[toolchain]
+tool = "dotnet"
+version = "10.0"
+check = ["wsl.exe", "-d", "gan-lab", "--exec", "bash", "-lc", "$HOME/.dotnet/dotnet --version"]
+cache_dir = "obj"
+env = {}
+
+[toolchain.install]
+gan-lab = ["bash", "-lc", "curl -sSL https://dot.net/v1/dotnet-install.sh -o $HOME/dotnet-install.sh && bash $HOME/dotnet-install.sh --channel 10.0 --install-dir $HOME/.dotnet --no-path"]
