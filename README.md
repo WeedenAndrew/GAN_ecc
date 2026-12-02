@@ -1,5 +1,9 @@
 # GAN_ecc
 
+**Update, 2 December 2026:** the loop now builds and grades code in
+[five languages](#languages); TypeScript, Rust and C#, the three new ones, were
+each proven blind in round 1 (Rust after one contract fix).
+
 **Update, 30 November 2026:** the loop now runs from a herdr workspace. An
 Overseer chat plans and stages each job; Andrew signs it in that chat; the
 universal watcher runs it and wakes the Overseer when it finishes. In this
@@ -43,7 +47,7 @@ README saying so.
 
 ## What the loop has built
 
-24 specs across seven projects, and two that are not code at all. Every spec
+27 specs across seven projects, and two that are not code at all. Every spec
 is in `harness/specs/`; the loop's own plans for each project are in
 `harness/plans/`.
 
@@ -56,6 +60,7 @@ is in `harness/specs/`; the loop's own plans for each project are in
 | **Fantasy_Blackjack**, a Dart card game | `blackjack-double-down`, `blackjack-split` | rule-heavy game logic, the largest blind test suites so far (742 and 379 tests), both clean in round 1, then rerun from a pinned tools table (395/395) |
 | **Goblin-Flip**, a Dart game | `goblin-stage-ladder`, `goblin-dwarf-dice` | the baseline the tools-table comparison is measured against: 43/43 and 53/53 in round 1 |
 | **auto_Interner**, not code | `demo-gif`, `repo-audit` | the same two rules on a recorded GIF and a repository audit, graded by stdlib checkers |
+| **Adapter trials**, GAN_ecc itself | `trial-wordcount-typescript`, `trial-wordcount-rust`, `trial-wordcount-csharp` | one word counter built blind in each new language, to prove its adapter before signing ([Languages](#languages)) |
 
 ## How a run works
 
@@ -125,6 +130,49 @@ Specs without it, and every Python spec, run exactly as above.
   touched file, then the full re-grade. Only if that is green, one commit on
   the run's branch. If the re-grade fails, nothing is committed. Never a push.
   Drills: `harness/check-edit-mode.cmd` (stub agents, real `dart test`).
+
+## Languages
+
+A spec names its language under `## Language` (Python when it names none).
+Each language has an adapter in `harness/adapters/`: the commands that set up,
+compile and test a project. Five are admitted.
+
+| language | toolchain in `adapter.toml` | grader | signed hash | how it was admitted |
+|---|---|---|---|---|
+| [Dart](harness/adapters/dart/adapter.toml) | `dart` `>=3.5.0 <4.0.0` | `dart_grade.py` | `b73d4b3e` | grandfathered |
+| [Python](harness/adapters/python/adapter.toml) | `python` `>=3.11` | pytest | `fa25e7ab` | grandfathered |
+| [TypeScript](harness/adapters/typescript/adapter.toml) | none declared (the adapter runs Node and the TypeScript compiler) | `adapter_grade.py` | `ddaae135` | trial PROVEN, then signed |
+| [Rust](harness/adapters/rust/adapter.toml) | none declared (the adapter runs Cargo) | `adapter_grade.py` | `a40f83c1` | trial PROVEN, then signed |
+| [C#](harness/adapters/csharp/adapter.toml) | `dotnet` `10.0`, inside `gan-lab` | `adapter_grade.py` | `b6bbc543` | trial PROVEN, then signed |
+
+The hashes are the first 8 hex digits in
+[approved-adapters.txt](harness/adapters/approved-adapters.txt).
+
+**Admission.** An adapter runs in the loop only when the sha256 of its
+`adapter.toml` and the files it runs is listed in `approved-adapters.txt` with
+the author's words. An unsigned adapter can only be probed, or trial-run with
+`GAN_ADAPTER_TRIAL=1` on `harness/specs/trial-*`. The quest refuses trial runs.
+Editing an adapter changes its hash and drops it back to unsigned.
+
+**Trials**, run on 2 December 2026 while each adapter was still unsigned. Run
+output is not tracked, so the evidence paths are local to the build machine.
+
+| spec | verdict | round | tests passed / total | contract | behaviour | evidence |
+|---|---|---|---|---|---|---|
+| [TypeScript](harness/specs/trial-wordcount-typescript/spec.md) | PROVEN | 1 | 29 / 29 | 0 | 0 | `harness/specs/trial-wordcount-typescript/run/rounds.json` |
+| [C#](harness/specs/trial-wordcount-csharp/spec.md) | PROVEN | 1 | 16 / 16 | 0 | 0 | `harness/specs/trial-wordcount-csharp/run/rounds.json` |
+| Rust, first trial | NOT PROVEN | 1 | no tests ran | 1 | 0 | `_to_delete/adapter-trial-rust-fix-1/previous-rust-run/rounds.json` |
+| [Rust](harness/specs/trial-wordcount-rust/spec.md), after the fix | PROVEN | 1 | 21 / 21 | 0 | 0 | `harness/specs/trial-wordcount-rust/run/rounds.json` |
+
+Rust's first trial stopped on the contract: the tests imported
+`feature::count_words`, and the builder had put the function in a nested
+module. It needed one signed fix, to the spec's Contract: the function lives at
+the crate root, `src/lib.rs`, and tests use `use feature::count_words;`. The
+adapter's hash was the same in both trials.
+
+**Limits.** TypeScript, Rust and C# take standalone features only (no
+`## Target`, no `## Edit`, `## Resources` none). The quest cannot publish them
+yet, because they have no independent runner for the spec's examples.
 
 ## The reviewer
 
