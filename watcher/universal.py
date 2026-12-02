@@ -364,7 +364,10 @@ class Universal:
             model, effort = (parts + [effort])[:2] if parts else (model, effort)
         env = os.environ.get("UNIVERSAL_CLAUDE_BIN", "")
         exe = json.loads(env) if env.startswith("[") else [env or shutil.which("claude") or "claude"]
-        return exe + ["-p", prompt, "--model", model, "--effort", effort, "--dangerously-skip-permissions"]
+        # Andrew 2026-12-02 3:58 PM: "the research runs are supposed to strictly live off of it" (Codex). Claude-lane
+        # jobs build watcher and infrastructure code from a research map; they do not browse. UNIVERSAL_CLAUDE_WEB=1 undoes it.
+        web = [] if os.environ.get("UNIVERSAL_CLAUDE_WEB") == "1" else ["--disallowedTools", "WebFetch,WebSearch"]
+        return exe + ["-p", prompt, "--model", model, "--effort", effort, "--dangerously-skip-permissions"] + web
 
     def claude_limit(self, lane: Lane, text: str) -> bool:
         m = re.search(r"usage limit reached\|(\d{9,10})\b", text, re.I) or re.search(

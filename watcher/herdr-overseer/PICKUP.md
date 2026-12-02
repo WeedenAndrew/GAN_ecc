@@ -76,3 +76,7 @@ Plan and stage one Codex job, `showcase-cleanup` (gpt-6.1-sol), in two parts. Yo
 ## Runs ungated (Andrew 2 Dec 3:40 AM)
 
 Andrew: "Codex usage has reset and now I'm ungating gan runs and research exclusively through codex, your usage has reset so I'm allowing the runs that weren't able to be finished to be operated through gan_ecc now". The Dec 3 pause is lifted: GAN runs and research may be staged again. Research runs on Codex only (research/models.sh; no Claude reader pass). Every job still needs Andrew's signature. language-adapter-universal (Claude lane) resumed at 3:40 AM after a Claude limit; language-adapter-affirm is signed and waits for it.
+
+## Research back on Codex (Andrew 2 Dec 3:58 PM)
+
+Andrew: "I'm not swapping everything its simply codex is utilizing no usage while the research runs are supposed to strictly live off of it". No research run had been submitted since Nov 26: the Dec 3 wait in AGENTS.md was stale, and research was being folded into Claude-lane job prompts. Now: submit_research (Codex) first for anything needing outside information, then stage the job with the map as its source. Claude-lane jobs run with WebFetch and WebSearch disallowed (universal.py claude_cmd). GAN builders stay on gpt-6.2-sol; nothing else was swapped.
