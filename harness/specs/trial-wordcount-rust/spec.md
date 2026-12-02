@@ -28,9 +28,11 @@ none
 
 ## Contract
 
-- **Module:** `feature`
-- **Public:** `count_words`
-- **Signature:** `pub fn count_words(text: &str) -> HashMap<String, usize>`
+- **Crate:** `feature` (library crate; the file is `src/lib.rs`).
+- **Module:** crate root of `feature` (`src/lib.rs`).
+- **Public:** `count_words`, defined at the crate root (not inside a nested module).
+- **Import:** tests use `use feature::count_words;`.
+- **Signature:** `pub fn count_words(text: &str) -> std::collections::HashMap<String, usize>`.
 - **Side effects:** none. No file or network access.
 - **Frozen:** yes
 
