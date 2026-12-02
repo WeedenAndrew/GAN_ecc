@@ -208,3 +208,7 @@ force-push, delete or deploy. The only writes to git are the gated jobs above.
 
     cd C:\Users\andre\Desktop\projects\GAN_ecc
     & "C:\Program Files\Git\bin\bash.exe" checks/watch.sh
+
+## restart-cache, restart-vm
+
+Andrew 2026-12-02 3:36 PM. The Overseer may queue these (no filter). They run `watcher\restart-services.cmd cache|vm` (`watcher/restart_services.py`): the cache is stopped (its "Andrew research cache" window, `taskkill /T`), started as `start-gan.cmd` does, then re-warmed by `sync_overseer_harness.py --sweep`; the VM is `wsl --terminate gan-lab` then `linux_vm_mcp.py --check`, never `wsl --shutdown`. Both refuse (exit 2) while any job or other lane is running and within 10 minutes of the last restart of the same target. Log: `watcher/state/restart-services.log`.

@@ -73,6 +73,10 @@ job_cmd() {
     pins-refresh)  CMD=("$VPY" -B "$ROOT/harness/pins.py" --all) ;;
     symbols-index) CMD=("$VPY" -B "$ROOT/harness/symbol_map.py") ;;
     vm-check)      CMD=("$ROOT/watcher/.venv/Scripts/python.exe" "$ROOT/watcher/linux_vm_mcp.py" --check) ;;   # + harness/specs/<filter>/spec.md, added below
+    # Andrew 2026-12-02 3:36 PM: "give the overseer a command to restart the cache and vm from its service through a cmd".
+    # watcher/restart-services.cmd refuses while any job or other lane is running, and within 10 min of the last restart.
+    restart-cache) CMD=(cmd.exe //c "$(cygpath -w "$ROOT/watcher/restart-services.cmd")" cache) ;;
+    restart-vm)    CMD=(cmd.exe //c "$(cygpath -w "$ROOT/watcher/restart-services.cmd")" vm) ;;
     git-status)    CMD=(git -C "$ROOT" status --short) ;;
     git-log)       CMD=(git -C "$ROOT" log --oneline -10) ;;
     git-diff-stat) CMD=(git -C "$ROOT" diff --stat) ;;
@@ -88,7 +92,7 @@ job_cmd() {
     *) return 1 ;;
   esac
 }
-CHECKJOBS="docker git-status git-log git-diff-stat ifc-unit ifc-loop drill-rounds test-probe overseer watch-stubs research-gate-baseline research-gate-after plan-queue-check spec-check tools-scan vm-check spec-hashes pins-refresh symbols-index"
+CHECKJOBS="docker git-status git-log git-diff-stat ifc-unit ifc-loop drill-rounds test-probe overseer watch-stubs research-gate-baseline research-gate-after plan-queue-check spec-check tools-scan vm-check spec-hashes pins-refresh symbols-index restart-cache restart-vm"
 TESTJOBS="ifc-unit ifc-loop drill-rounds test-probe overseer watch-stubs research-gate-baseline research-gate-after plan-queue-check"
 JOBS="$CHECKJOBS commit push rewrite-trailers"
 ME_NAME="WeedenAndrew"; ME_MAIL="andrewweeden72@gmail.com"
