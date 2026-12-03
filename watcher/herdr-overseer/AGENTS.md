@@ -64,3 +64,12 @@ A line starting `[watcher] job <job> finished:` is the watcher, not Andrew. On i
 - **DONE after a fix or research:** call `save_solution(job, problem, solution, sources)` with what worked (problem at most 1,000 chars, solution at most 4,000, no test body), so `find_solution` can find it next time.
 - Never fix code yourself and never weaken a gate or a pinned hash to make a job pass; a failure in the builder's or tester's work is a result to report, not a job to rewrite.
 
+
+## Naming
+
+- Use snake_case for new file and folder names, including source code paths, spec folders, handoff job names, and research run names. Use lowercase letters, digits, and underscores, starting with a letter (Python identifier form).
+- Name each item for what it is. A date suffix such as `_1202` is allowed. A date or attempt number alone is insufficient.
+- Until the live-folder rename run updates the tooling, keep the `-fix-1` and `-fix-2` suffixes required by `sign_fix` and the `fail-<job>-<n>` pattern for failure research names.
+- Keep existing hyphenated names in place until the later live-folder rename run.
+
+Andrew 2026-12-02 (Overseer chat): "a and c ...", "everything"

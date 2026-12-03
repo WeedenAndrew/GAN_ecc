@@ -106,3 +106,12 @@ scheduled job, file storage, cache, secret, endpoint) and a name.
 
 The harness checks all three mechanically after your turn. A breach blocks
 the round, and the blame is yours.
+
+## Naming
+
+- Use snake_case for new file and folder names, including source code paths, spec folders, handoff job names, and research run names. Use lowercase letters, digits, and underscores, starting with a letter (Python identifier form).
+- Name each item for what it is. A date suffix such as `_1202` is allowed. A date or attempt number alone is insufficient.
+- Until the live-folder rename run updates the tooling, keep the `-fix-1` and `-fix-2` suffixes required by `sign_fix` and the `fail-<job>-<n>` pattern for failure research names.
+- Keep existing hyphenated names in place until the later live-folder rename run.
+
+Andrew 2026-12-02 (Overseer chat): "a and c ...", "everything"
