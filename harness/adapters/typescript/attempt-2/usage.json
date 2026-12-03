@@ -1,7 +1,0 @@
-{
-  "input_tokens": 2,
-  "cache_creation_input_tokens": 14044,
-  "cache_read_input_tokens": 1711,
-  "output_tokens": 65507,
-  "total_cost_usd": 1.4228421999999998
-}
