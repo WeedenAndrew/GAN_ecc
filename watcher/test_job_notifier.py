@@ -1,6 +1,7 @@
 import json
 import job_notifier as jn
 import herdr_overseer as ov
+import fsdag_drift_jobs as drift
 
 
 def setup(tmp_path, monkeypatch, prompt="> "):
@@ -91,3 +92,24 @@ def test_read_error_is_logged(tmp_path, monkeypatch):
     pending = []
     jn.step({}, pending)
     assert "error: RuntimeError: pane w1:p9 not found" in (st / "log.txt").read_text()
+
+
+def test_drift_summary_arrives_in_completion_message(tmp_path, monkeypatch):
+    h, st, sent, _ = setup(tmp_path, monkeypatch)
+    ov.write_state("overseer-active", {"provider": "claude", "pane": "w1:p1"})
+    job = h / "drift_job"
+    job.mkdir()
+    drift.release(st, job.name)
+    marker = job / "DONE"
+    marker.touch()
+    clock = lambda: marker.stat().st_mtime
+    seen, pending = {}, []
+    jn.step(seen, pending, now=clock)
+    assert not sent and not seen
+    (job / drift.REPORT).write_text("drift: 1 broken, 2 cycles, 0 orphans\nfixed: 0 broken\n", encoding="utf-8")
+    jn.step(seen, pending, now=clock)
+    jn.step(seen, pending, now=clock)
+    assert len(sent) == 1
+    assert sent[0].splitlines()[1] == (
+        "drift: 1 broken, 2 cycles, 0 orphans (research/handoffs/drift_job/drift-report.md)"
+    )

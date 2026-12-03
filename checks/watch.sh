@@ -7,7 +7,7 @@
 # A chat drops a request file into checks/runs/_inbox/. Write it as <name>.part
 # and rename it to <name>.req once it is whole. A request holds only:
 #     job: <one name from the list below>
-#     filter: <optional; drill-rounds only: pytest's -k expression>
+#     filter: <when accepted by the selected check>
 # The watcher runs that job's FIXED command here, one job at a time, and writes
 # checks/runs/<name>-<stamp>/:
 #     request.txt   the request as dropped
@@ -74,6 +74,8 @@ job_cmd() {
     symbols-index) CMD=("$VPY" -B "$ROOT/harness/symbol_map.py") ;;
     # Andrew 2026-12-03: "yes stage a3 with the commit".
     fsdag-index) CMD=("$VPY" -B "$ROOT/watcher/fsdag_index.py") ;;
+    # Andrew 2026-12-03 12:03 PM: "implement B2 and B3 as a dry run and gurantee A4 as a finalized check"
+    fsdag-drift) CMD=("$VPY" -B "$ROOT/watcher/fsdag_drift_jobs.py" check) ;;
     vm-check)      CMD=("$ROOT/watcher/.venv/Scripts/python.exe" "$ROOT/watcher/linux_vm_mcp.py" --check) ;;   # + harness/specs/<filter>/spec.md, added below
     # Andrew 2026-12-02 3:36 PM: "give the overseer a command to restart the cache and vm from its service through a cmd".
     # watcher/restart-services.cmd refuses while any job or other lane is running, and within 10 min of the last restart.
@@ -94,7 +96,7 @@ job_cmd() {
     *) return 1 ;;
   esac
 }
-CHECKJOBS="docker git-status git-log git-diff-stat ifc-unit ifc-loop drill-rounds test-probe overseer watch-stubs research-gate-baseline research-gate-after plan-queue-check spec-check tools-scan vm-check spec-hashes pins-refresh symbols-index fsdag-index restart-cache restart-vm"
+CHECKJOBS="docker git-status git-log git-diff-stat ifc-unit ifc-loop drill-rounds test-probe overseer watch-stubs research-gate-baseline research-gate-after plan-queue-check spec-check tools-scan vm-check spec-hashes pins-refresh symbols-index fsdag-index fsdag-drift restart-cache restart-vm"
 TESTJOBS="ifc-unit ifc-loop drill-rounds test-probe overseer watch-stubs research-gate-baseline research-gate-after plan-queue-check"
 JOBS="$CHECKJOBS commit push rewrite-trailers"
 ME_NAME="WeedenAndrew"; ME_MAIL="andrewweeden72@gmail.com"
@@ -212,6 +214,13 @@ run_one() {
     local validation
     if ! validation="$("$VPY" -B "$ROOT/harness/symbol_map.py" --validate "$filter" 2>&1)"; then
       refuse "$f" "$validation"; return
+    fi
+    CMD+=("$filter"); filter_done=1
+  fi
+  if [ "$job" = fsdag-drift ]; then
+    local handoffs="${HANDOFF_DIR:-$ROOT/research/handoffs}"
+    if [ -n "$filter" ] && { ! [[ "$filter" =~ ^[A-Za-z0-9._-]{1,80}$ ]] || [[ "$filter" = . || "$filter" = .. ]] || [ ! -d "$handoffs/$filter" ] || [ -L "$handoffs/$filter" ]; }; then
+      refuse "$f" "fsdag-drift filter must be an existing handoff job name or empty"; return
     fi
     CMD+=("$filter"); filter_done=1
   fi

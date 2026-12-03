@@ -41,6 +41,8 @@ import threading
 import time
 from pathlib import Path
 
+import fsdag_drift_jobs as drift
+
 REPO = Path(__file__).resolve().parent.parent
 PROJECTS = REPO.parent
 H = Path(os.environ.get("HANDOFF_DIR") or REPO / "research" / "handoffs")
@@ -300,9 +302,9 @@ class Universal:
                 self.write_state("schedules", schedules)
 
     # each check() says whether the lane has work; each run() does one pass
-    def run_script(self, lane: Lane, script: str, held_codes: tuple[int, ...]) -> subprocess.CompletedProcess:
+    def run_script(self, lane: Lane, script: str, held_codes: tuple[int, ...], *, env=None) -> subprocess.CompletedProcess:
         cmd = [bash(), script, "--once"]
-        p = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        p = subprocess.run(cmd, cwd=REPO, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
         if p.returncode in held_codes and "another" in (p.stderr + p.stdout):
             lane.held = "held by an old watcher window (its lock is live); nothing was run"
         else:
@@ -317,7 +319,8 @@ class Universal:
     def handoff_run(self, lane: Lane) -> None:
         before = (H / "_handoff-watch.log").read_text(encoding="utf-8", errors="replace") \
             if (H / "_handoff-watch.log").is_file() else ""
-        p = self.run_script(lane, os.environ.get("UNIVERSAL_HANDOFF_SCRIPT") or "research/handoff-watch.sh", (2,))
+        env = {**os.environ, "UNIVERSAL_DRIFT_DIR": (STATE / drift.DIRECTORY).as_posix()}
+        p = self.run_script(lane, os.environ.get("UNIVERSAL_HANDOFF_SCRIPT") or "research/handoff-watch.sh", (2,), env=env)
         after = (H / "_handoff-watch.log").read_text(encoding="utf-8", errors="replace") \
             if (H / "_handoff-watch.log").is_file() else ""
         new = after[len(before):] if after.startswith(before) else after[-4000:]
@@ -393,6 +396,15 @@ class Universal:
             return True
         return False
 
+    def drift_release(self, job: str) -> None:
+        # Andrew 2026-12-03 12:03 PM: "implement B2 and B3 as a dry run and gurantee A4 as a finalized check"
+        try:
+            drift.release(STATE, job)
+        except FileExistsError:
+            pass  # A usage-limit retry or a routed part keeps the original baseline.
+        except OSError as error:
+            log(f"drift {job}: cannot record release: {error}")
+
     def claude_run(self, lane: Lane) -> None:
         for d in self.claude_jobs():
             if not approval_line(claude_sha(d)):
@@ -403,6 +415,7 @@ class Universal:
             (d / ".running").mkdir()
             lane.current_job = d.name
             try:
+                self.drift_release(d.name)
                 rel = d.relative_to(PROJECTS).as_posix()
                 logf = d / "claude-output.log"
                 with open(logf, "w", encoding="utf-8") as f:
@@ -430,6 +443,7 @@ class Universal:
             (d / ".running").mkdir()
             lane.current_job = d.name
             try:
+                self.drift_release(d.name)
                 prompt = (d / "common.md").read_text(encoding="utf-8") + "\n" + part.read_text(encoding="utf-8") + \
                     "\n\n(You are Claude Code, standing in for Codex while Codex waits out a usage limit; " \
                     "every rule above applies to you unchanged.)"
@@ -793,6 +807,8 @@ def main() -> int:
     threading.excepthook = lambda a: log(f"thread {a.thread.name} crashed: {a.exc_type.__name__}: {a.exc_value}")
     u = Universal()
     log(f"universal watcher started (pid {os.getpid()}), port {PORT}, poll {POLL:g}s")
+    drift_jobs = drift.DriftJobs(REPO, H, STATE, log)
+    threading.Thread(target=drift_jobs.run, args=(u.stop,), daemon=True, name="fsdag-drift").start()
     for name in LANES:
         threading.Thread(target=u.loop, args=(name,), daemon=True, name=f"lane-{name}").start()
     import uvicorn

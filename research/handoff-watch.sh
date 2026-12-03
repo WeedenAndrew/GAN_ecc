@@ -76,6 +76,11 @@ handle_job() {  # JOBDIR
   # 2026-11-30 10:51 AM: gpt-6.2-sol added ("switch all applicable sol applications to 6.2 Sol").
   case "$(job_model "$d")" in gpt-6-astra|gpt-6-luna|gpt-6.1-terra|gpt-6.1-sol|gpt-6.2-sol) ;; *) say "$job: model '$(job_model "$d")' is not on the allowlist; parked"; echo "model not on allowlist" > "$d/STOPPED"; return 0 ;; esac
   mkdir "$d/.running" 2>/dev/null || { say "$job: already running elsewhere; skipped"; return 0; }
+  # Andrew 2026-12-03 12:03 PM: "implement B2 and B3 as a dry run and gurantee A4 as a finalized check"
+  # The universal watcher's separate drift worker consumes this signal.
+  if [[ -n "${UNIVERSAL_DRIFT_DIR:-}" && "$job" =~ ^[A-Za-z0-9._-]{1,80}$ ]]; then
+    ( mkdir -p "$UNIVERSAL_DRIFT_DIR" && set -o noclobber && : > "$UNIVERSAL_DRIFT_DIR/$job.released" ) 2>/dev/null || :
+  fi
   for p in $(ls "$d"/part-[0-9][0-9].md | sort | xargs -n1 basename | sed 's/\.md$//'); do
     [ -e "$d/$p.done" ] && continue
     say "$job: $p running in a fresh Codex session"

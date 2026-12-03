@@ -19,6 +19,7 @@ import time
 
 WATCHER = Path(__file__).resolve().parent
 sys.path.insert(0, str(WATCHER))
+import fsdag_drift_jobs as drift
 import herdr_overseer as ov  # noqa: E402
 
 HANDOFFS = WATCHER.parent / "research" / "handoffs"
@@ -84,9 +85,28 @@ def save_seen(seen):
     os.replace(tmp, SEEN)
 
 
-def message(job, status):
+def drift_summary(job, mtime, current_time):
+    # Andrew 2026-12-03 12:03 PM: "implement B2 and B3 as a dry run and gurantee A4 as a finalized check"
+    path = HANDOFFS / job / drift.REPORT
+    try:
+        if path.stat().st_mtime >= mtime:
+            with path.open(encoding="utf-8") as stream:
+                summary = stream.readline().strip()
+            if summary.startswith("drift: "):
+                return summary
+    except OSError:
+        pass
+    if (STATE / drift.DIRECTORY / (job + drift.RELEASED)).is_file():
+        if current_time < mtime + drift.NOTIFY_LIMIT:
+            return None  # Let the drift report arrive before delivering the job event.
+        return "drift: unavailable — report was not ready by the notification deadline"
+    return ""
+
+
+def message(job, status, summary=""):
+    suffix = f"\n{summary} (research/handoffs/{job}/{drift.REPORT})" if summary else ""
     return (f"[watcher] job {job} finished: {status}. Read research/handoffs/{job}/ "
-            f"(results.md or the part reports) and follow AGENTS.md § Job events.")
+            f"(results.md or the part reports) and follow AGENTS.md § Job events.{suffix}")
 
 
 def deliver(text):
@@ -108,11 +128,15 @@ def step(seen, pending, now=time.time):
     for job, (status, mtime) in markers().items():
         key = f"{status}:{mtime:.0f}"
         if seen.get(job) != key:
+            current_time = now()
+            summary = drift_summary(job, mtime, current_time)
+            if summary is None:
+                continue
             seen[job] = key
-            event = {"job": job, "status": status, "at": now()}
+            event = {"job": job, "status": status, "at": current_time}
             with open(EVENTS, "a", encoding="utf-8") as f:
                 f.write(json.dumps(event) + "\n")
-            pending.append(message(job, status))
+            pending.append(message(job, status, summary))
             log(f"event: {job} {status}")
     save_seen(seen)
     if INBOX.is_dir():
