@@ -72,6 +72,51 @@ class MemoryStore:
         return len(gone)
 
 
+def test_http_store_round_trips_null_in_spec_index_and_reads_plain_entries():
+    class CacheApi:
+        def __init__(self):
+            self.values = {}
+
+        def b64(self, key):
+            return key
+
+        def put(self, namespace, key, value, ttl):
+            def validate(node):
+                assert type(node) in (str, bool, int, float, list, dict)
+                if isinstance(node, dict):
+                    assert all(isinstance(k, str) for k in node)
+                    for child in node.values():
+                        validate(child)
+                elif isinstance(node, list):
+                    for child in node:
+                        validate(child)
+
+            wire = json.loads(json.dumps({"v": value, "cost": {}}, allow_nan=False))
+            validate(wire)
+            self.values[namespace, key] = {"value": wire, "ttl": ttl}
+
+        def request(self, method, namespace, suffix):
+            assert method == "GET"
+            return self.values.get((namespace, suffix.removeprefix("values/")))
+
+    api = CacheApi()
+    store = lookup_cache.HttpStore(api)
+    entry = {"source_sha": "v1", "payload": {"specs": [["demo", "Demo", "python", None, "abcd"]]}}
+    store.put("spec_index:{}", entry, 60)
+    wire = api.values[lookup_cache.NAMESPACE, "spec_index:{}"]
+    assert isinstance(wire["value"]["v"][lookup_cache.JSON_VALUE], str)
+    assert wire["ttl"] == 60 and store.get("spec_index:{}") == entry
+
+    plain = {"payload": {"text": "null"}}
+    store.put("skills:{}", plain, 60)
+    assert api.values[lookup_cache.NAMESPACE, "skills:{}"]["value"]["v"] == plain
+    assert store.get("skills:{}") == plain
+
+    reserved = {lookup_cache.JSON_VALUE: "literal"}
+    store.put("reserved", reserved, None)
+    assert store.get("reserved") == reserved
+
+
 @pytest.fixture
 def cache(monkeypatch):
     clock = Clock()

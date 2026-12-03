@@ -1,7 +1,9 @@
 """cache_prefill.py with a fake clock, an in-memory cache and stand-in builders (no service, no disk sources)."""
+import json
 import os
 from pathlib import Path
 import sys
+from urllib.error import HTTPError
 
 import pytest
 
@@ -85,6 +87,36 @@ def test_a_changed_source_rebuilds_and_an_unchanged_one_does_not(env):
     assert pf.run()["source_sha"] == first and src.built == []          # nothing changed: nothing rebuilt
     src.sha[same] = "v3"
     assert pf.run()["source_sha"] != first and src.built == [same]
+
+
+def test_a_rejected_entry_is_named_and_remaining_entries_are_written(env, monkeypatch, capsys):
+    pf, store, _, _, _, _, _ = env
+    put_entry = store.put
+
+    def reject_harness(key, entry, ttl):
+        if key == "harness:{}":
+            raise HTTPError("http://localhost", 400, "Unsupported value type", None, None)
+        put_entry(key, entry, ttl)
+
+    monkeypatch.setattr(store, "put", reject_harness)
+    monkeypatch.setattr(cp, "run_live", pf.run)
+    assert cp.main([]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["skipped"] == {"harness:{}": "skipped (HTTP 400)"}
+    assert result["keys"] == result["written"] == ["skills:{}"]
+    assert store.get("harness:{}") is None
+    assert store.get("skills:{}")["payload"]["tool"] == "skills"
+    assert store.get(cp.META)["skipped"] == result["skipped"]
+
+
+def test_an_oversized_new_payload_is_never_written(env, monkeypatch):
+    pf, store, _, _, src, _, _ = env
+    monkeypatch.setenv("GAN_PREFILL_MAX_KB", "1")
+    src.size["harness:{}"] = 2048
+    meta = pf.run()
+    assert meta["over_cap"] == ["harness:{}"]
+    assert store.get("harness:{}") is None
+    assert meta["keys"] == meta["written"] == ["skills:{}"]
 
 
 def test_the_cap_keeps_the_most_relevant(env, monkeypatch):

@@ -45,6 +45,7 @@ from pathlib import Path
 import re
 import sys
 import time
+from urllib.error import HTTPError
 
 WATCHER = Path(__file__).resolve().parent
 REPO = WATCHER.parent
@@ -83,6 +84,19 @@ def split_key(key):
 
 def entry_bytes(payload):
     return len(lookup_cache.canonical(payload).encode("utf-8"))
+
+
+def write_entry(store, key, entry):
+    """Return a per-entry rejection reason. Let cache availability failures propagate."""
+    try:
+        store.put(key, entry, (lookup_cache.window_days() + lookup_cache.grace_days()) * lookup_cache.DAY)
+    except HTTPError as error:
+        if error.code not in (400, 413, 422):
+            raise
+        return f"HTTP {error.code}"
+    except (TypeError, ValueError) as error:
+        return type(error).__name__
+    return None
 
 
 # ---- what the jobs of the window name ---------------------------------------------------------
@@ -313,7 +327,7 @@ class Prefill:
             rec = next((r for _, r, _ in self.cold.spooled() if r["sha"] == sha), None)
         return rec if isinstance(rec, dict) else None
 
-    def warm(self, key, entry, when, rec, now):
+    def warm(self, key, entry, when, rec, now, remaining):
         """(bytes, action, source sha) for one lookup key: kept as is, rebuilt from source, or skipped."""
         tool, args = split_key(key)
         make = self.builders.get(tool)
@@ -328,20 +342,27 @@ class Prefill:
             return 0, f"skipped ({type(error).__name__})", None
         if entry is not None and entry.get("source_sha") == source:
             return entry.get("bytes", entry_bytes(entry["payload"])), "current", source
-        payload = build()
-        if (isinstance(payload, dict) and payload.get("fallback")) or not storable(payload):
-            return 0, "skipped (fallback or not current)", None
+        try:
+            payload = build()
+            if (isinstance(payload, dict) and payload.get("fallback")) or not storable(payload):
+                return 0, "skipped (fallback or not current)", None
+            size = entry_bytes(payload)
+        except (TypeError, ValueError) as error:
+            return 0, f"skipped ({type(error).__name__})", None
         last = float(entry["last_used"]) if entry else float(rec["last_used"]) if rec else when
         first = float(entry.get("first_seen", last)) if entry else float(rec.get("first_seen", last)) if rec else last
-        size = entry_bytes(payload)
-        self.store.put(key, {"source_sha": source, "sha": lookup_cache.digest(payload), "payload": payload,
-                             "last_used": last, "first_seen": first, "bytes": size, "prefilled_at": now},
-                       (lookup_cache.window_days() + lookup_cache.grace_days()) * lookup_cache.DAY)
+        if size > remaining:
+            return size, "over cap", None
+        rejection = write_entry(self.store, key, {
+            "source_sha": source, "sha": lookup_cache.digest(payload), "payload": payload,
+            "last_used": last, "first_seen": first, "bytes": size, "prefilled_at": now})
+        if rejection:
+            return 0, f"skipped ({rejection})", None
         return size, "restored from cold" if rec else "rebuilt", source
 
-    def warm_solutions(self, since, now, budget):
+    def warm_solutions(self, since, now, budget, skipped):
         """gan-solutions chunks saved or found in the window: count them; bring back evicted ones from cold."""
-        keys, size, restored = [], 0, 0
+        keys, size, restored = [], 0, []
         try:
             for key in self.solutions.keys(SOLUTIONS_TOOL + ":"):
                 entry = self.solutions.get(key)
@@ -369,14 +390,16 @@ class Prefill:
             nbytes = entry_bytes(payload)
             if size + nbytes > budget:
                 continue
-            self.solutions.put(key, {"source_sha": payload.get("solution_sha256"), "sha": lookup_cache.digest(payload),
-                                     "payload": payload, "last_used": float(rec["last_used"]),
-                                     "first_seen": float(rec.get("first_seen", rec["last_used"])), "bytes": nbytes,
-                                     "prefilled_at": now},
-                               (lookup_cache.window_days() + lookup_cache.grace_days()) * lookup_cache.DAY)
+            rejection = write_entry(self.solutions, key, {
+                "source_sha": payload.get("solution_sha256"), "sha": lookup_cache.digest(payload),
+                "payload": payload, "last_used": float(rec["last_used"]),
+                "first_seen": float(rec.get("first_seen", rec["last_used"])), "bytes": nbytes, "prefilled_at": now})
+            if rejection:
+                skipped[key] = f"skipped ({rejection})"
+                continue
             keys.append(key)
             size += nbytes
-            restored += 1
+            restored.append(key)
         return keys, size, restored
 
     def run(self):
@@ -384,23 +407,26 @@ class Prefill:
         since = now - prefill_days() * lookup_cache.DAY
         cands, jobs = self.candidates(now)
         cap, total = max_bytes(), 0
-        keys, actions, over, sources = [], {}, [], {}
+        keys, actions, over, sources, skipped = [], {}, [], {}, {}
         for rank, score, kind, key, entry, when, rec in cands:
             expect = (entry or {}).get("bytes") or (rec or {}).get("chars", 0)
             if total + expect > cap:
                 over.append(key)
                 continue
-            size, action, source = self.warm(key, entry, when, rec, now)
+            size, action, source = self.warm(key, entry, when, rec, now, cap - total)
             if size and total + size > cap:
-                over.append(key)     # rebuilt larger than expected; stays in L2 but out of the set
+                over.append(key)
                 continue
             total += size
-            if not action.startswith("skipped"):
+            if action.startswith("skipped"):
+                skipped[key] = action
+            else:
                 keys.append(key)
                 sources[key] = source
             actions[key] = f"{kind}: {action}"
-        sol_keys, sol_bytes, sol_restored = self.warm_solutions(since, now, max(0, cap - total))
-        builds = sum(1 for a in actions.values() if a.endswith(("rebuilt", "restored from cold")))
+        sol_keys, sol_bytes, sol_restored = self.warm_solutions(since, now, max(0, cap - total), skipped)
+        written = [key for key, action in actions.items() if action.endswith(("rebuilt", "restored from cold"))]
+        builds = len(written)
         if builds:
             day = lookup_cache.STATS_PREFIX + self.day(now)
             try:
@@ -413,8 +439,8 @@ class Prefill:
                 "days": prefill_days(), "max_kb": cap // 1024, "keys": keys, "bytes": total,
                 "source_sha": lookup_cache.digest(sources),
                 "rebuilt": builds, "over_cap": over, "jobs": sorted(jobs),
-                "solutions": {"keys": len(sol_keys), "bytes": sol_bytes, "restored_from_cold": sol_restored},
-                "actions": actions}
+                "solutions": {"keys": len(sol_keys), "bytes": sol_bytes, "restored_from_cold": len(sol_restored)},
+                "actions": actions, "written": written + sol_restored, "skipped": skipped}
         self.store.put(META, meta, None)
         return meta
 
@@ -479,7 +505,8 @@ def main(argv=None):
     code = 0
     try:
         meta = run_live()
-        print(json.dumps({k: meta[k] for k in ("when", "keys", "bytes", "rebuilt", "over_cap", "solutions")}))
+        print(json.dumps({k: meta[k] for k in ("when", "keys", "written", "skipped", "bytes", "rebuilt",
+                                               "over_cap", "solutions")}))
     except Exception as error:
         print(f"prefill skipped: {type(error).__name__}: {error}", file=sys.stderr)
         code = 3

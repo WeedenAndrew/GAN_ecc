@@ -196,6 +196,17 @@ def write_stats_file(cascade, path, force=False):
         return False
 
 
+JSON_VALUE = "gan.lookup/json+gzip+base64/v1"
+
+
+def has_null(value):
+    if isinstance(value, dict):
+        value = value.values()
+    elif not isinstance(value, (list, tuple)):
+        return value is None
+    return any(has_null(child) for child in value)
+
+
 class HttpStore:
     """L2 over custom_Database's HTTP API. It has a native TTL (PUT ttl, keys/<k>/ttl, sweep)."""
 
@@ -205,9 +216,17 @@ class HttpStore:
 
     def get(self, key):
         response = self.helper.request("GET", self.namespace, "values/" + self.helper.b64(key))
-        return response.get("value", {}).get("v") if response else None
+        value = response.get("value", {}).get("v") if response else None
+        if isinstance(value, dict) and value.keys() == {JSON_VALUE}:
+            value = json.loads(gzip.decompress(base64.b64decode(value[JSON_VALUE])))
+        return value
 
     def put(self, key, value, ttl):
+        # The service rejects JSON null even inside containers. Use the cold store's
+        # gzip+base64 representation for these values and reserve the envelope shape.
+        if has_null(value) or (isinstance(value, dict) and value.keys() == {JSON_VALUE}):
+            raw = json.dumps(value, allow_nan=False).encode("utf-8")
+            value = {JSON_VALUE: base64.b64encode(gzip.compress(raw, mtime=0)).decode("ascii")}
         self.helper.put(self.namespace, key, value, ttl=ttl)
 
     def delete(self, key):
