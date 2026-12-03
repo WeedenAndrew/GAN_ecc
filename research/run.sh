@@ -136,7 +136,9 @@ if [ "$PACKET_MODE" = 0 ] && [ -z "$RONLY" ] && { [ "$CHUNK_ON" != 0 ] || grep -
     -c 'mcp_servers.fetch.args=["-m","mcp_server_fetch"]'
     -c 'mcp_servers.fetch.env={PYTHONIOENCODING="utf-8"}'
     -c 'mcp_servers.fetch.enabled_tools=["fetch"]'
-    -c 'mcp_servers.fetch.startup_timeout_sec=30'
+    # 2026-12-03 (Claude, Andrew 3:02 PM: "ensure the runs are working successfully"): six workers starting the
+    # fetch server at once timed out at 30 s and failed the run. RESEARCH_FETCH_STARTUP sets it (default 90).
+    -c "mcp_servers.fetch.startup_timeout_sec=${RESEARCH_FETCH_STARTUP:-90}"
     -c 'mcp_servers.fetch.required=true'
     -c 'mcp_servers.fetch.default_tools_approval_mode="approve"')
 fi
@@ -553,10 +555,17 @@ run_stage() {  # NAME CLI MODEL EFFORT web|noweb PARENT ; prompt on stdin -> ans
       # steps early. RESEARCH_WORKER_CONTEXT=0 turns both off.
       case "$name" in worker-*) [ "${RESEARCH_WORKER_CONTEXT:-1}" = 0 ] || extra+=(-c "tool_output_token_limit=${RESEARCH_TOOL_OUTPUT_LIMIT:-4000}" -c "model_auto_compact_token_limit=${RESEARCH_COMPACT_LIMIT:-60000}") ;; esac
       # codex refuses a prompt that is not valid UTF-8, so bad bytes become U+FFFD first.
-      perl -MEncode -0777 -pe '$_ = Encode::encode("UTF-8", Encode::decode("UTF-8", $_))' | \
-      (cd "$dir/cwd" && "$CODEX_BIN" "${search[@]}" exec --json "${extra[@]}" -m "$model" -c model_reasoning_effort="$effort" \
-        --sandbox read-only --skip-git-repo-check --ephemeral -o "$dir/answer.md" -) > "$dir/stdout" 2> "$dir/err"
-      rc=$?
+      perl -MEncode -0777 -pe '$_ = Encode::encode("UTF-8", Encode::decode("UTF-8", $_))' > "$dir/prompt.txt"
+      # 2026-12-03: one retry when a required MCP server timed out starting (no tokens are spent before the
+      # session exists). Any other failure is not retried.
+      local attempt
+      for attempt in 1 2; do
+        (cd "$dir/cwd" && "$CODEX_BIN" "${search[@]}" exec --json "${extra[@]}" -m "$model" -c model_reasoning_effort="$effort" \
+          --sandbox read-only --skip-git-repo-check --ephemeral -o "$dir/answer.md" -) < "$dir/prompt.txt" > "$dir/stdout" 2> "$dir/err"
+        rc=$?
+        [ "$rc" -ne 0 ] && [ "$attempt" = 1 ] && grep -q "timed out handshaking with MCP server" "$dir/err" || break
+        log "stage=$name MCP startup timed out; retrying once"; sleep 5
+      done
       if [ "${RESEARCH_KEEP_EVENTS:-0}" = 1 ] || grep -qiE '^keep-events:[[:space:]]*yes[[:space:]]*$' "$Q"; then
         mkdir -p "$OUT/events"
         cp "$dir/stdout" "$OUT/events/$(basename "$dir").jsonl"
