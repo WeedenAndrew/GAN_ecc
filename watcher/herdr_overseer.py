@@ -142,11 +142,29 @@ def native_args(provider):
         "vendor/x86_64-pc-windows-msvc/bin/codex.exe"
     )
     bridge = str(WATCHER / "mcp_server.py").replace("\\", "/")
+    # Andrew 2026-12-02 (Overseer chat): "B": mirror the Claude pane, read tools and sign_fix pre-approved, the rest prompt in the pane
+    # On-request also lets Codex ask to run shell commands outside the read-only sandbox, each needing Andrew's answer.
+    preapproved_tools = {
+        "gan-memory": (
+            "harness", "harness_section", "pins", "symbols", "skills", "skill",
+            "lookup_stats", "cold_index", "cold_get", "find_solution", "journal_index",
+            "journal", "find_spec", "spec", "spec_index", "find_note",
+        ),
+        "gan-watcher": ("watcher_status", "list_schedules", "check_result"),
+        "linux-vm": ("linux_status",),
+        "gan-approvals": ("sign_fix",),
+    }
+    tool_overrides = [
+        argument
+        for server, tools in preapproved_tools.items()
+        for tool in tools
+        for argument in ("-c", f'mcp_servers.{server}.tools.{tool}.approval_mode="approve"')
+    ]
     return [
         str(executable), "--model", "gpt-6.2-sol", "--sandbox", "read-only",
         # The user hook is for Herdr telemetry. Native Herdr detection avoids
         # asking for hook trust every time we open a fresh read-only chat.
-        "--ask-for-approval", "never", "--disable", "hooks",
+        "--ask-for-approval", "on-request", "--disable", "hooks",
         "-c", 'forced_login_method="chatgpt"',
         "-c", f'mcp_servers.gan-watcher.args={json.dumps([bridge, "--planner"])}',
         "-c", f'mcp_servers.gan-memory.command={json.dumps(str(WATCHER / ".venv/Scripts/python.exe").replace(chr(92), "/"))}',
@@ -160,6 +178,7 @@ def native_args(provider):
         # sign_fix only (fix-1/fix-2 of a job Andrew signed); Andrew 2026-11-30 10:26 AM
         "-c", f'mcp_servers.gan-approvals.command={json.dumps(str(WATCHER / ".venv/Scripts/python.exe").replace(chr(92), "/"))}',
         "-c", f'mcp_servers.gan-approvals.args={json.dumps([str(WATCHER / "approvals_mcp.py").replace(chr(92), "/"), "--fix-only"])}',
+        *tool_overrides,
     ]
 
 

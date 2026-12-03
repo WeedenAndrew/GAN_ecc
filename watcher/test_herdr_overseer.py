@@ -10,6 +10,71 @@ from unittest.mock import Mock, patch
 import herdr_overseer as run
 
 
+class CodexLaunchTest(unittest.TestCase):
+    approved = {
+        "gan-memory": {
+            "harness", "harness_section", "pins", "symbols", "skills", "skill",
+            "lookup_stats", "cold_index", "cold_get", "find_solution", "journal_index",
+            "journal", "find_spec", "spec", "spec_index", "find_note",
+        },
+        "gan-watcher": {"watcher_status", "list_schedules", "check_result"},
+        "linux-vm": {"linux_status"},
+        "gan-approvals": {"sign_fix"},
+        "gan-staging": set(),
+    }
+
+    def setUp(self):
+        self.args = run.native_args("codex")
+        self.overrides = [
+            self.args[index + 1] for index, arg in enumerate(self.args) if arg == "-c"
+        ]
+        self.config = dict(override.split("=", 1) for override in self.overrides)
+
+    def test_codex_preapproves_only_the_allowlist(self):
+        expected = [
+            f'mcp_servers.{server}.tools.{tool}.approval_mode="approve"'
+            for server, tools in self.approved.items()
+            for tool in tools
+        ]
+        actual = [override for override in self.overrides if ".tools." in override]
+        self.assertCountEqual(actual, expected)
+        self.assertNotIn("default_tools_approval_mode", " ".join(self.args))
+
+    def test_codex_keeps_launch_restrictions_with_on_request_approval(self):
+        for flag, value in (
+            ("--ask-for-approval", "on-request"), ("--sandbox", "read-only"),
+            ("--disable", "hooks"), ("--model", "gpt-6.2-sol"),
+        ):
+            self.assertEqual(self.args.count(flag), 1)
+            self.assertEqual(self.args[self.args.index(flag) + 1], value)
+        self.assertNotIn("never", self.args)
+        self.assertEqual(Path(self.args[0]), run.REPO / (
+            "research/runs/_tools/codex-cli-0.172.0/node_modules/@openai/codex-win32-x64/"
+            "vendor/x86_64-pc-windows-msvc/bin/codex.exe"
+        ))
+        self.assertEqual(json.loads(self.config["mcp_servers.gan-approvals.args"])[1:], ["--fix-only"])
+        self.assertEqual(json.loads(self.config["mcp_servers.gan-watcher.args"])[1:], ["--planner"])
+        self.assertEqual(json.loads(self.config["mcp_servers.linux-vm.args"])[1:], ["--status-only"])
+
+    def test_approved_tools_are_in_the_launched_catalogs(self):
+        request = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}) + "\n"
+        # The bridge's registered command uses the same watcher venv as gan-memory.
+        bridge_command = self.config["mcp_servers.gan-memory.command"]
+        for server, approved in self.approved.items():
+            with self.subTest(server=server):
+                prefix = f"mcp_servers.{server}"
+                command = json.loads(self.config.get(f"{prefix}.command", bridge_command))
+                args = json.loads(self.config[f"{prefix}.args"])
+                result = subprocess.run(
+                    [command, *args], input=request, capture_output=True, text=True,
+                    check=True, timeout=15,
+                )
+                exposed = {tool["name"] for tool in json.loads(result.stdout)["result"]["tools"]}
+                self.assertLessEqual(approved, exposed)
+                if server == "gan-memory":
+                    self.assertEqual(approved, exposed)
+
+
 class GateTest(unittest.TestCase):
     def test_inherited_lock_survives_launcher_exit(self):
         with tempfile.TemporaryDirectory() as tmp:
