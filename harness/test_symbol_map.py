@@ -11,6 +11,37 @@ import symbol_map as maps
 FIXTURE = Path(__file__).parent / "drills/edit-python/fixture"
 
 
+def make_directory_link(target, link):
+    if os.name == "nt":
+        from _winapi import CreateJunction
+        CreateJunction(str(target), str(link))
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
+def test_symbol_map_prunes_nested_trash_before_checking_links(tmp_path):
+    source = tmp_path / "src"
+    trash = source / "_to_delete"
+    trash.mkdir(parents=True)
+    (source / "visible.py").write_text("def visible(): pass\n")
+    (trash / "discarded.py").write_text("def discarded(): pass\n")
+    make_directory_link(source, trash / "linked_source")
+
+    value = maps.python_map(tmp_path, {})
+    assert set(value["files"]) == {"src/visible.py"}, "Trash files and links stay out of the map"
+
+
+def test_symbol_map_refuses_links_in_source(tmp_path):
+    source = tmp_path / "src"
+    source.mkdir()
+    link = tmp_path / "linked_source"
+    make_directory_link(source, link)
+
+    with pytest.raises(ValueError) as error:
+        maps.python_map(tmp_path, {})
+    assert str(error.value) == f"symbol index refuses links: {link}"
+
+
 def test_incremental_parse_and_deleted_bindings(tmp_path, monkeypatch):
     project = tmp_path / "fixture"
     shutil.copytree(FIXTURE, project)

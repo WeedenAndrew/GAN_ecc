@@ -43,7 +43,7 @@ def source_paths(root, language):
     from adapters.python.index import SKIP, source_name
     for folder, dirs, names in os.walk(root, followlinks=False):
         dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in
-                         SKIP | {"run", "integration_test"})
+                         SKIP | {"run", "integration_test", "_to_delete"})
         for name in dirs + names:
             path = Path(folder) / name
             if path.is_symlink() or path.is_junction():
