@@ -1,2 +1,4 @@
 fastapi>=0.110
 uvicorn>=0.29
+# Andrew 2026-12-03: "yes" (stage B2).
+prompt_toolkit==3.0.53
