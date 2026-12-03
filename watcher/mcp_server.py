@@ -19,7 +19,8 @@ BASE = f"http://127.0.0.1:{os.environ.get('UNIVERSAL_PORT', '8765')}"
 # job only when Andrew has signed its exact hash, so scheduling is not approval.
 # Fixed tooling checks, never a model. Pin checks may refresh only gan-pins;
 # tools-scan retains its existing tools table output. See checks/README.md.
-PLANNER_CHECKS = {"spec-check", "spec-hashes", "pins-refresh", "symbols-index", "tools-scan", "vm-check", "ifc-unit", "git-status", "git-diff-stat", "git-log", "docker",
+# Andrew 2026-12-03: "yes stage a3 with the commit". Expose the fixed dependency index check.
+PLANNER_CHECKS = {"spec-check", "spec-hashes", "pins-refresh", "symbols-index", "fsdag-index", "tools-scan", "vm-check", "ifc-unit", "git-status", "git-diff-stat", "git-log", "docker",
                   # Andrew 2026-12-02 3:36 PM: restart the cache / the gan-lab VM through watcher\restart-services.cmd
                   "restart-cache", "restart-vm"}
 TOOLS = {
@@ -27,7 +28,7 @@ TOOLS = {
                        {}, "GET", "/status"),
     "submit_research": ("Queue a research question file (markdown) for research/run.sh.",
                         {"name": "string", "text": "string"}, "POST", "/research"),
-    "submit_check": ("Queue one of checks/watch.sh's fixed jobs. Filter is for drill-rounds (-k), spec-check/spec-hashes/tools-scan (spec folder), or symbols-index (allowed target repo folder name). symbols-index reads repo sources and writes only gan-symbols. Spec checks refresh gan-pins; tools-scan writes its existing tools.json output. pins-refresh refreshes all pin entries and takes no filter. restart-cache and restart-vm (no filter) restart the research cache service or the isolated gan-lab distro through watcher\\restart-services.cmd; they refuse while any job or other lane is running and within 10 minutes of the last restart.",
+    "submit_check": ("Queue one of checks/watch.sh's fixed jobs. Filter is for drill-rounds (-k), spec-check/spec-hashes/tools-scan (spec folder), or symbols-index and fsdag-index (allowed target repo folder name). symbols-index writes only gan-symbols; fsdag-index requires current symbols and writes only gan-fsdag. Spec checks refresh gan-pins; tools-scan writes its existing tools.json output. pins-refresh refreshes all pin entries and takes no filter. restart-cache and restart-vm (no filter) restart the research cache service or the isolated gan-lab distro through watcher\\restart-services.cmd; they refuse while any job or other lane is running and within 10 minutes of the last restart.",
                      {"name": "string", "job": "string", "filter": "string"}, "POST", "/check"),
     "check_result": ("Read a check request's state: queued, running, or finished with its exit code and output tail.",
                      {"name": "string"}, "GET", "/check/{name}"),

@@ -72,6 +72,8 @@ job_cmd() {
     spec-hashes)   CMD=(bash -c 'cd "$1" && sha256sum spec.md intake.md tools.json 2>/dev/null; true' _) ;;   # + harness/specs/<filter>
     pins-refresh)  CMD=("$VPY" -B "$ROOT/harness/pins.py" --all) ;;
     symbols-index) CMD=("$VPY" -B "$ROOT/harness/symbol_map.py") ;;
+    # Andrew 2026-12-03: "yes stage a3 with the commit".
+    fsdag-index) CMD=("$VPY" -B "$ROOT/watcher/fsdag_index.py") ;;
     vm-check)      CMD=("$ROOT/watcher/.venv/Scripts/python.exe" "$ROOT/watcher/linux_vm_mcp.py" --check) ;;   # + harness/specs/<filter>/spec.md, added below
     # Andrew 2026-12-02 3:36 PM: "give the overseer a command to restart the cache and vm from its service through a cmd".
     # watcher/restart-services.cmd refuses while any job or other lane is running, and within 10 min of the last restart.
@@ -92,7 +94,7 @@ job_cmd() {
     *) return 1 ;;
   esac
 }
-CHECKJOBS="docker git-status git-log git-diff-stat ifc-unit ifc-loop drill-rounds test-probe overseer watch-stubs research-gate-baseline research-gate-after plan-queue-check spec-check tools-scan vm-check spec-hashes pins-refresh symbols-index restart-cache restart-vm"
+CHECKJOBS="docker git-status git-log git-diff-stat ifc-unit ifc-loop drill-rounds test-probe overseer watch-stubs research-gate-baseline research-gate-after plan-queue-check spec-check tools-scan vm-check spec-hashes pins-refresh symbols-index fsdag-index restart-cache restart-vm"
 TESTJOBS="ifc-unit ifc-loop drill-rounds test-probe overseer watch-stubs research-gate-baseline research-gate-after plan-queue-check"
 JOBS="$CHECKJOBS commit push rewrite-trailers"
 ME_NAME="WeedenAndrew"; ME_MAIL="andrewweeden72@gmail.com"
@@ -205,7 +207,8 @@ run_one() {
       printf '%s\n' "$rc" > "$out/exit"; : > "$LOCK/current"; say "$name finished, exit $rc"; return ;;
   esac
   if ! job_cmd "$job"; then refuse "$f" "unknown job '$job' (known: $JOBS)"; return; fi
-  if [ "$job" = symbols-index ]; then
+  # Andrew 2026-12-03: "yes stage a3 with the commit". Both indexes require the same repo allowlist.
+  if [ "$job" = symbols-index ] || [ "$job" = fsdag-index ]; then
     local validation
     if ! validation="$("$VPY" -B "$ROOT/harness/symbol_map.py" --validate "$filter" 2>&1)"; then
       refuse "$f" "$validation"; return

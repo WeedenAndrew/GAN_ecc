@@ -95,7 +95,8 @@ def test_snapshot_job_states_and_hashes(tmp_path, monkeypatch):
 
 
 def test_reader_has_no_write_tool():
-    assert {tool["name"] for tool in reader.TOOLS} == {"harness", "harness_section", "pins", "symbols",
+    # Andrew 2026-12-03: "yes stage a3 with the commit".
+    assert {tool["name"] for tool in reader.TOOLS} == {"harness", "harness_section", "pins", "symbols", "fsdag",
                                                        "skills", "skill", "lookup_stats",
                                                        "cold_index", "cold_get",
                                                        "find_solution",

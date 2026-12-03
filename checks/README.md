@@ -34,6 +34,7 @@ Jobs run one at a time. The drills take 25–45 minutes and need Docker Desktop.
 | spec-hashes | `sha256sum spec.md intake.md tools.json` in the spec folder (missing files omitted; exit 0), then refresh that spec's `gan-pins` entry |
 | pins-refresh | `harness/pins.py --all`: refresh every spec folder in `gan-pins`; no filter |
 | symbols-index | `harness/symbol_map.py <filter>`: read the allowed target repo folder and incrementally refresh only `gan-symbols` |
+| fsdag-index | `watcher/fsdag_index.py <filter>`: build the file dependency graph from current symbols and refresh only `gan-fsdag` |
 | test-probe | `harness/overhead/test-probe.sh` |
 | overseer | venv pytest `overseer -q` |
 | watch-stubs | `research/test/watch-stubs.sh` |
@@ -45,7 +46,8 @@ The checks lane may refresh cache maps through the existing
 and `tools-scan` may write only their selected spec's entry in `gan-pins`,
 after their existing work. Their existing output and exit code are preserved;
 a refresh failure adds exactly one `WARNING:` line. `pins-refresh` may write
-only `gan-pins`; `symbols-index` writes only `gan-symbols`.
+only `gan-pins`; `symbols-index` writes only `gan-symbols`; `fsdag-index` writes
+only `gan-fsdag`, through `watcher/chunk_store.py`.
 These cache additions write no other namespace,
 file or repository. Existing check result logs retain their established
 behavior; tools-scan writes `tools.candidates.json` instead of `tools.json`.
@@ -83,6 +85,30 @@ Restart `checks/watch.sh` and reconnect/restart the Overseer's `gan-watcher`
 MCP process to load the new `pins-refresh` and `spec-hashes` allowance; restart
 its `gan-memory` MCP process to load `pins` and `symbols`. Restart those same
 checks and `gan-watcher` processes to queue `symbols-index` from the Overseer.
+
+## File dependency graph
+
+`fsdag-index` uses the same target repo folder allowlist as `symbols-index`.
+Use `filter: GAN_ecc` to build the graph for the Overseer. The refresh requires
+a current symbol map and a healthy cache. It prints file, link-kind, group,
+component, folder and cycle counts, plus chunk count and HTTP body sizes.
+
+In `gan-fsdag`, the repository folder name owns the manifest and its
+digest-named chunks. Each file stores typed incoming and outgoing links with
+the source `path:line`, unresolved outgoing references with their reason,
+and its group ID, cycle flag and component ID. A folder entry lists its
+direct files and their components. It can be loaded with its referenced
+dependency-first groups and component memberships without scanning the
+whole map. The owner holds both code hashes, the symbol owner hash, disk
+input hash, file and link counts, cycle members and UTC build time.
+
+`gan-memory` reads this graph with `fsdag(folder, file?)`. Paths use
+repo-relative forward slashes. An empty folder selects the root. A folder
+reply lists file group, cycle, component and link counts. A file reply
+contains its full record. Follow `next_offset` and join the JSON content
+pages, checking that their `sha` values agree. Use `if_sha` on repeat calls.
+The reader reports stale or missing inputs explicitly. The tool becomes
+available when gan-memory next restarts.
 
 ## Codebase symbol format and lookup
 

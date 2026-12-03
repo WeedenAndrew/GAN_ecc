@@ -92,6 +92,8 @@ def component_map():
             "spec_gate": source("harness/spec_check.py"),
         },
         "checks": checks,
+        # Andrew 2026-12-03: "yes stage a3 with the commit". Keep the synced list tied to MCP registration.
+        "memory_tools": matching_lines("watcher/gan_memory_mcp.py", r'^\s+\{"name":'),
         "check_read_write_rules": {"cache_permissions": permissions,
                                   "execution": source("checks/watch.sh"),
                                   "documentation": source("checks/README.md")},
@@ -181,6 +183,7 @@ COMPONENT_SUMMARIES = {
     "job_types_and_hash_rules": "Job classification, hashes, scheduling and release rules.",
     "gates_and_roles": "Role scopes, spec validation, round gates and watcher job gates.",
     "checks": "Available checks, their fixed commands and where permissions are defined.",
+    "memory_tools": "Read-only gan-memory tools and their descriptions.",
     "check_read_write_rules": "Check execution, filter handling and permitted cache writes.",
     "models_per_role": "Model assignments, runtime commands and overhead tickets.",
     "reports": "Overseer, watcher and handoff reporting rules.",

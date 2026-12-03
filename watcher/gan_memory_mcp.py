@@ -1,7 +1,7 @@
 """Read-only MCP server exposing the live Overseer harness, spec pins, symbols and skills.
 
-Every read goes through lookup_cache's cascade (L1 this process, L2 the gan-lookup
-namespace with a sliding window, L3 disk) and accepts if_sha. No chat text is stored.
+Most reads use lookup_cache's cascade. The file dependency reader reads
+gan-fsdag directly and validates its inputs on each call.
 """
 import atexit
 import hashlib
@@ -21,6 +21,8 @@ import symbol_map  # noqa: E402
 from symbol_map import symbols  # noqa: E402
 sys.path.insert(0, str(WATCHER))
 import harness_map  # noqa: E402
+import fsdag_index  # noqa: E402
+from chunk_store import CacheRefusal  # noqa: E402
 import journal_map  # noqa: E402
 from harness_map import COMPONENT_SUMMARIES, harness_index, section_text, snapshot  # noqa: E402
 import lookup_cache  # noqa: E402
@@ -49,7 +51,9 @@ RETRIEVAL = retrieval_index.Index(lookup_cache.HttpStore(cache_helper, retrieval
 # The files the component map is built from (harness_map.component_map). Their bytes,
 # the schedules, and each job folder's job files and markers make the harness source sha.
 # _alive.json and logs are left out: they change every few seconds.
-HARNESS_FILES = ("watcher/universal.py", "watcher/harness_map.py", "checks/watch.sh", "checks/README.md",
+# Andrew 2026-12-03: "yes stage a3 with the commit". Invalidate the generated tool inventory on changes.
+HARNESS_FILES = ("watcher/universal.py", "watcher/harness_map.py", "watcher/gan_memory_mcp.py",
+                 "checks/watch.sh", "checks/README.md",
                  "policy/scopes.json", "harness/rounds.py", "harness/spec_check.py", "harness/models.sh",
                  "harness/rounds.sh", "harness/overhead/tickets.toml", "research/handoff-watch.sh",
                  "watcher/README.md", "watcher/state/schedules.json")
@@ -102,7 +106,7 @@ def full_harness():
         value = response.get("value", {}).get("v") if response else None
         if (isinstance(value, dict) and value.get("files")
                 and value.get("component_map") and value.get("current_jobs")
-                and isinstance(value.get("index"), dict) and value["index"]):
+                and isinstance(value.get("index"), dict) and "memory_tools" in value["index"].get("component_map", {})):
             return {**value, "fallback": False}
     except Exception as error:
         return disk_harness(f"cache is unreachable ({type(error).__name__}); built from disk")
@@ -238,6 +242,49 @@ def cached_symbols(repo, query, if_sha=None):
         raise ValueError("query must be a symbol name or {changes: [{file, first, last}]}")
     return CACHE.read("symbols", {"repo": repo, "query": query}, lambda: symbols_fingerprint(repo),
                       lambda: symbols(repo, query), if_sha, storable=lambda payload: symbols_current(repo))
+
+
+# Andrew 2026-12-03: "replace the watcher window with an ascii redner of the current filesystem with opportunity to click into it to display the dictionary within in a legible way"
+def fsdag(folder, file=None, offset=0, max_chars=8000, if_sha=None):
+    """Page dependency records directly from gan-fsdag without refilling lookup caches."""
+    check_page(offset, max_chars)
+    if not isinstance(folder, str) or (file is not None and not isinstance(file, str)):
+        raise ValueError("folder and file must be repo-relative paths")
+    if file is not None and (not file or file.rpartition("/")[0] != folder):
+        raise ValueError("file must be a repo-relative path directly in folder")
+    try:
+        with symbol_map.cache_timeout():
+            index = fsdag_index.Reader()
+            data = index.folder_entry(folder)["files"] if file is None else index.read_file(file)
+    except fsdag_index.MissingMap as error:
+        return {"status": "missing", "reason": str(error)}
+    except fsdag_index.StaleMap as error:
+        return {"status": "stale", "reason": str(error)}
+    except (CacheRefusal, OSError):
+        return {"status": "unavailable", "reason": "dependency map or its inputs could not be read"}
+
+    content = json.dumps(data, ensure_ascii=False, indent=2)
+    sha = hashlib.sha256(content.encode("utf-8")).hexdigest()
+    if if_sha == sha:
+        return {"unchanged": True, "sha": sha}
+
+    cap = 4000 if file is None else 8000
+    page = {"status": "current", "sha": sha, "offset": min(offset, len(content)),
+            "total_chars": len(content), "content": ""}
+    start = page["offset"]
+    # Binary search includes JSON escaping and the pagination envelope in the reply cap.
+    low, high = start, min(len(content), start + max_chars, start + cap)
+    while low < high:
+        end = (low + high + 1) // 2
+        candidate = {**page, "content": content[start:end], "next_offset": end}
+        if len(json.dumps(candidate, ensure_ascii=False)) <= cap:
+            low = end
+        else:
+            high = end - 1
+    page["content"] = content[start:low]
+    if low < len(content):
+        page["next_offset"] = low
+    return page
 
 
 def skills(if_sha=None):
@@ -410,6 +457,10 @@ TOOLS = [
                  "file": {"type": "string"}, "first": {"type": "integer", "minimum": 1},
                  "last": {"type": "integer", "minimum": 1}}, "required": ["file", "first", "last"]}}},
              "required": ["changes"]}]}, "if_sha": IF_SHA}, "required": ["repo", "query"]}},
+    # Andrew 2026-12-03: "yes stage a3 with the commit".
+    {"name": "fsdag", "description": "Read GAN_ecc dependency summaries by folder (empty for root) or a full file record. Use repo-relative paths and next_offset to page. Read-only.",
+     "inputSchema": {"type": "object", "properties": {"folder": {"type": "string"},
+         "file": {"type": "string"}, **PAGE, "if_sha": IF_SHA}, "required": ["folder"]}},
     {"name": "harness", "description": "Read the Overseer harness index with architecture and file hashes, current jobs, version and sync time.",
      "inputSchema": {"type": "object", "properties": {"if_sha": IF_SHA}, "required": []}},
     {"name": "harness_section", "description": "Read a page of a full harness component, jobs, or files. Use next_offset to continue the section.",
@@ -457,6 +508,10 @@ def call(name, args):
     if_sha = args.get("if_sha")
     if if_sha is not None and not isinstance(if_sha, str):
         raise ValueError("if_sha must be a string")
+    # Andrew 2026-12-03: "yes stage a3 with the commit".
+    if name == "fsdag":
+        return fsdag(args.get("folder"), args.get("file"), args.get("offset", 0),
+                     args.get("max_chars", 8000), if_sha)
     if name == "harness":
         return harness(if_sha)
     if name == "harness_section":

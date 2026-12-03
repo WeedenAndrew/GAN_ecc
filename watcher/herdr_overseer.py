@@ -146,7 +146,8 @@ def native_args(provider):
     # On-request also lets Codex ask to run shell commands outside the read-only sandbox, each needing Andrew's answer.
     preapproved_tools = {
         "gan-memory": (
-            "harness", "harness_section", "pins", "symbols", "skills", "skill",
+            # Andrew 2026-12-03: "yes stage a3 with the commit". Keep read-only catalog parity.
+            "harness", "harness_section", "pins", "symbols", "fsdag", "skills", "skill",
             "lookup_stats", "cold_index", "cold_get", "find_solution", "journal_index",
             "journal", "find_spec", "spec", "spec_index", "find_note",
         ),
