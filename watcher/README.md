@@ -22,6 +22,22 @@ running to release a due job. `list_schedules` shows any block encountered
 during release. A released schedule stays in history. Stage a fresh job
 folder to schedule another run.
 
+## Watcher pane dry run
+
+`GAN_WATCHER_PANE` defaults to `shell`. The `explorer` mode plans a keyboard
+explorer in the Watcher pane and a hidden universal watcher. Pass `--dry-run`
+to `start-gan.cmd`, `Gan_Herd_restart.cmd`, `start_gan_panes.py`, or
+`restart_gan.py` to inspect the commands and layout. The live explorer switch
+requires a separate signed job.
+
+`start-watcher-hidden.cmd --dry-run` shows the hidden worker command and checks
+for an existing instance. Explorer mode and the hidden launcher share the host
+mutex. The host also checks the heartbeat owner and port 8765 for existing
+watchers. Host output goes to `state/watcher-host.log` with a 2 MiB cap and five
+backups. Restart waits for a fresh heartbeat and live status before preparing
+the explorer pane. CLI updates still check lane state, attached windows, and
+CLI processes.
+
 ## Terminal workflow
 
 Use `watcher\gan-schedule.cmd` with `status`, `schedules`, or

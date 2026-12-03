@@ -6,13 +6,25 @@ import sys
 import time
 from urllib.request import urlopen
 
+# A direct dry run should not create local bytecode caches.
+if __name__ == '__main__' and '--dry-run' in sys.argv[1:]:
+    sys.dont_write_bytecode = True
+
 import herdr_overseer as ov
 import herdr_switch as switch
 import start_gan_panes as starter
+import watcher_host
 
 REPO = starter.REPO
 PYTHON = starter.WATCHER / '.venv/Scripts/python.exe'
 BASH = 'C:/Program Files/Git/bin/bash.exe'
+STATUS = 'http://127.0.0.1:8765/status'
+PROCESS_QUERY = "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine,@{n='WindowTitle';e={if ($_.Name -eq 'cmd.exe') {(Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue).MainWindowTitle}}} | ConvertTo-Json -Compress"
+STOP_CHECKS = ('pid="$1"; if kill -0 "$pid" 2>/dev/null; then '
+               'args="$(ps -p "$pid" -f)"; case "$args" in *checks/watch.sh*) ;; '
+               '*) echo "checks PID identity unverified"; exit 1;; esac; '
+               'kill -TERM "$pid" || exit 1; '
+               'for i in {1..40}; do kill -0 "$pid" 2>/dev/null || exit 0; sleep .25; done; exit 1; fi')
 
 
 def run(args, *, timeout=45, **kwargs):
@@ -22,9 +34,7 @@ def run(args, *, timeout=45, **kwargs):
 
 
 def processes(*, timeout=45):
-    value = run(['powershell.exe', '-NoProfile', '-Command',
-                 "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine,@{n='WindowTitle';e={if ($_.Name -eq 'cmd.exe') {(Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue).MainWindowTitle}}} | ConvertTo-Json -Compress"],
-                timeout=timeout)
+    value = run(['powershell.exe', '-NoProfile', '-Command', PROCESS_QUERY], timeout=timeout)
     rows = json.loads(value)
     return rows if isinstance(rows, list) else [rows]
 
@@ -34,7 +44,7 @@ def lane_state(*, heartbeat_fallback=False):
     value = json.loads((ov.STATE / '_alive.json').read_text(encoding='utf-8'))
     # Query the live owner's in-memory lanes too, avoiding a heartbeat interval gap.
     try:
-        with urlopen('http://127.0.0.1:8765/status', timeout=5) as response:
+        with urlopen(STATUS, timeout=5) as response:
             value['lanes'] = json.load(response)['lanes']
     except OSError:
         if not heartbeat_fallback:
@@ -71,6 +81,111 @@ def wait_until(predicate, description):
         if time.monotonic() >= deadline:
             raise RuntimeError('timed out: ' + description)
         time.sleep(.5)
+
+
+# Andrew 2026-12-03: "implement B2 and B3 as a dry run and gurantee A4 as a finalized check"
+def watcher_ready(previous_pids):
+    try:
+        heartbeat = ov.STATE / '_alive.json'
+        if time.time() - heartbeat.stat().st_mtime > 30:
+            return False
+        state = lane_state()
+        return type(state['pid']) is int and state['pid'] > 0 and state['pid'] not in previous_pids
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def attach_command():
+    attach = subprocess.list2cmdline([str(ov.HERDR), 'session', 'attach', 'gan-ecc'])
+    return f'cmd.exe /d /c title Gan_Herd & {attach}'
+
+
+def describe_dry_run(args):
+    mode = watcher_host.pane_mode()
+    show = starter.show_command
+    herdr = starter.herdr_command
+    print(f"Restart plan ({mode}; runtime IDs shown as placeholders)")
+    if getattr(args, 'from_restart_cmd', False):
+        show("Gan_Herd_restart.cmd delegates to Python", [str(PYTHON), str(starter.WATCHER / 'restart_gan.py'), '%*'])
+        print("The wrapper saves and propagates Python's exit code, pausing only when invoked without arguments.")
+
+    def overseer_command(label, *argv):
+        show(label, [str(ov.HERDR), '--session', starter.SESSION, 'pane', *argv], timeout=10)
+
+    cim = ['powershell.exe', '-NoProfile', '-Command', PROCESS_QUERY]
+    pane = '<Overseer id>'
+    visible = ('read', '--source', 'visible', pane)
+    cache_branch = 'selected' if args.cache else 'only with --cache'
+    print(f"Read _alive.json and GET {STATUS} (HTTP timeout 5 s). Require all five lanes, each with "
+          "busy and current_job. Missing or invalid state, or an unavailable endpoint, fails the check.")
+    print("The preview itself performs only this lane read and returns 2 for busy lanes or 0 for idle lanes.")
+    show("Discover process identities", cim, timeout=45)
+    print("Read overseer-active.json for the provider and pane. Resolve the pane from active state, "
+          "overseer-panes.json auto, then w1:p1. Read checks/runs/_lock/pid if present and require digits.")
+    print("Identify local universal Python processes and cache cmd.exe launchers by command line and window title.")
+    show("Discovery cache ping", starter.CACHE_PING, timeout=20)
+    print("A ping failure or subprocess error marks cache unavailable.")
+    print("For busy lanes, refuse unless --force is passed and confirmation is exactly yes after trimming whitespace.")
+    print("Require heartbeat age at most 30 s and exactly one matching universal PID from process discovery.")
+    overseer_command("If a provider is active, read its prompt and require an empty chat input", *visible)
+    print("Repeat the heartbeat and /status lane read immediately before any stop. Refuse if the busy-job list changed.")
+    print("All restart polls below allow 25 s and sleep 0.5 s after a false predicate. A timed-out wait "
+          "or a handled error reports the failed step and returns 1.")
+    show("Stop checks watcher when the lock PID is alive and matches checks/watch.sh",
+         [BASH, '-c', STOP_CHECKS, '_', '<checks PID>'], timeout=45)
+    print("The Bash command sends TERM, then checks for exit up to 40 times with 0.25 s sleeps. "
+          "Refuse an unverified PID or an unsuccessful TERM or exit wait.")
+    print("Skip universal children whose parent is already in the universal process set.")
+    show("Before each top-level kill, repeat CIM and require identical command line for the PID", cim, timeout=45)
+    show("Stop verified universal process tree", ['taskkill.exe', '/PID', '<universal PID>', '/T', '/F'], timeout=45)
+    print("Wait for watchers exit by repeating CIM until none of the original watcher PIDs remain.")
+    overseer_command("If a provider is active, capture chat", 'read', '--source', 'recent', '--lines',
+                     str(switch.HANDOFF_LINES), pane)
+    print("Save the captured tail to watcher/state/overseer-switch.md. Read or write failure aborts before close.")
+    overseer_command("Close active Claude", 'run', pane, '/exit')
+    overseer_command("Close active Codex", 'send-keys', pane, 'ctrl+d')
+    print("If a provider was active, wait for Overseer chat exit by reading overseer-active.json until it has no provider.")
+    overseer_command("If a provider was active, wait for old Overseer launcher standby (or Q to leave standby:)", *visible)
+    overseer_command("Read Overseer prompt to detect old launcher standby", *visible)
+    overseer_command("Exit old launcher if standby is visible", 'run', pane, 'q')
+    show("Wait for Overseer shell prompt (starter.idle)", herdr('pane', *visible), timeout=15)
+    print("The starter idle check uses empty output or a bare last shell-prompt line, with the historical "
+          "Overseer ID protected by the active-chat guard.")
+    print(f"Cache restart branch ({cache_branch}). Refuse if the cache answers but no local launcher was verified.")
+    show("Stop each verified cache launcher", ['taskkill.exe', '/PID', '<cache PID>', '/T', '/F'], timeout=45)
+    show("If launchers were stopped, wait until cache stops answering", starter.CACHE_PING, timeout=20)
+    starter.describe_cache()
+    print("Abort if cache still does not answer.")
+    show("Best-effort CLI update with idle checks", starter.UPDATE, timeout=350)
+    print("On updater error or nonzero exit, print a warning and continue.")
+    show("Sync harness", starter.SYNC, timeout=45)
+    print("Abort on sync failure.")
+    if mode == 'shell':
+        show("Before pane starter, wait for Watcher shell prompt",
+             herdr('pane', 'read', '--source', 'visible', 'w1:p3'), timeout=15)
+    print("Call start_gan_panes.main() in process:")
+    readiness = (f"Watcher ready: new PID (positive integer) in _alive.json (age <= 30 s) and "
+                 f"GET {STATUS} (HTTP timeout 5 s) with all lanes. Retry on invalid or unavailable state."
+                 if mode == 'explorer' else None)
+    starter.describe(mode, watcher_readiness=readiness)
+    print("Abort restart if the pane starter fails.")
+    if mode == 'explorer':
+        labels = ('Overview', 'Overseer')
+        print("Reuse Overview and Overseer IDs from the pane starter. Abort on a missing ID.")
+    else:
+        labels = ('Watcher', 'Overview', 'Overseer')
+    for pane, label, _ in starter.PANES:
+        if label in labels:
+            show(f"Wait for {label} to leave the shell prompt",
+                 herdr('pane', 'read', '--source', 'visible', pane if mode == 'shell' else f'<{label} id>'),
+                 timeout=15)
+    overseer_command("Wait for fresh Overseer launcher standby (or Q to leave standby:)", *visible)
+    overseer_command("Reopen chat", 'send-keys', '<Overseer id>', 'enter')
+    print("Wait for fresh Overseer chat by reading overseer-active.json until it reports a provider.")
+    show("Repeat CIM to check for an attached gan-ecc herdr client", cim, timeout=45)
+    print("If attached, print status and keep the existing window.")
+    print(f"Attach in a new console only if detached: {attach_command()}")
+    print("Return 0 after all restart steps succeed.")
 
 
 class Machine:
@@ -111,7 +226,7 @@ class Machine:
         print(f'  Would sync: "{PYTHON}" "{starter.WATCHER / "sync_overseer_harness.py"}"')
         print('  Would attempt Claude Code then Codex updates after closing the panes, if idle and detached.')
         print(f'  Would start: start_gan_panes.main() from {starter.WATCHER / "start_gan_panes.py"}')
-        for pane, label, command in starter.PANES:
+        for pane, label, command in starter.pane_commands(watcher_host.pane_mode()):
             print(f'    Empty {label} {pane}: {command}')
         print(f'  Would reopen chat: herdr --session gan-ecc pane send-keys {self.pane} enter')
         print(f"Cache ping: {'answers; keep running' if self.cache_ok else 'not answering; starter will recover'}")
@@ -131,12 +246,7 @@ class Machine:
 
     def stop_watchers(self):
         if self.checks_pid:
-            script = ('pid="$1"; if kill -0 "$pid" 2>/dev/null; then '
-                      'args="$(ps -p "$pid" -f)"; case "$args" in *checks/watch.sh*) ;; '
-                      '*) echo "checks PID identity unverified"; exit 1;; esac; '
-                      'kill -TERM "$pid" || exit 1; '
-                      'for i in {1..40}; do kill -0 "$pid" 2>/dev/null || exit 0; sleep .25; done; exit 1; fi')
-            run([BASH, '-c', script, '_', self.checks_pid], cwd=REPO)
+            run([BASH, '-c', STOP_CHECKS, '_', self.checks_pid], cwd=REPO)
         for p in self.universal:
             if any(parent['ProcessId'] == p['ParentProcessId'] for parent in self.universal):
                 continue  # Windows venv launcher and child: stop their tree only once.
@@ -182,17 +292,31 @@ class Machine:
     def sync(self):
         # Andrew 2026-12-02: "...auto update of both claude code and codex upon startup of the Gan_Herd window..."
         try:
-            subprocess.run([str(PYTHON), '-B', str(starter.WATCHER / 'update_clis.py')],
+            subprocess.run(starter.UPDATE,
                            timeout=350, creationflags=starter.NO_WINDOW, check=True)
         except (OSError, subprocess.SubprocessError) as error:
             print(f'CLI updater unavailable; continuing restart ({type(error).__name__})')
-        print(run([str(PYTHON), str(starter.WATCHER / 'sync_overseer_harness.py')]).strip())
+        print(run(starter.SYNC).strip())
 
     def start(self):
-        wait_until(lambda: starter.idle('w1:p3'), 'Watcher shell prompt')
-        if starter.main() != 0:
-            raise RuntimeError('start_gan_panes failed')
-        for pane, label, _ in starter.PANES:
+        if watcher_host.pane_mode() == 'explorer':
+            previous_pids = {p['ProcessId'] for p in self.universal}
+
+            def wait_for_watcher():
+                wait_until(lambda: watcher_ready(previous_pids), 'fresh watcher heartbeat and /status')
+
+            resolved_panes = {}
+            if starter.main(watcher_readiness=wait_for_watcher, resolved_panes=resolved_panes) != 0:
+                raise RuntimeError('start_gan_panes failed')
+            readiness = [(resolved_panes.get(label), label) for label in ('Overview', 'Overseer')]
+        else:
+            wait_until(lambda: starter.idle('w1:p3'), 'Watcher shell prompt')
+            if starter.main() != 0:
+                raise RuntimeError('start_gan_panes failed')
+            readiness = [(pane, label) for pane, label, _ in starter.PANES]
+        for pane, label in readiness:
+            if pane is None:
+                raise RuntimeError(f'no pane is labelled {label}')
             wait_until(lambda: not starter.idle(pane), f'{label} leaves shell prompt')
         wait_until(lambda: 'or Q to leave standby:' in ov.herdr('read', '--source', 'visible', self.pane),
                    'fresh Overseer launcher')
@@ -201,19 +325,25 @@ class Machine:
         if window_attached(processes()):
             print('Existing gan-ecc window attached; no second window.')
         else:
-            attach = subprocess.list2cmdline([str(ov.HERDR), 'session', 'attach', 'gan-ecc'])
-            subprocess.Popen(f'cmd.exe /d /c title Gan_Herd & {attach}',
+            subprocess.Popen(attach_command(),
                              creationflags=subprocess.CREATE_NEW_CONSOLE)
 
 
-def restart(args, machine_factory=Machine, read_lanes=lane_state, answer=input):
+def restart(args, machine_factory=None, read_lanes=lane_state, answer=input):
     step = 'lane safety check'
     try:
+        if args.dry_run and machine_factory is None:
+            # Show the plan even if the heartbeat is offline. Process discovery,
+            # cache ping and herdr inspection are live-only.
+            describe_dry_run(args)
+            busy = busy_jobs(read_lanes())
+            print('SUMMARY: DRY RUN; ' + ('REFUSED busy lanes: ' + '; '.join(busy) if busy else 'nothing stopped'))
+            return 2 if busy else 0
         state = read_lanes()
         busy = busy_jobs(state)
         if busy:
             print('Running jobs: ' + '; '.join(busy))
-        machine = machine_factory()
+        machine = (machine_factory or Machine)()
         machine.describe()
         steps = [('stop checks and universal watchers', machine.stop_watchers),
                  ('save Overseer chat tail to watcher/state/overseer-switch.md', machine.capture),
@@ -254,6 +384,7 @@ def main():
     parser.add_argument('--dry-run', action='store_true')
     parser.add_argument('--force', action='store_true')
     parser.add_argument('--cache', action='store_true')
+    parser.add_argument('--from-restart-cmd', action='store_true', help=argparse.SUPPRESS)
     return restart(parser.parse_args())
 
 

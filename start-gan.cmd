@@ -6,12 +6,11 @@ rem then any empty pane (Watcher, Overview, Overseer); this window attaches to t
 rem Safe to run again: running panes are left alone, the cache is only started if it does not answer.
 set "W=%~dp0watcher\"
 set "HERDR=%LOCALAPPDATA%\herdr\bin\v0.9.5\herdr.exe"
+rem Andrew 2026-12-03: "implement B2 and B3 as a dry run and gurantee A4 as a finalized check"
+rem The Python starter reads GAN_WATCHER_PANE for both routes.
 if /i "%~1"=="--dry-run" (
-  echo Would set the console title to Gan_Herd before attach.
-  echo Would run watcher\update_clis.py synchronously: Claude Code, then Codex, if idle and detached.
-  echo Would start GAN_ecc pane starter in the background: cache, harness sync, then empty panes.
-  echo Would attach herdr to gan-ecc only if a window is not already attached.
-  exit /b 0
+  "%W%.venv\Scripts\python.exe" -B "%W%start_gan_panes.py" --dry-run --from-start-cmd
+  exit /b
 )
 if not exist "%HERDR%" (
   where herdr.exe >nul 2>nul || (echo herdr not found & pause & exit /b 1)

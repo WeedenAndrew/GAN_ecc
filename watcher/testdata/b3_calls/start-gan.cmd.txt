@@ -1,0 +1,53 @@
+DRY RUN: GAN_WATCHER_PANE=shell
+start-gan.cmd first checks for pinned herdr. If absent: where herdr.exe >nul 2>nul
+If also missing from PATH, print an error, pause and exit 1. Otherwise use herdr.exe.
+CLI update, synchronous with idle checks: ["<MACHINE>/projects\\GAN_ecc\\watcher\\.venv\\Scripts\\python.exe", "-B", "<MACHINE>/projects\\GAN_ecc\\watcher\\update_clis.py"]
+Background pane starter: ["start", "GAN_ecc pane starter", "/min", "<MACHINE>/projects\\GAN_ecc\\watcher\\.venv\\Scripts\\python.exe", "<MACHINE>/projects\\GAN_ecc\\watcher\\start_gan_panes.py"]
+The wrapper continues independently of the updater and background starter exit codes.
+Poll session (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "list"]
+Wait up to 90 s for pane list to succeed, sleeping 2 s after each failure or subprocess error. If the session never answers, print an error and exit 1.
+Notifications (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "notification", "show", "<title>", "--body", "<body>", "--position", "top-right"]
+Log and print each notification. Ignore notification exceptions and log write errors.
+Notify GAN_ecc starting before checking cache.
+Cache ping (subprocess timeout 20 s): ["<MACHINE>/projects\\custom_Database\\tools\\.venv-nitric\\Scripts\\python.exe", "<MACHINE>/projects\\custom_Database\\tools\\cache_helper.py", "ping"]
+A successful ping keeps the cache running. A failed ping or subprocess error triggers recovery.
+If cache down, rotate history (newline on stdin) (subprocess timeout 60 s): ["cmd", "/c", "<MACHINE>/projects\\GAN_ecc\\research\\rotate-nitric-history.cmd"]
+Ignore rotation's exit code. A rotation or launch exception aborts recovery.
+If cache down, start cache and repeat ping: ["cmd", "/c", "start", "Andrew research cache", "/min", "/D", "<MACHINE>/projects\\custom_Database\\tools\\cache-service", "cmd", "/k", "nitric start --no-browser"]
+Allow 150 s for recovery, sleeping 5 s before each ping.
+Notify the cache result. If it still does not answer, exit 1 before sync.
+Sync harness (subprocess timeout 45 s): ["<MACHINE>/projects\\GAN_ecc\\watcher\\.venv\\Scripts\\python.exe", "<MACHINE>/projects\\GAN_ecc\\watcher\\sync_overseer_harness.py"]
+Notify sync outcome with stdout on success or the last 200 stderr characters on failure. A nonzero exit returns 1. A subprocess exception aborts this starter.
+Resolve pane IDs by label (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "list"]
+If pane list fails or its JSON cannot supply panes, notify and exit 1.
+If Overview is missing (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "split", "<Watcher id or last pane id>", "--direction", "down", "--cwd", "<MACHINE>/projects\\GAN_ecc"]
+A nonzero split exit fails Overview startup.
+After split, find new pane ID (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "list"]
+Require exactly one new pane ID. Any other count fails Overview startup.
+Rename new pane (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "rename", "<new pane id>", "Overview"]
+Use the new ID for Overview and continue after a nonzero rename exit. Missing Watcher or Overseer labels fail those panes.
+Layout (resolve by label; historical IDs shown):
+  Watcher w1:p3: pwsh -NoProfile -File '<MACHINE>/projects\GAN_ecc\watcher\run-watcher-in-herdr.ps1'
+    Idle check (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "read", "--source", "visible", "<Watcher id>"]
+    An empty pane or a last nonblank line matching the bare shell-prompt pattern is idle. Use stdout even on a nonzero read exit. Leave a non-idle pane alone.
+    Start if idle (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "run", "<Watcher id>", "pwsh -NoProfile -File '<MACHINE>/projects\\GAN_ecc\\watcher\\run-watcher-in-herdr.ps1'"]
+  Overview w1:p2: pwsh -NoProfile -File '<MACHINE>/projects\GAN_ecc\watcher\show-herdr-overview.ps1'
+    Idle check (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "read", "--source", "visible", "<Overview id>"]
+    An empty pane or a last nonblank line matching the bare shell-prompt pattern is idle. Use stdout even on a nonzero read exit. Leave a non-idle pane alone.
+    Start if idle (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "run", "<Overview id>", "pwsh -NoProfile -File '<MACHINE>/projects\\GAN_ecc\\watcher\\show-herdr-overview.ps1'"]
+  Overseer w1:p1: & '<MACHINE>/projects\GAN_ecc\watcher\.venv\Scripts\python.exe' '<MACHINE>/projects\GAN_ecc\watcher\herdr_overseer.py' auto w1:p1
+    Read overseer-active.json first. A provider leaves the pane alone. Unreadable or malformed state is treated as no open chat.
+    Idle check (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "read", "--source", "visible", "<Overseer id>"]
+    An empty pane or a last nonblank line matching the bare shell-prompt pattern is idle. Use stdout even on a nonzero read exit. Leave a non-idle pane alone.
+    Start if idle (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "run", "<Overseer id>", "& '<MACHINE>/projects\\GAN_ecc\\watcher\\.venv\\Scripts\\python.exe' '<MACHINE>/projects\\GAN_ecc\\watcher\\herdr_overseer.py' auto <Overseer id>"]
+A nonzero pane run, OS error, runtime error or subprocess error notifies and continues with the next pane. Record failure for the final exit.
+Shell mode propagates per-pane value, key and type errors, including malformed split JSON.
+Detached notifier: ["<MACHINE>/projects\\GAN_ecc\\watcher\\.venv\\Scripts\\pythonw.exe", "<MACHINE>/projects\\GAN_ecc\\watcher\\job_notifier.py"]
+Use pythonw.exe if present, otherwise use python.exe. Notify and record failure on launch error.
+Notify GAN_ecc ready with the started panes or already-running message. Exit 1 if any pane or notifier failed, otherwise exit 0.
+In the wrapper, independently of the background starter, probe for an attached gan-ecc client:
+powershell -NoProfile -Command "if (Get-CimInstance Win32_Process -Filter \"Name='herdr.exe'\" | Where-Object { ($_.CommandLine -replace [char]34) -match '\battach\s+gan-ecc(?:\s|$)|\s--session(?:=|\s+)gan-ecc\s*$' }) { exit 0 } else { exit 1 }"
+If attached, print status, wait via timeout /t 3 >nul and exit 0.
+If detached: title Gan_Herd
+Attach: ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "session", "attach", "gan-ecc"]
+Return herdr attach's exit code.

@@ -5,6 +5,8 @@ the overseer the cache startup". start-gan.cmd (repo root) starts this in the ba
 On Windows a herdr restart brings the layout back without its programs, so each pane is started
 only if it is sitting at a bare shell prompt; a pane already running something is left alone.
 """
+import argparse
+import json
 import os
 from pathlib import Path
 import re
@@ -12,12 +14,20 @@ import subprocess
 import sys
 import time
 
+# A direct dry run should not create local bytecode caches.
+if __name__ == "__main__" and "--dry-run" in sys.argv[1:]:
+    sys.dont_write_bytecode = True
+
+import watcher_host
+
 WATCHER = Path(__file__).resolve().parent
 REPO = WATCHER.parent
 DB_TOOLS = REPO.parent / "custom_Database" / "tools"
 HERDR = Path(os.environ.get("LOCALAPPDATA", "")) / "herdr/bin/v0.9.5/herdr.exe"
 SESSION = "gan-ecc"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+PYTHON = WATCHER / ".venv/Scripts/python.exe"
+EXPLORER = WATCHER / "explorer.py"
 PANES = [  # (pane, what, command typed into that pane's shell)
     ("w1:p3", "Watcher", f"pwsh -NoProfile -File '{WATCHER / 'run-watcher-in-herdr.ps1'}'"),
     ("w1:p2", "Overview", f"pwsh -NoProfile -File '{WATCHER / 'show-herdr-overview.ps1'}'"),
@@ -29,9 +39,12 @@ PANES = [  # (pane, what, command typed into that pane's shell)
 SHELL_PROMPT = re.compile(r"^.{0,200}[>$#\u276f\u203a]\s*$")
 
 
+def herdr_command(*args):
+    return [str(HERDR) if HERDR.exists() else "herdr.exe", "--session", SESSION, *args]
+
+
 def herdr(*args, timeout=15):
-    exe = str(HERDR) if HERDR.exists() else "herdr.exe"
-    return subprocess.run([exe, "--session", SESSION, *args], capture_output=True, text=True,
+    return subprocess.run(herdr_command(*args), capture_output=True, text=True,
                           encoding="utf-8", errors="replace", timeout=timeout, creationflags=NO_WINDOW)
 
 
@@ -70,7 +83,6 @@ def wait_for_session(seconds=90):
 
 
 def pane_list():
-    import json
     r = herdr("pane", "list")
     if r.returncode:
         raise RuntimeError(r.stderr or f"herdr pane list exited {r.returncode}")
@@ -100,7 +112,6 @@ def create_overview(panes):
 
 def chat_open():
     try:
-        import json
         return bool(json.loads((WATCHER / "state" / "overseer-active.json").read_text(encoding="utf-8")).get("provider"))
     except (OSError, ValueError):
         return False
@@ -121,9 +132,8 @@ def idle(pane, what=None):
 
 
 def cache_up():
-    py = DB_TOOLS / ".venv-nitric" / "Scripts" / "python.exe"
     try:
-        return subprocess.run([str(py), str(DB_TOOLS / "cache_helper.py"), "ping"], capture_output=True,
+        return subprocess.run(CACHE_PING, capture_output=True,
                               timeout=20, creationflags=NO_WINDOW).returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
@@ -133,11 +143,9 @@ def start_cache(wait=150):
     """Same steps as research/start-cache-service.cmd, without its pause."""
     if cache_up():
         return "already up"
-    subprocess.run(["cmd", "/c", str(REPO / "research" / "rotate-nitric-history.cmd")],
+    subprocess.run(CACHE_ROTATE,
                    input="\n", text=True, capture_output=True, timeout=60, creationflags=NO_WINDOW)
-    subprocess.Popen(["cmd", "/c", "start", "Andrew research cache", "/min", "/D",
-                      str(DB_TOOLS / "cache-service"), "cmd", "/k", "nitric start --no-browser"],
-                     creationflags=NO_WINDOW)
+    subprocess.Popen(CACHE_START, creationflags=NO_WINDOW)
     end = time.monotonic() + wait
     while time.monotonic() < end:
         time.sleep(5)
@@ -146,7 +154,154 @@ def start_cache(wait=150):
     return "not answering"
 
 
-def main():
+CACHE_PING = [str(DB_TOOLS / ".venv-nitric/Scripts/python.exe"),
+              str(DB_TOOLS / "cache_helper.py"), "ping"]
+CACHE_ROTATE = ["cmd", "/c", str(REPO / "research" / "rotate-nitric-history.cmd")]
+CACHE_START = ["cmd", "/c", "start", "Andrew research cache", "/min", "/D",
+               str(DB_TOOLS / "cache-service"), "cmd", "/k", "nitric start --no-browser"]
+SYNC = [str(PYTHON), str(WATCHER / "sync_overseer_harness.py")]
+UPDATE = [str(PYTHON), "-B", str(WATCHER / "update_clis.py")]
+
+
+def notifier_command():
+    pythonw = WATCHER / ".venv/Scripts/pythonw.exe"
+    return [str(pythonw if pythonw.exists() else PYTHON), str(WATCHER / "job_notifier.py")]
+
+
+# Andrew 2026-12-03: "implement B2 and B3 as a dry run and gurantee A4 as a finalized check"
+def pane_commands(mode):
+    if mode == "shell":
+        return PANES
+    python = str(PYTHON).replace("'", "''")
+    explorer = str(EXPLORER).replace("'", "''")
+    return [(PANES[0][0], "Watcher", f"& '{python}' -B '{explorer}'"), *PANES[1:]]
+
+
+def watcher_pane_state(pane):
+    result = herdr("pane", "process-info", "--pane", pane)
+    if result.returncode:
+        raise RuntimeError(result.stderr or "Watcher pane process info unavailable")
+    info = json.loads(result.stdout)["result"]["process_info"]
+    foreground = info["foreground_processes"]
+    if any(str(EXPLORER).casefold() in [arg.casefold() for arg in (p.get("argv") or [])]
+           for p in foreground):
+        return "explorer"
+    if info["shell_pid"] and all(p["pid"] == info["shell_pid"] for p in foreground):
+        return "shell"
+    return "busy"
+
+
+def watcher_pane_idle(pane, *, wait=False):
+    deadline = time.monotonic() + (25 if wait else 0)
+    while True:
+        state = watcher_pane_state(pane)
+        if state == "explorer":
+            return False
+        if state == "shell" and idle(pane, "Watcher"):
+            return True
+        if time.monotonic() >= deadline:
+            raise RuntimeError("Watcher pane is occupied; explorer could not be started")
+        time.sleep(.5)
+
+
+def show_command(label, argv, *, timeout=None):
+    limit = f" (subprocess timeout {timeout} s)" if timeout is not None else ""
+    print(f"{label}{limit}: {json.dumps(argv)}")
+
+
+def describe_cache():
+    show_command("Cache ping", CACHE_PING, timeout=20)
+    print("A successful ping keeps the cache running. A failed ping or subprocess error triggers recovery.")
+    show_command("If cache down, rotate history (newline on stdin)", CACHE_ROTATE, timeout=60)
+    print("Ignore rotation's exit code. A rotation or launch exception aborts recovery.")
+    show_command("If cache down, start cache and repeat ping", CACHE_START)
+    print("Allow 150 s for recovery, sleeping 5 s before each ping.")
+
+
+def describe(mode, *, from_start_cmd=False, watcher_readiness=None):
+    print(f"DRY RUN: GAN_WATCHER_PANE={mode}")
+    if from_start_cmd:
+        print("start-gan.cmd first checks for pinned herdr. If absent: where herdr.exe >nul 2>nul")
+        print("If also missing from PATH, print an error, pause and exit 1. Otherwise use herdr.exe.")
+        show_command("CLI update, synchronous with idle checks", UPDATE)
+        show_command("Background pane starter", [
+            "start", "GAN_ecc pane starter", "/min", str(PYTHON), str(Path(__file__).resolve())])
+        print("The wrapper continues independently of the updater and background starter exit codes.")
+    show_command("Poll session", herdr_command("pane", "list"), timeout=15)
+    print("Wait up to 90 s for pane list to succeed, sleeping 2 s after each failure or subprocess error. "
+          "If the session never answers, print an error and exit 1.")
+    show_command("Notifications", herdr_command("notification", "show", "<title>", "--body",
+                                               "<body>", "--position", "top-right"), timeout=15)
+    print("Log and print each notification. Ignore notification exceptions and log write errors.")
+    print("Notify GAN_ecc starting before checking cache.")
+    describe_cache()
+    print("Notify the cache result. If it still does not answer, exit 1 before sync.")
+    show_command("Sync harness", SYNC, timeout=45)
+    print("Notify sync outcome with stdout on success or the last 200 stderr characters on failure. "
+          "A nonzero exit returns 1. A subprocess exception aborts this starter.")
+    if mode == "explorer":
+        print("Launch watcher host in process: watcher_host.launch()")
+        show_command("Hidden worker (unless already running)", watcher_host.worker_command())
+        print("The worker holds the single-instance mutex and checks for an existing heartbeat owner "
+              "and occupied status port. Wait for its stdout acknowledgement. Empty or error "
+              "acknowledgement fails the launch.")
+        if watcher_readiness:
+            print(watcher_readiness)
+        print("If host launch or readiness raises an OS, runtime or subprocess error, notify and exit 1.")
+    show_command("Resolve pane IDs by label", herdr_command("pane", "list"), timeout=15)
+    print("If pane list fails or its JSON cannot supply panes, notify and exit 1.")
+    show_command("If Overview is missing", herdr_command(
+        "pane", "split", "<Watcher id or last pane id>", "--direction", "down", "--cwd", str(REPO)),
+        timeout=15)
+    print("A nonzero split exit fails Overview startup.")
+    show_command("After split, find new pane ID", herdr_command("pane", "list"), timeout=15)
+    print("Require exactly one new pane ID. Any other count fails Overview startup.")
+    show_command("Rename new pane", herdr_command("pane", "rename", "<new pane id>", "Overview"), timeout=15)
+    print("Use the new ID for Overview and continue after a nonzero rename exit. Missing Watcher or "
+          "Overseer labels fail those panes.")
+    print("Layout (resolve by label; historical IDs shown):")
+    for pane, label, command in pane_commands(mode):
+        print(f"  {label} {pane}: {command}")
+        if mode == "explorer" and label == "Watcher":
+            show_command("    Watcher foreground check",
+                         herdr_command("pane", "process-info", "--pane", "<Watcher id>"), timeout=15)
+            print("    Keep a running explorer. Probe the visible prompt only when the shell owns the "
+                  "foreground. Fail immediately on pre-existing activity during startup, or retry every "
+                  "0.5 s for up to 25 s during restart. A failed process-info query fails the pane.")
+        if label == "Overseer":
+            print("    Read overseer-active.json first. A provider leaves the pane alone. "
+                  "Unreadable or malformed state is treated as no open chat.")
+            command = command.replace(f"auto {pane}", "auto <Overseer id>")
+        show_command("    Idle check", herdr_command("pane", "read", "--source", "visible", f"<{label} id>"),
+                     timeout=15)
+        print("    An empty pane or a last nonblank line matching the bare shell-prompt pattern is idle. "
+              "Use stdout even on a nonzero read exit. Leave a non-idle pane alone.")
+        show_command("    Start if idle", herdr_command("pane", "run", f"<{label} id>", command), timeout=15)
+    print("A nonzero pane run, OS error, runtime error or subprocess error notifies and continues "
+          "with the next pane. Record failure for the final exit.")
+    if mode == "shell":
+        print("Shell mode propagates per-pane value, key and type errors, including malformed split JSON.")
+    else:
+        print("Explorer mode also notifies and continues on per-pane value, key and type errors.")
+    show_command("Detached notifier", notifier_command())
+    print("Use pythonw.exe if present, otherwise use python.exe. Notify and record failure on launch error.")
+    print("Notify GAN_ecc ready with the started panes or already-running message. Exit 1 if any pane "
+          "or notifier failed, otherwise exit 0.")
+    if from_start_cmd:
+        print("In the wrapper, independently of the background starter, probe for an attached gan-ecc client:")
+        print(r'''powershell -NoProfile -Command "if (Get-CimInstance Win32_Process -Filter \"Name='herdr.exe'\" | Where-Object { ($_.CommandLine -replace [char]34) -match '\battach\s+gan-ecc(?:\s|$)|\s--session(?:=|\s+)gan-ecc\s*$' }) { exit 0 } else { exit 1 }"''')
+        print("If attached, print status, wait via timeout /t 3 >nul and exit 0.")
+        print("If detached: title Gan_Herd")
+        show_command("Attach", [herdr_command()[0], "session", "attach", SESSION])
+        print("Return herdr attach's exit code.")
+
+
+def main(*, dry_run=False, from_start_cmd=False, watcher_readiness=None, resolved_panes=None):
+    """Start panes and optionally report the label-to-ID mapping to an in-process caller."""
+    mode = watcher_host.pane_mode()
+    if dry_run:
+        describe(mode, from_start_cmd=from_start_cmd)
+        return 0
     if not wait_for_session():
         print("The gan-ecc session did not answer; open it with start-gan.cmd.")
         return 1
@@ -155,13 +310,21 @@ def main():
     notify("Research cache " + cache, "" if cache != "not answering" else "Docker Desktop running? research\\check-cache.cmd")
     if cache == "not answering":
         return 1
-    sync = subprocess.run([str(WATCHER / ".venv/Scripts/python.exe"), str(WATCHER / "sync_overseer_harness.py")],
+    sync = subprocess.run(SYNC,
                           capture_output=True, text=True, encoding="utf-8", errors="replace",
                           timeout=45, creationflags=NO_WINDOW)
     notify("Overseer harness " + ("synced" if sync.returncode == 0 else "sync failed"),
            sync.stdout.strip() if sync.returncode == 0 else sync.stderr[-200:])
     if sync.returncode:
         return 1
+    if mode == "explorer":
+        try:
+            watcher_host.launch()
+            if watcher_readiness is not None:
+                watcher_readiness()
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            notify("Watcher host not started", str(error)[:120])
+            return 1
     started = []
     failed = False
     try:
@@ -169,30 +332,35 @@ def main():
     except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
         notify("Panes not started", f"herdr pane list failed: {str(error)[:100]}")
         return 1
-    for default, what, command in PANES:
+    for default, what, command in pane_commands(mode):
         try:
             pane = resolve(what, panes)
             if pane is None and what == "Overview":
                 pane = create_overview(panes)
             if pane is None:
                 raise RuntimeError(f"no pane is labelled {what}")
+            if resolved_panes is not None:
+                resolved_panes[what] = pane
             if pane != default:
                 log(f"{what}: labelled pane is {pane} (was {default})")
             if what == "Overseer":
                 # The Overseer runs as "auto <pane>": its own id, whatever herdr numbered it.
                 command = command.replace(f"auto {default}", f"auto {pane}")
-            if idle(pane, what):
+            available = (watcher_pane_idle(pane, wait=watcher_readiness is not None)
+                         if what == "Watcher" and mode == "explorer" else idle(pane, what))
+            if available:
                 result = herdr("pane", "run", pane, command)
                 if result.returncode:
                     raise RuntimeError(result.stderr or f"herdr exited {result.returncode}")
                 started.append(what)
-        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError) as error:
+            if mode == "shell" and isinstance(error, (ValueError, KeyError, TypeError)):
+                raise
             failed = True
             notify(f"{what} pane not started", str(error)[:120])
     # 2026-11-30: wake the Overseer when a watcher job finishes (one instance; it exits if one runs).
     try:
-        subprocess.Popen([str(WATCHER / ".venv/Scripts/pythonw.exe" if (WATCHER / ".venv/Scripts/pythonw.exe").exists()
-                              else WATCHER / ".venv/Scripts/python.exe"), str(WATCHER / "job_notifier.py")],
+        subprocess.Popen(notifier_command(),
                          creationflags=NO_WINDOW | getattr(subprocess, "DETACHED_PROCESS", 0), close_fds=True)
     except OSError as error:
         failed = True
@@ -202,4 +370,8 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--from-start-cmd", action="store_true", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    sys.exit(main(dry_run=args.dry_run, from_start_cmd=args.from_start_cmd))
