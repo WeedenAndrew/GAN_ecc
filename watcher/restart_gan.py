@@ -15,25 +15,30 @@ PYTHON = starter.WATCHER / '.venv/Scripts/python.exe'
 BASH = 'C:/Program Files/Git/bin/bash.exe'
 
 
-def run(args, **kwargs):
+def run(args, *, timeout=45, **kwargs):
     return subprocess.run(args, capture_output=True, text=True, encoding='utf-8',
-                          errors='replace', timeout=45, creationflags=starter.NO_WINDOW,
+                          errors='replace', timeout=timeout, creationflags=starter.NO_WINDOW,
                           check=True, **kwargs).stdout
 
 
-def processes():
+def processes(*, timeout=45):
     value = run(['powershell.exe', '-NoProfile', '-Command',
-                 "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine,@{n='WindowTitle';e={if ($_.Name -eq 'cmd.exe') {(Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue).MainWindowTitle}}} | ConvertTo-Json -Compress"])
+                 "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine,@{n='WindowTitle';e={if ($_.Name -eq 'cmd.exe') {(Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue).MainWindowTitle}}} | ConvertTo-Json -Compress"],
+                timeout=timeout)
     rows = json.loads(value)
     return rows if isinstance(rows, list) else [rows]
 
 
-def lane_state():
+def lane_state(*, heartbeat_fallback=False):
     # The watcher writes this atomically, including jobs owned by the old bash loops.
     value = json.loads((ov.STATE / '_alive.json').read_text(encoding='utf-8'))
     # Query the live owner's in-memory lanes too, avoiding a heartbeat interval gap.
-    with urlopen('http://127.0.0.1:8765/status', timeout=5) as response:
-        value['lanes'] = json.load(response)['lanes']
+    try:
+        with urlopen('http://127.0.0.1:8765/status', timeout=5) as response:
+            value['lanes'] = json.load(response)['lanes']
+    except OSError:
+        if not heartbeat_fallback:
+            raise
     lanes = value['lanes']
     if not isinstance(lanes, dict) or not {'handoff', 'checks', 'research', 'claude', 'overseer'} <= lanes.keys():
         raise ValueError('incomplete watcher lane state')
@@ -46,6 +51,18 @@ def lane_state():
 def busy_jobs(state):
     return [f"{name}: {lane.get('current_job') or '(job identity unavailable)'}"
             for name, lane in state['lanes'].items() if lane['busy'] or lane['current_job']]
+
+
+def window_attached(rows):
+    for row in rows:
+        if row['Name'].lower() != 'herdr.exe':
+            continue
+        command = row['CommandLine'] or ''
+        if starter.re.search(r'\battach\s+"?gan-ecc"?(?:\s|$)', command, starter.re.I):
+            return True
+        if starter.re.search(r'\s--session(?:=|\s+)"?gan-ecc"?\s*$', command, starter.re.I):
+            return True
+    return False
 
 
 def wait_until(predicate, description):
@@ -92,6 +109,7 @@ class Machine:
             ending = 'run ' + self.pane + ' /exit' if self.active['provider'] == 'claude' else 'send-keys ' + self.pane + ' ctrl+d'
             print('  Would close: herdr --session gan-ecc pane ' + ending + '; then q at launcher standby')
         print(f'  Would sync: "{PYTHON}" "{starter.WATCHER / "sync_overseer_harness.py"}"')
+        print('  Would attempt Claude Code then Codex updates after closing the panes, if idle and detached.')
         print(f'  Would start: start_gan_panes.main() from {starter.WATCHER / "start_gan_panes.py"}')
         for pane, label, command in starter.PANES:
             print(f'    Empty {label} {pane}: {command}')
@@ -162,6 +180,12 @@ class Machine:
             raise RuntimeError('cache did not answer after restart')
 
     def sync(self):
+        # Andrew 2026-12-02: "...auto update of both claude code and codex upon startup of the Gan_Herd window..."
+        try:
+            subprocess.run([str(PYTHON), '-B', str(starter.WATCHER / 'update_clis.py')],
+                           timeout=350, creationflags=starter.NO_WINDOW, check=True)
+        except (OSError, subprocess.SubprocessError) as error:
+            print(f'CLI updater unavailable; continuing restart ({type(error).__name__})')
         print(run([str(PYTHON), str(starter.WATCHER / 'sync_overseer_harness.py')]).strip())
 
     def start(self):
@@ -174,12 +198,11 @@ class Machine:
                    'fresh Overseer launcher')
         ov.herdr('send-keys', self.pane, 'enter')
         wait_until(lambda: bool(ov.read_state('overseer-active').get('provider')), 'fresh Overseer chat')
-        attached = any(p['Name'].lower() == 'herdr.exe' and
-                       starter.re.search(r'attach\s+gan-ecc', p['CommandLine'] or '') for p in processes())
-        if attached:
+        if window_attached(processes()):
             print('Existing gan-ecc window attached; no second window.')
         else:
-            subprocess.Popen([str(ov.HERDR), 'session', 'attach', 'gan-ecc'],
+            attach = subprocess.list2cmdline([str(ov.HERDR), 'session', 'attach', 'gan-ecc'])
+            subprocess.Popen(f'cmd.exe /d /c title Gan_Herd & {attach}',
                              creationflags=subprocess.CREATE_NEW_CONSOLE)
 
 
@@ -197,7 +220,7 @@ def restart(args, machine_factory=Machine, read_lanes=lane_state, answer=input):
                  ('end Overseer chat/MCP servers and old launcher', machine.close_chat)]
         if args.cache:
             steps.append(('restart research cache (--cache)', machine.restart_cache))
-        steps += [('sync Overseer harness', machine.sync),
+        steps += [('sync Overseer harness after attempting CLI updates', machine.sync),
                   ('start via start_gan_panes.py and reopen Overseer chat; attach only if absent', machine.start)]
         for i, (name, _) in enumerate(steps, 1):
             print(f'Plan {i}: {name}')

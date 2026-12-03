@@ -153,7 +153,9 @@ watcher schedule and job approval flow continue independently.
 
 `watcher\restart-overseer.cmd` is the established Overseer-only restart (same provider, idle chat at an empty prompt only, `--dry-run` to preview), and a signed Claude-lane job may run it.
 
-**Startup (2026-11-29):** double-click `start-gan.cmd` in the repo root. It starts the research cache, syncs the Overseer harness, then the Watcher, Overview and Overseer panes, and attaches. The Overview shows a once-a-minute research cache ping under the watcher line.
+**Startup:** double-click `start-gan.cmd` in the repo root. It attempts the standalone Claude Code and Codex updates in that order, then starts the research cache, syncs the Overseer harness, starts the Watcher, Overview and Overseer panes, and attaches. The Overview shows a once-a-minute research cache ping under the watcher line. The launcher sets the console title to `Gan_Herd` before attaching. Herdr can replace that title using its server-side `window_title` setting. Use `start-gan.cmd --dry-run` to preview the steps without attaching.
+
+`Gan_Herd_restart.cmd` attempts the same updates after stopping the watchers and Overseer chat and before restoring the panes. Both launchers skip updates while any watcher lane has a job, a Claude Code or Codex process is running, or the gan-ecc window is attached. Each updater has 120 seconds and startup continues after a failure. See `watcher/state/cli-update.log` for both outcomes and versions. The pinned Codex Overseer binary stays on its existing launch path.
 
 ### Overseer harness memory
 
