@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "generated_by": {
+    "scanner": "scanners.py",
+    "version": "2",
+    "inputs": {
+      "spec": "spec.md",
+      "spec_sha256": "94a6081e30a7786b03adc9ccea808a3e56bcd37a7b1bca0948115ec1d82431d7",
+      "online": false,
+      "project": null
+    },
+    "excluded_skills": [
+      {
+        "name": "find-skills",
+        "reason": "Discovers or installs agent tools."
+      }
+    ]
+  },
+  "affirmed_by": "overseer",
+  "affirmed_at": "2026-12-03T10:02:25+00:00",
+  "candidates_sha256": "99c830a6985f07a32505b257cb0f05d0a1891296f34041bdddcd2abc62d3d5f6",
+  "roles": {
+    "builder": {
+      "skills": [],
+      "mcp_servers": [],
+      "note": ""
+    },
+    "tester": {
+      "skills": [],
+      "mcp_servers": [],
+      "note": ""
+    }
+  }
+}
