@@ -11,6 +11,8 @@ What is prefilled (gan-lookup, plus gan-solutions for solutions):
             files and markers modified there, and approved-jobs.txt lines dated there)
   solutions gan-solutions chunks saved or found in the window
   cold      gan-lookup-cold records evicted in the window that were also used in it: brought back to L2
+  specs     spec_index() always; spec(name) (spec.md and intake.md) for each spec a window job names or whose
+            files changed in the window (retrieval-embed-cache-2). Inside the same GAN_PREFILL_MAX_KB cap.
   journal   when a journal root is configured (journal_map.root()): journal_index(), _Resume.md and _Board.md
             always; Projects/*.md changed in the window (read ones are already "used"). Never Daily/ or Feelings/.
 
@@ -160,6 +162,9 @@ def live_builders(g=None):
         "journal_index": lambda a: (g.journal_map.fingerprint_index, g.journal_map.index, lambda p: True),
         "journal": lambda a: (lambda: g.journal_map.fingerprint_note(a["path"]),
                               lambda: g.journal_map.note(a["path"]), lambda p: True),
+        "spec_index": lambda a: (g.spec_map.fingerprint, g.spec_map.index, lambda p: True),
+        "spec": lambda a: (lambda: g.spec_fingerprint(a["name"], a["file"]),
+                           lambda: g.build_spec(a["name"], a["file"]), lambda p: True),
     }
 
 
@@ -170,16 +175,19 @@ def live():
     store = lookup_cache.HttpStore(cache_helper)
     cold = lookup_cache.ColdStore(lookup_cache.HttpStore(cache_helper, lookup_cache.COLD_NAMESPACE))
     import journal_map
+    import spec_map
     return Prefill(store, cold, lookup_cache.HttpStore(cache_helper, solution_memory.NAMESPACE), live_builders(),
-                   journal=journal_map)
+                   journal=journal_map, specs=spec_map)
 
 
 # ---- the prefill ------------------------------------------------------------------------------
 
 class Prefill:
-    def __init__(self, store, cold, solutions, builders, clock=time.time, handoffs=None, ledger=None, journal=None):
+    def __init__(self, store, cold, solutions, builders, clock=time.time, handoffs=None, ledger=None, journal=None,
+                 specs=None):
         self.store, self.cold, self.solutions, self.builders = store, cold, solutions, builders
         self.journal = journal  # journal_map (or a stand-in); None: no journal candidates
+        self.specs = specs      # spec_map (or a stand-in); None: no spec_index()/spec() candidates
         self.clock, self.handoffs, self.ledger = clock, handoffs, ledger
 
     def day(self, when):
@@ -229,9 +237,11 @@ class Prefill:
             add(2, 0.0, "always", key, held.get(key), float(held[key]["last_used"]) if key in held else now)
         self.journal_candidates(add, held, since, now)
         jobs = window_jobs(since, self.handoffs, self.ledger)
-        for spec, when in job_specs(jobs, self.handoffs).items():
+        named = job_specs(jobs, self.handoffs)
+        for spec, when in named.items():
             key = key_of("pins", {"spec": spec})
             add(1, when, "job", key, held.get(key), float(held[key]["last_used"]) if key in held else when)
+        self.spec_candidates(add, held, named, since, now)
         try:
             rows, _ = self.cold.rows()
         except Exception:
@@ -249,6 +259,31 @@ class Prefill:
             add(0, (1 + reads.get(self.day(last), 0)) * max(0.0, 1.0 - (now - last) / span), "cold", key,
                 None, last, rec)
         return sorted(found.values(), key=lambda c: (c[0], c[1]), reverse=True), jobs
+
+    def spec_candidates(self, add, held, named, since, now):
+        """spec_index() always; spec(name) (spec.md and intake.md, first page) for each spec a window job names
+        or whose files changed since `since` (retrieval-embed-cache-2). Only with a spec map."""
+        if self.specs is None:
+            return
+
+        def last(key, fallback):
+            return float(held[key]["last_used"]) if key in held else fallback
+        key = key_of("spec_index", {})
+        add(2, 0.0, "always", key, held.get(key), last(key, now))
+        try:
+            names = self.specs.names()
+        except Exception:
+            return
+        for name in names:
+            for file in self.specs.FILES:
+                try:
+                    mtime = self.specs.resolve(name, file).stat().st_mtime
+                except (ValueError, OSError):
+                    continue
+                when = max(named.get(name, 0), mtime if mtime >= since else 0)
+                if when:
+                    key = key_of("spec", {"file": file, "name": name})
+                    add(1, when, "spec", key, held.get(key), last(key, when))
 
     def journal_candidates(self, add, held, since, now):
         """journal_index(), _Resume.md, _Board.md always; Projects notes changed since `since`. Only with a root."""

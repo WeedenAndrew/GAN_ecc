@@ -24,8 +24,10 @@ import harness_map  # noqa: E402
 import journal_map  # noqa: E402
 from harness_map import COMPONENT_SUMMARIES, harness_index, section_text, snapshot  # noqa: E402
 import lookup_cache  # noqa: E402
+import retrieval_index  # noqa: E402
 import skills_map  # noqa: E402
 import solution_memory  # noqa: E402
+import spec_map  # noqa: E402
 
 NAMESPACE = "overseer-harness"
 KEY = "harness"
@@ -37,9 +39,13 @@ SECTION_NAMES = (*COMPONENT_SUMMARIES, "jobs", "files")
 section_pages = {}
 skill_pages = {}
 journal_pages = {}
+spec_pages = {}
 COLD = lookup_cache.ColdStore(lookup_cache.HttpStore(cache_helper, lookup_cache.COLD_NAMESPACE))
 CACHE = lookup_cache.Cascade(lookup_cache.HttpStore(cache_helper), background=True, cold=COLD)
 SOLUTIONS = solution_memory.Memory(lookup_cache.HttpStore(cache_helper, solution_memory.NAMESPACE), COLD)
+# Chunks and vectors for find_spec / find_note: namespace gan-retrieval only (retrieval_index.py).
+RETRIEVAL = retrieval_index.Index(lookup_cache.HttpStore(cache_helper, retrieval_index.NAMESPACE), COLD,
+                                  background=True)
 # The files the component map is built from (harness_map.component_map). Their bytes,
 # the schedules, and each job folder's job files and markers make the harness source sha.
 # _alive.json and logs are left out: they change every few seconds.
@@ -284,8 +290,112 @@ def cold_get(sha, offset=0, max_chars=8000):
 
 
 def find_solution(query, k=3):
-    """Read-only: BM25 over saved solution chunks (gan-solutions, then cold). At most 4,000 chars."""
+    """Read-only: hybrid BM25 + cosine over saved solution chunks (gan-solutions, then cold). At most 4,000 chars."""
     return SOLUTIONS.find(query, k)
+
+
+# ---- coding specs and notes: chunked, embedded, cached (job retrieval-embed-cache-2) ---------------
+# Overseer only. The builder's and tester's tools tables never hold gan-memory (tools_affirm.py).
+
+def spec_index(if_sha=None):
+    """Read-only: per spec name, title, language, latest run verdict and sha, at most 4,000 chars."""
+    return CACHE.read("spec_index", {}, spec_map.fingerprint, spec_map.index, if_sha)
+
+
+def spec_fingerprint(name, file):
+    return file_sha(spec_map.resolve(name, file))
+
+
+def build_spec(name, file):
+    rel, text = spec_map.read(name, file)
+    return {"name": name, "file": file, "path": "harness/specs/" + rel, "content": text, "fallback": False}
+
+
+def spec(name, offset=0, max_chars=8000, if_sha=None, file="spec.md"):
+    """Read-only, paged (at most 8,000 chars a page): one spec's spec.md (or intake.md)."""
+    check_page(offset, max_chars)
+    max_chars = min(max_chars, retrieval_index.PAGE_MAX)
+    spec_map.resolve(name, file)
+    key = f"{name}/{file}"
+    return CACHE.read("spec", {"name": name, "file": file}, lambda: spec_fingerprint(name, file),
+                      lambda: build_spec(name, file), if_sha,
+                      held=spec_pages.get(key) if offset else None,
+                      shape=lambda payload: paged(spec_pages, key, payload, offset, max_chars))
+
+
+def check_find(query, k):
+    if not isinstance(query, str) or not query.strip() or len(query) > 300:
+        raise ValueError("query must be 1 to 300 characters")
+    if type(k) is not int or not 1 <= k <= 10:
+        raise ValueError("k must be an integer from 1 to 10")
+
+
+def finish_find(out, hits, tiers, note, if_sha):
+    """Cap at FIND_MAX, then if_sha over the content (not over which tier served it)."""
+    out["hits"] = hits
+    retrieval_index.fit(out, retrieval_index.FIND_MAX - 200)
+    sha = lookup_cache.digest(out)
+    response = {"unchanged": True, "sha": sha} if if_sha is not None and if_sha == sha else {**out, "sha": sha}
+    response["tiers"] = tiers
+    if note:
+        response.update(fallback=True, lookup_reason=note)
+    embed_note = retrieval_index.embed_note()
+    if embed_note:
+        response["embed_note"] = embed_note[:200]
+    return response
+
+
+def find_spec(query, k=3, if_sha=None):
+    """Read-only: hybrid (BM25 + cosine, RRF) search over chunks of harness/specs/*/spec.md and intake.md."""
+    check_find(query, k)
+    wanted = {}
+    for rel, (path, sha) in spec_map.sources().items():
+        name, file = rel.split("/", 1)
+        if spec_map.refusal(path, path.read_bytes().decode("utf-8", errors="replace")):
+            continue                 # leaks_tests or sealed: never chunked, never served
+
+        def build(name=name, file=file):
+            try:
+                return spec_map.read(name, file)
+            except ValueError:
+                return None
+        wanted[sha] = build
+    ranker, ranked, tiers, note = RETRIEVAL.search("spec", wanted, query, k)
+    hits = []
+    for r in ranked:
+        p = r["payload"]
+        name, file = p["source"].split("/", 1)
+        hits.append({"spec": name, "file": file, "section": p["section"][:120], "n": p["n"], "of": p["of"],
+                     "offset": p["offset"], **{s: r[s] for s in ("rrf", "bm25", "cosine") if s in r},
+                     "text": p["text"]})
+    out = {"query": query, "ranker": ranker, "embedder": retrieval_index.embed_used(retrieval_index.current()[0]),
+           "sources": len(wanted), "page_with": "spec(name, offset)"}
+    return finish_find(out, hits, tiers, note, if_sha)
+
+
+def find_note(query, k=3, if_sha=None):
+    """Read-only: hybrid search over the journal's notes. Same privacy as journal(): never Daily/ or Feelings/."""
+    base = journal_map.root()
+    if base is None:
+        return journal_map.disabled()
+    check_find(query, k)
+    wanted = {}
+    for rel, _ in journal_map.notes(base):
+        try:
+            real, rel = journal_map.resolve(base, rel)   # refuses Daily/, Feelings/, links, traversal
+            data = real.read_bytes()
+        except (ValueError, OSError):
+            continue
+        sha = hashlib.sha256(rel.encode("utf-8") + b"\n" + data).hexdigest()
+        wanted[sha] = (lambda rel=rel, data=data: (rel, data.decode("utf-8", errors="replace")))
+    ranker, ranked, tiers, note = RETRIEVAL.search("note", wanted, query, k)
+    hits = [{"path": r["payload"]["source"], "section": r["payload"]["section"][:120], "n": r["payload"]["n"],
+             "of": r["payload"]["of"], "offset": r["payload"]["offset"],
+             **{s: r[s] for s in ("rrf", "bm25", "cosine") if s in r}, "text": r["payload"]["text"]}
+            for r in ranked]
+    out = {"query": query, "ranker": ranker, "embedder": retrieval_index.embed_used(retrieval_index.current()[0]),
+           "sources": len(wanted), "page_with": "journal(path, offset)"}
+    return finish_find(out, hits, tiers, note, if_sha)
 
 
 IF_SHA = {"type": "string", "description": "sha from an earlier identical call; if unchanged, returns {unchanged: true} instead of the text"}
@@ -324,9 +434,21 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer", "minimum": 1, "default": 20}}, "required": []}},
     {"name": "cold_get", "description": "Read one cold record by sha, paged; a pointer-only record returns its path, sha256 and git HEAD. Read-only; it never refills the cache.",
      "inputSchema": {"type": "object", "properties": {"sha": {"type": "string"}, **PAGE}, "required": ["sha"]}},
-    {"name": "find_solution", "description": "On a STOPPED job, before research: search solutions saved after earlier fixes (BM25 over ~800-char chunks indexed by failure category, exception type, spec name and libraries). Returns job, problem, matching chunks and sources, at most 4,000 chars. Read-only.",
+    {"name": "find_solution", "description": "On a STOPPED job, before research: search solutions saved after earlier fixes (hybrid BM25 + embedding over ~800-char chunks indexed by failure category, exception type, spec name and libraries). Returns job, problem, matching chunks and sources, at most 4,000 chars. Read-only.",
      "inputSchema": {"type": "object", "properties": {"query": {"type": "string"},
          "k": {"type": "integer", "minimum": 1, "maximum": 10, "default": 3}}, "required": ["query"]}},
+    {"name": "spec_index", "description": "List the coding specs: name, title, language, latest run verdict, sha. At most 4,000 chars. Read-only; never run/ files or tests.",
+     "inputSchema": {"type": "object", "properties": {"if_sha": IF_SHA}, "required": []}},
+    {"name": "find_spec", "description": "Search the coding specs (spec.md and intake.md chunks, hybrid BM25 + embedding ranking). Returns the top chunks with spec, section and offset (page on with spec()), at most 4,000 chars. Read-only.",
+     "inputSchema": {"type": "object", "properties": {"query": {"type": "string"},
+         "k": {"type": "integer", "minimum": 1, "maximum": 10, "default": 3}, "if_sha": IF_SHA}, "required": ["query"]}},
+    {"name": "spec", "description": "Read one spec's spec.md (or file=intake.md), paged, at most 8,000 chars a page; use next_offset to continue. Read-only.",
+     "inputSchema": {"type": "object", "properties": {"name": {"type": "string"},
+         "file": {"type": "string", "enum": ["spec.md", "intake.md"], "default": "spec.md"}, **PAGE, "if_sha": IF_SHA},
+                     "required": ["name"]}},
+    {"name": "find_note", "description": "Search the Engineering Journal's notes (hybrid BM25 + embedding ranking): top chunks with path and offset (page on with journal()), at most 4,000 chars. Read-only; never Daily/ or Feelings/.",
+     "inputSchema": {"type": "object", "properties": {"query": {"type": "string"},
+         "k": {"type": "integer", "minimum": 1, "maximum": 10, "default": 3}, "if_sha": IF_SHA}, "required": ["query"]}},
 ]
 READS = tuple(tool["name"] for tool in TOOLS)
 
@@ -357,6 +479,15 @@ def call(name, args):
         return cold_get(args.get("sha", ""), args.get("offset", 0), args.get("max_chars", 8000))
     if name == "find_solution":
         return find_solution(args.get("query", ""), args.get("k", 3))
+    if name == "spec_index":
+        return spec_index(if_sha)
+    if name == "find_spec":
+        return find_spec(args.get("query", ""), args.get("k", 3), if_sha)
+    if name == "spec":
+        return spec(args.get("name", ""), args.get("offset", 0), args.get("max_chars", 8000), if_sha,
+                    args.get("file", "spec.md"))
+    if name == "find_note":
+        return find_note(args.get("query", ""), args.get("k", 3), if_sha)
     return cached_symbols(args.get("repo", ""), args.get("query", ""), if_sha)
 
 

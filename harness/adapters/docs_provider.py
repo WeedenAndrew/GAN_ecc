@@ -7,8 +7,15 @@ official docs; the codebase-chunker for a private repo. Nothing here adds keys o
 A provider has a name, available() -> "" or the reason it is not, and
 fetch(language, query) -> [{"source": url-or-path, "text": str}]. gather() uses the first public
 provider that is available, adds the chunker when a private repo is named, and returns
-{"provider", "sources", "skipped", "text"}; formulate.py records provider/sources/skipped in the
-published adapter's probe.json.
+{"provider", "sources", "skipped", "text", "cache"}; formulate.py records provider/sources/skipped/cache
+in the published adapter's probe.json.
+
+Chunk cache (job retrieval-embed-cache-2, Andrew 2026-12-02 2:15 PM): a provider that names its URLs up front
+(CachedFetch.urls_for) is looked up first in watcher/retrieval_index.py, corpus docs:<language>, fingerprint
+the URL list. A hit serves the top-k chunks for the query, under MAX_CHARS, with no fetch; a miss fetches as
+before (CachedFetch's private spool unchanged), then chunks, embeds and stores the documents (custom_Database
+namespace gan-retrieval, 7-day sliding window) and serves the top-k chunks the same way. cache: hit | miss |
+off (no index reachable, or a provider without a URL list). Nothing leaves this machine except the fetch.
 """
 from __future__ import annotations
 
@@ -22,6 +29,7 @@ import sys
 HARNESS = Path(__file__).resolve().parents[1]
 RESEARCH = HARNESS.parent / "research"
 MAX_CHARS = 12000
+TOP_K = 8
 
 # Official documentation entry points, llms.txt first where the project publishes one.
 DOCS = {
@@ -118,6 +126,9 @@ class CachedFetch:
                     return str(candidate)
         return ""
 
+    def urls_for(self, language):
+        return list(self.urls.get(language) or [])
+
     def available(self):
         if not (RESEARCH / "research_cache_mcp.py").is_file():
             return "research/research_cache_mcp.py is missing"
@@ -156,21 +167,101 @@ class Chunker:
                  "text": h.get("text", "")} for h in hits]
 
 
-def gather(language, query="test runner, build diagnostics, project setup", *, public=None, repo=None):
-    """Docs for one language from the first available public provider, plus the chunker for a repo."""
+def retrieval_index():
+    """The shared index (watcher/retrieval_index.py) over the live cache, or None if it cannot load."""
+    try:
+        watcher = str(HARNESS.parent / "watcher")
+        if watcher not in sys.path:
+            sys.path.insert(0, watcher)
+        import retrieval_index as ri
+        return ri, ri.live()
+    except Exception:
+        return None
+
+
+def url_sha(urls):
+    import hashlib
+    return hashlib.sha256("\n".join(urls).encode("utf-8")).hexdigest()
+
+
+def ranked_rows(ri, index, corpus, sha, payloads, query):
+    """Top-k chunks of the cached documents as rows, under MAX_CHARS in all."""
+    docs = [((p["n"],), p["section"] + "\n" + p["text"], p.get("vec"), p.get("embedder")) for p in payloads]
+    _, ranked = ri.rank(docs, query, TOP_K)
+    by = {(p["n"],): p for p in payloads}
+    rows, room = [], MAX_CHARS
+    for r in sorted(ranked, key=lambda r: (by[r["key"]]["source"], r["key"])):
+        p = by[r["key"]]
+        text = p["text"][:room]
+        if not text:
+            break
+        rows.append({"source": p["source"], "text": text})
+        room -= len(text)
+    merged = {}
+    for row in rows:            # one row per source, chunks in document order
+        merged.setdefault(row["source"], []).append(row["text"])
+    return [{"source": s, "text": "\n…\n".join(t)} for s, t in merged.items()]
+
+
+def cached(provider, language, query, index):
+    """(rows, "hit") from the chunk cache, or (None, "miss"/"off")."""
+    urls = provider.urls_for(language) if hasattr(provider, "urls_for") else None
+    if not urls or index is None:
+        return None, "off"
+    ri, idx = index
+    corpus, sha = f"docs:{language}", url_sha(urls)
+    try:
+        held, note = idx.sources(corpus, {sha: lambda: None}, budget=30.0)  # a fetch costs more than waiting
+    except Exception:
+        return None, "off"
+    if sha in held and held[sha]:
+        return ranked_rows(ri, idx, corpus, sha, held[sha], query), "hit"
+    return None, "miss"
+
+
+def store(provider, language, query, got, index):
+    """After a miss: chunk, embed and store the fetched documents; serve their top-k chunks."""
+    ri, idx = index
+    corpus, sha = f"docs:{language}", url_sha(provider.urls_for(language))
+    chunks = []
+    for row in got:
+        for c in ri.chunk(row["text"], row["source"]):
+            chunks.append(c)
+    for n, c in enumerate(chunks):
+        c.update(n=n, of=len(chunks))
+    payloads, _ = idx.put(corpus, sha, chunks, sync=True)
+    return ranked_rows(ri, idx, corpus, sha, payloads, query)
+
+
+def gather(language, query="test runner, build diagnostics, project setup", *, public=None, repo=None, index=None):
+    """Docs for one language from the first available public provider, plus the chunker for a repo.
+    index: (retrieval_index module, Index) for the chunk cache; None loads the live one when a provider
+    names its URLs (tests pass their own, or use providers without urls_for)."""
     providers = public if public is not None else [Context7(), CachedFetch()]
-    skipped, rows, used = [], [], []
+    skipped, rows, used, cache = [], [], [], "off"
     for provider in providers:
         reason = provider.available()
         if reason:
             skipped.append({"provider": provider.name, "reason": reason})
             continue
+        if hasattr(provider, "urls_for") and provider.urls_for(language) and index is None:
+            index = retrieval_index()
+        hit, cache = cached(provider, language, query, index)
+        if hit:
+            rows += hit
+            used.append(provider.name)
+            break
         try:
             got = provider.fetch(language, query)
         except (OSError, ValueError, RuntimeError, KeyError, subprocess.TimeoutExpired) as exc:
             skipped.append({"provider": provider.name, "reason": f"{type(exc).__name__}: {exc}"[:300]})
             continue
         if got:
+            if cache == "miss":
+                try:
+                    got = store(provider, language, query, got, index) or got
+                except Exception:
+                    cache = "off"
             rows += got
             used.append(provider.name)
             break
@@ -187,4 +278,4 @@ def gather(language, query="test runner, build diagnostics, project setup", *, p
     text = "\n\n".join(f"[{r['source']}]({r['source']})\n{r['text'][:MAX_CHARS]}" if r["source"].startswith("http")
                        else f"{r['source']}\n{r['text'][:MAX_CHARS]}" for r in rows)
     return {"provider": "+".join(used) or "none", "sources": [r["source"] for r in rows],
-            "skipped": skipped, "text": text}
+            "skipped": skipped, "text": text, "cache": cache}

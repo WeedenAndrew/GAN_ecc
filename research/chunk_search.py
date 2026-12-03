@@ -14,6 +14,11 @@ its routes, no splitter, so the splitter below is new.
   title, page and section path; context() is the prefix the ranker and the reader see.
 - bm25: Okapi BM25 (k1 1.2, b 0.75) over a chunk list; the prefix is indexed with the body.
 Undo: RESEARCH_CHUNKS=0 (research_cache_mcp.py stops listing cached_chunks and storing chunks).
+
+Vectors (job retrieval-embed-cache-2, 2026-12-02): chunk_value adds each chunk's 'vec' (watcher/retrieval_index.py
+hash-v1 or the loopback embedder, int8 base64) and the value's 'embedder' and 'dim'. Backward compatible: the
+chunker VERSION is unchanged, and a value without vectors still ranks (cached_chunks embeds it in memory, or
+ranks by BM25 alone with GAN_EMBED=0). GAN_EMBED=0 stores no vectors.
 """
 import hashlib
 import math
@@ -143,13 +148,49 @@ def doc_hash(text):
     return hashlib.sha256(text.encode('utf-8', 'surrogatepass')).hexdigest()
 
 
+def retrieval():
+    """watcher/retrieval_index.py, or None (then no vectors; BM25 as before)."""
+    import os
+    import sys
+    watcher = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'watcher')
+    if watcher not in sys.path:
+        sys.path.insert(0, watcher)
+    try:
+        import retrieval_index
+        return retrieval_index
+    except Exception:
+        return None
+
+
 def chunk_value(url, text, fetched):
     title, chunks = split_document(text, url)
     for chunk in chunks:  # the cache stores no null (_pg.py _encode); a page-less chunk omits 'page'
         if chunk.get('page') is None:
             chunk.pop('page', None)
-    return {'url': url, 'title': title, 'doc_hash': doc_hash(text), 'fetched': fetched,
-            'chunker': VERSION, 'chunks': chunks}
+    value = {'url': url, 'title': title, 'doc_hash': doc_hash(text), 'fetched': fetched,
+             'chunker': VERSION, 'chunks': chunks}
+    ri = retrieval()
+    if ri is not None and ri.embedding_on() and chunks:
+        eid, vecs = ri.embed([context(title, c) + '\n' + c['body'] for c in chunks])
+        if eid is not None:
+            for chunk, vec in zip(chunks, vecs):
+                chunk['vec'] = ri.pack(vec)
+            value.update(embedder=eid, dim=len(vecs[0]))
+    return value
+
+
+def hybrid(values, query, k):
+    """(ranker, [(score, (i, j), detail)]) over chunk values: BM25 + cosine by RRF, or BM25 alone when
+    embedding is off or retrieval_index.py is missing. Values without vectors are embedded in memory."""
+    docs = [((i, j), context(v['title'], c) + '\n' + c['body']) for i, v in enumerate(values)
+            for j, c in enumerate(v['chunks'])]
+    ri = retrieval()
+    if ri is None or not ri.embedding_on():
+        return 'BM25', [(score, key, {'bm25': round(score, 3)}) for score, key in bm25(docs, query, k)]
+    vec = {(i, j): (c.get('vec'), v.get('embedder')) for i, v in enumerate(values) for j, c in enumerate(v['chunks'])}
+    ranker, ranked = ri.rank([(key, text, *vec[key]) for key, text in docs], query, k)
+    label = 'hybrid BM25+cosine (RRF k=60)' if ranker == 'hybrid' else 'BM25'
+    return label, [(r.get('rrf', r['bm25']), r['key'], r) for r in ranked]
 
 
 def context(title, chunk):

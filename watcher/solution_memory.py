@@ -14,7 +14,10 @@ find_solution on gan-memory; the builder's and tester's tools tables never hold 
       (lookup_cache.important() counts save_solution) before evicting. If L2 is down they go
       straight to cold (or its spool), so nothing is dropped.
   find_solution(query, k=3)
-      BM25 (research/chunk_search.py) over the chunks in L2, plus cold records of evicted ones;
+      Hybrid: BM25 (research/chunk_search.py) plus cosine over each chunk's vector, fused by reciprocal rank
+      (retrieval_index.rank; GAN_EMBED=0 gives BM25 only), over the chunks in L2, plus cold records of
+      evicted ones. Vectors are stored at save (retrieval_index.embed); a chunk saved without one, or under
+      another embedder, is embedded in memory on read;
       returns job, problem, matching chunks and sources, at most 4,000 chars. It writes no
       solution; a returned L2 chunk's last_used is slid forward, as every gan-memory hit does.
 """
@@ -35,6 +38,7 @@ sys.path.insert(0, str(REPO / "research"))
 sys.path.insert(0, str(REPO / "harness"))
 import chunk_search  # noqa: E402
 import lookup_cache  # noqa: E402
+import retrieval_index  # noqa: E402
 import tools_affirm  # noqa: E402
 
 NAMESPACE = "gan-solutions"
@@ -139,6 +143,9 @@ class Memory:
             sha = hashlib.sha256(text.encode("utf-8")).hexdigest()
             payload = {"job": job, "problem": problem, "sources": sources, "n": n, "of": len(parts),
                        "text": text, "sha256": sha, "solution_sha256": whole, "index": index}
+            eid, (vec,) = retrieval_index.embed([doc_text(payload)])
+            if vec is not None:
+                payload.update(embedder=eid, dim=len(vec), vec=retrieval_index.pack(vec))
             args = {"job": job, "solution": whole[:16], "n": n}
             key = TOOL + ":" + lookup_cache.canonical(args)
             entry = {"source_sha": whole, "sha": lookup_cache.digest(payload), "payload": payload,
@@ -184,32 +191,37 @@ class Memory:
         if type(k) is not int or not 1 <= k <= 10:
             raise ValueError("k must be an integer from 1 to 10")
         found, notes = self.candidates()
-        docs = []
-        for ident, (p, _, _) in found.items():
-            idx = p.get("index", {})
-            terms = " ".join(idx.get("category", []) + idx.get("exceptions", []) + idx.get("spec", [])
-                             + idx.get("libraries", []))
-            docs.append((ident, f"{p['job']} {terms} {terms} {p['problem']} {p['text']}"))
-        ranked = chunk_search.bm25(docs, query, k=k * 3)
+        docs = [(ident, doc_text(p), p.get("vec"), p.get("embedder")) for ident, (p, _, _) in found.items()]
+        ranker, ranked = retrieval_index.rank(docs, query, k * 3)
         now, results = self.clock(), {}
-        for score, ident in ranked:
+        for r in ranked:
+            ident = r["key"]
             p, key, entry = found[ident]
             sol = results.setdefault(p["solution_sha256"], {
                 "job": p["job"], "problem": p["problem"], "sources": p["sources"], "index": p.get("index", {}),
-                "score": round(score, 3), "chunks": [], "from": "L2" if key else "cold"})
+                "score": r.get("rrf", r["bm25"]), "bm25": r["bm25"], "cosine": r.get("cosine"),
+                "chunks": [], "from": "L2" if key else "cold"})
             sol["chunks"].append({"n": p["n"], "of": p["of"], "sha256": p["sha256"], "text": p["text"]})
             if key:  # a hit slides the window, as every gan-memory read does
                 try:
                     self.store.put(key, {**entry, "last_used": now}, self.cascade.native_ttl())
                 except Exception:
                     pass
-        out = {"query": query, "solutions": list(results.values())[:k], "searched": len(docs)}
+        out = {"query": query, "ranker": ranker, "solutions": list(results.values())[:k], "searched": len(docs)}
         if notes:
             out["notes"] = notes
         return fit(out)
 
     def sweep(self) -> dict:
         return {**self.cascade.sweep(), "namespace": NAMESPACE}
+
+
+def doc_text(p: dict) -> str:
+    """What a chunk is ranked on: job, its index terms (twice), problem and text."""
+    idx = p.get("index", {})
+    terms = " ".join(idx.get("category", []) + idx.get("exceptions", []) + idx.get("spec", [])
+                     + idx.get("libraries", []))
+    return f"{p['job']} {terms} {terms} {p['problem']} {p['text']}"
 
 
 def fit(out: dict) -> dict:

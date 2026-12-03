@@ -70,6 +70,10 @@ def sweep():
         import solution_memory
         result["solutions"] = solution_memory.Memory(
             lookup_cache.HttpStore(cache_helper, solution_memory.NAMESPACE), cold).sweep()
+        # gan-retrieval (retrieval_index.py, find_spec/find_note/docs chunks): the same window and cold save.
+        import retrieval_index
+        result["retrieval"] = retrieval_index.Index(
+            lookup_cache.HttpStore(cache_helper, retrieval_index.NAMESPACE), cold).sweep()
     except (OSError, ValueError, KeyError) as error:
         print(f"gan-lookup sweep skipped: {error}", file=sys.stderr)
         return None

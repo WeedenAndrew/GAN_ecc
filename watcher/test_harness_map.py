@@ -74,7 +74,8 @@ def test_reader_has_no_write_tool():
                                                        "skills", "skill", "lookup_stats",
                                                        "cold_index", "cold_get",
                                                        "find_solution",
-                                                       "journal_index", "journal"}  # read-only (2026-12-01)
+                                                       "journal_index", "journal",  # read-only (2026-12-01)
+                                                       "spec_index", "find_spec", "spec", "find_note"}  # 2026-12-02
 
 
 def test_snapshot_is_cache_compatible():

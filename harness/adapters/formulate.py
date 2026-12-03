@@ -80,7 +80,7 @@ def bundle(raw):
     return files
 
 
-NO_DOCS = {"provider": "none", "sources": [], "text": "",
+NO_DOCS = {"provider": "none", "sources": [], "text": "", "cache": "off",
            "skipped": [{"provider": "docs_provider", "reason": "not requested (--no-docs or a direct call)"}]}
 
 
@@ -88,6 +88,7 @@ def recorded(probe_json, docs):
     """The writer's probe.json with the docs provider recorded by tooling (not by the writer)."""
     value = json.loads(probe_json)
     value["docs_provider"] = {k: docs[k] for k in ("provider", "sources", "skipped")}
+    value["docs_provider"]["cache"] = docs.get("cache", "off")
     return json.dumps(value, indent=2) + "\n"
 
 

@@ -67,6 +67,10 @@ def important(tool, args):
     Everything else is a page disk rebuilds exactly: pointer only."""
     if tool in ("harness", "skills", "pins", "lookup_stats", "pickup_rotate", "save_solution"):
         return True
+    # gan-retrieval (retrieval_index.py): fetched docs chunks (docs:<language>) need the network to rebuild,
+    # so they keep their value; spec and note chunks are rebuilt from disk, so they are pointers.
+    if tool == "docs" or tool.startswith("docs:"):
+        return True
     return tool == "harness_section" and isinstance(args, dict) and args.get("name") == "files"
 
 
@@ -98,6 +102,8 @@ def pointer_path(tool, args, payload):
         return f"harness/symbol_map.py#{args.get('repo', '')}"
     if tool == "journal":
         return f"journal:{args.get('path', '')}"
+    if tool in ("spec", "note") and isinstance(payload, dict) and payload.get("source"):
+        return f"gan-retrieval {tool}:{payload['source']}"   # harness/specs/<source>, or the journal note
     return tool
 
 
