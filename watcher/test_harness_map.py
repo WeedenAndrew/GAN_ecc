@@ -27,6 +27,29 @@ def plain(result):
     return {k: v for k, v in result.items() if k not in ("sha", "tier")}
 
 
+def test_symbols_current_checks_manifest_hashes_with_no_chunk_get(tmp_path, monkeypatch):
+    source = tmp_path / "a.py"
+    source.write_text("def first(): pass\n")
+    route = "values/" + reader.cache_helper.b64("fixture")
+    record = {
+        "format": 2, "root": str(tmp_path), "files_sha256": {"a.py": reader.file_sha(source)},
+        "chunk_manifest": {"format": 1, "chunks": ["a" * 64]},
+    }
+    calls = []
+
+    def request(method, namespace, suffix):
+        calls.append((method, namespace, suffix))
+        assert (method, namespace, suffix) == ("GET", "gan-symbols", route), "Freshness reads only the owner"
+        return {"value": {"v": record}}
+
+    monkeypatch.setattr(reader.symbol_map, "repo_folder", lambda repo: tmp_path)
+    monkeypatch.setattr(reader.cache_helper, "request", request)
+    assert reader.symbols_current("fixture"), "Matching file hashes make the index current"
+    source.write_text("def second(): pass\n")
+    assert not reader.symbols_current("fixture"), "Changed file bytes invalidate the index"
+    assert calls == [("GET", "gan-symbols", route)] * 2, "Each check fetches the owner exactly once"
+
+
 def test_missing_and_old_cache_build_every_field(monkeypatch):
     old = maps.snapshot(reader.SOURCES)
     for cached in (None, {"value": {"v": old}}):

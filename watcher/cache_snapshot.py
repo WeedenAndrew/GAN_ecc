@@ -41,6 +41,7 @@ sys.path.insert(0, str(ROOT.parent / "custom_Database" / "tools"))
 import cache_helper  # noqa: E402
 sys.path.insert(0, str(WATCHER))
 import lookup_cache  # noqa: E402
+from chunk_store import CHUNK_PATH  # noqa: E402
 
 OUT = WATCHER / "state" / "cache-snapshot"
 TRASH = ROOT / "_to_delete" / "cache-snapshot"
@@ -167,11 +168,14 @@ def read_namespace(helper, namespace, now):
         entry = {"key": key, "kind": kind, "sha256": hashlib.sha256(body).hexdigest(), "size": len(body)}
         if holds_credential(value):
             entry["withheld"] = "a string in this value looks like a credential"
-        elif namespace == SYMBOLS and len(body) > SYMBOL_MAX:
+        # Andrew 2026-12-02 (Grill-Me chunk-manifest): "a"
+        # The 4,194,304-byte gateway cap moved symbol bodies to chunk keys.
+        elif namespace == SYMBOLS and (CHUNK_PATH in key or len(body) > SYMBOL_MAX):
             inner = value.get("v", value) if isinstance(value, dict) else {}
+            reason = "symbol chunk" if CHUNK_PATH in key else "body over 200 KB"
             entry["pointer"] = {"namespace": namespace, "key": key,
                                 "root": inner.get("root") if isinstance(inner, dict) else None,
-                                "reason": "body over 200 KB: read it from the cache"}
+                                "reason": reason + ": read it from the cache"}
         else:
             entry["value"] = value
         last, expires = times(helper, namespace, key, value, now)
@@ -347,16 +351,15 @@ def locked(out):
     out.mkdir(parents=True, exist_ok=True)
     fd = os.open(out / ".lock", os.O_RDWR | os.O_CREAT)
     try:
-        if os.name == "nt":
-            import msvcrt
+        def acquire():
+            if os.name == "nt":
+                import msvcrt
 
-            def acquire():
                 os.lseek(fd, 0, os.SEEK_SET)
                 msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
+            else:
+                import fcntl
 
-            def acquire():
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         end = time.monotonic() + LOCK_WAIT
         while True:

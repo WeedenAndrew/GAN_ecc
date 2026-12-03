@@ -222,12 +222,12 @@ def symbols_fingerprint(repo):
 def symbols_current(repo):
     """Store a symbols answer only if the index covers exactly the current files and bytes."""
     try:
-        index = symbol_map.cached(repo)
+        index = symbol_map.cached_metadata(repo)
         root, paths = symbol_sources(repo)
         if not index or index.get("root") != str(root):
             return False
         current = {p.relative_to(root).as_posix(): file_sha(p) for p in paths}
-        return current == {f: row.get("sha256") for f, row in index["files"].items()}
+        return current == index["files_sha256"]
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return False
 

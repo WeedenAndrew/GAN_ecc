@@ -199,6 +199,15 @@ def write_stats_file(cascade, path, force=False):
 JSON_VALUE = "gan.lookup/json+gzip+base64/v1"
 
 
+def encode_json_value(value):
+    raw = json.dumps(value, allow_nan=False).encode("utf-8")
+    return {JSON_VALUE: base64.b64encode(gzip.compress(raw, mtime=0)).decode("ascii")}
+
+
+def decode_json_value(value):
+    return json.loads(gzip.decompress(base64.b64decode(value[JSON_VALUE])))
+
+
 def has_null(value):
     if isinstance(value, dict):
         value = value.values()
@@ -218,15 +227,14 @@ class HttpStore:
         response = self.helper.request("GET", self.namespace, "values/" + self.helper.b64(key))
         value = response.get("value", {}).get("v") if response else None
         if isinstance(value, dict) and value.keys() == {JSON_VALUE}:
-            value = json.loads(gzip.decompress(base64.b64decode(value[JSON_VALUE])))
+            value = decode_json_value(value)
         return value
 
     def put(self, key, value, ttl):
         # The service rejects JSON null even inside containers. Use the cold store's
         # gzip+base64 representation for these values and reserve the envelope shape.
         if has_null(value) or (isinstance(value, dict) and value.keys() == {JSON_VALUE}):
-            raw = json.dumps(value, allow_nan=False).encode("utf-8")
-            value = {JSON_VALUE: base64.b64encode(gzip.compress(raw, mtime=0)).decode("ascii")}
+            value = encode_json_value(value)
         self.helper.put(self.namespace, key, value, ttl=ttl)
 
     def delete(self, key):

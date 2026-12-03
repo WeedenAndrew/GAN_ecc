@@ -1,5 +1,6 @@
 """Planning-only symbol snapshots. No run-loop imports and no repo writes."""
 import ast
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -14,9 +15,31 @@ os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
 
 ROOT = Path(__file__).resolve().parents[1]
 NAMESPACE = "gan-symbols"
-FORMAT = 1
+FORMAT = 2
+# Andrew 2026-12-02 (Grill-Me chunk-manifest): "a"
+# The gateway caps HTTP bodies at 4,194,304 bytes. This is the plain JSON
+# packing target; the store checks the compressed HTTP body separately.
+CHUNK_MAX_BYTES = 4 * 1024 * 1024
 sys.path.insert(0, str(ROOT.parent / "custom_Database" / "tools"))
 import cache_helper
+sys.path.insert(0, str(ROOT / "watcher"))
+import chunk_store
+
+STORE = chunk_store.ChunkStore(cache_helper, NAMESPACE)
+
+
+# 2026-12-02 (Andrew: "finalize it all"): a 4.06 s cache ping left little
+# headroom for reading the index. Use the snapshot's 30 s budget for both calls.
+@contextmanager
+def cache_timeout():
+    token = None
+    if hasattr(cache_helper, "CALL_TIMEOUT") and "CACHE_TIMEOUT" not in os.environ:
+        token = cache_helper.CALL_TIMEOUT.set(30.0)
+    try:
+        yield
+    finally:
+        if token is not None:
+            cache_helper.CALL_TIMEOUT.reset(token)
 
 
 def repo_folder(repo):
@@ -32,24 +55,47 @@ def repo_folder(repo):
     return matches[0]
 
 
+def _cached_record(repo):
+    record = STORE.record(repo)
+    version = record.get("format") if isinstance(record, dict) else None
+    return record if type(version) is int and version == FORMAT else None
+
+
+def cached_metadata(repo):
+    """Read the current index's file hashes without downloading its chunks."""
+    with cache_timeout():
+        record = _cached_record(repo)
+        if record is not None:
+            STORE.manifest(repo, record)
+        return record
+
+
 def cached(repo):
-    response = cache_helper.request("GET", NAMESPACE, "values/" + cache_helper.b64(repo))
-    value = response.get("value", {}).get("v") if response else None
-    return value if isinstance(value, dict) and value.get("format") == FORMAT else None
+    with cache_timeout():
+        record = _cached_record(repo)
+        if record is None:
+            return None
+        files = STORE.read(repo, record)
+    value = dict(record, files=files)
+    del value[chunk_store.MANIFEST_FIELD]
+    value.pop("files_sha256", None)
+    return value
 
 
 def source_paths(root, language):
     """Adapter source policy, additionally pruning runtime artifacts and hidden envs."""
     from adapters.python.index import SKIP, source_name
+    excluded = SKIP | {"run", "integration_test", "_to_delete", "_reference"}
     for folder, dirs, names in os.walk(root, followlinks=False):
-        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in
-                         SKIP | {"run", "integration_test", "_to_delete"})
+        folder = Path(folder)
+        excluded_here = excluded | {"drills"} if folder == root / "harness" else excluded
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in excluded_here)
         for name in dirs + names:
-            path = Path(folder) / name
+            path = folder / name
             if path.is_symlink() or path.is_junction():
                 raise ValueError("symbol index refuses links: " + str(path))
         for name in sorted(names):
-            path = Path(folder) / name
+            path = folder / name
             rel = path.relative_to(root)
             if ((language == "python" and source_name(rel)) or
                     (language == "dart" and name.endswith(".dart") and not name.endswith("_test.dart"))):
@@ -225,7 +271,10 @@ def refresh(repo):
     value = adapters.load(language).call("seams", project=str(root), symbol_map=True, previous=previous)
     value.update(format=FORMAT, repo=repo, root=str(root), language=language,
                  at=datetime.now(timezone.utc).isoformat())
-    cache_helper.put(NAMESPACE, repo, value)
+    files = value.pop("files")
+    value["files_sha256"] = {path: row["sha256"] for path, row in files.items()}
+    with cache_timeout():
+        STORE.publish(repo, files, CHUNK_MAX_BYTES, value)
     return {k: value[k] for k in ("repo", "language", "counts", "reindexed_files", "deleted_files")}
 
 
@@ -287,6 +336,9 @@ def main():
         else:
             raise ValueError("symbols-index needs filter: <an allowed target repo folder name>")
         return 0
+    except chunk_store.CacheRefusal as error:
+        print(str(error), file=sys.stderr)
+        return 2
     except (OSError, ValueError, RuntimeError) as error:
         print("REFUSED: " + str(error), file=sys.stderr)
         return 2

@@ -248,6 +248,23 @@ def test_a_large_symbols_body_keeps_a_pointer_only(run, fake):
     assert index["namespaces"]["gan-symbols"]["pointers"] == 1
 
 
+def test_symbol_chunks_are_pointers_even_when_small(run, fake):
+    digest = "a" * 64
+    key = "fixture/chunks/" + digest
+    chunk = {"v": lookup_cache.encode_json_value('{"a.py":{}}'), "cost": {}}
+    record = {"format": 2, "chunk_manifest": {"format": 1, "chunks": [digest]}}
+    fake.set("gan-symbols", "fixture", {"v": record, "cost": {}})
+    fake.set("gan-symbols", key, chunk)
+    index = run()
+    manifest, pointer = lines(run.out, "gan-symbols")
+    assert manifest["value"]["v"] == record, "Keep the owner manifest available in the snapshot"
+    assert "value" not in pointer and pointer["pointer"]["key"] == key, "Even a tiny chunk is pointer-only"
+    assert pointer["size"] == len(cs.canonical(chunk)) and pointer["size"] < cs.SYMBOL_MAX, (
+        "The pointer reports the stored body's size"
+    )
+    assert index["namespaces"]["gan-symbols"]["pointers"] == 1, "Count the chunk pointer in the namespace"
+
+
 def test_the_size_guard_drops_the_largest_namespace_first(run, fake, monkeypatch):
     fake.set("gan-pins", "spec", {"v": "y" * 5000, "cost": {}})
     monkeypatch.setattr(cs, "TOTAL_MAX", 2000)

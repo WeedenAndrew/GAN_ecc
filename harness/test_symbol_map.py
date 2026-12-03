@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+from types import SimpleNamespace
 
 import pytest
 import symbol_map as maps
@@ -29,6 +30,27 @@ def test_symbol_map_prunes_nested_trash_before_checking_links(tmp_path):
 
     value = maps.python_map(tmp_path, {})
     assert set(value["files"]) == {"src/visible.py"}, "Trash files and links stay out of the map"
+
+
+def test_symbol_map_prunes_reference_and_harness_drill_sources(tmp_path):
+    for relative in ("_reference", "harness/drills", "src/drills"):
+        (tmp_path / relative).mkdir(parents=True)
+    (tmp_path / "_reference/invalid-import.py").write_text("def vendored(): pass\n")
+    (tmp_path / "harness/drills/broken.py").write_text("    unexpected_indent()\n")
+    (tmp_path / "src/drills/visible.py").write_text("def visible(): pass\n")
+
+    value = maps.python_map(tmp_path, {})
+    assert set(value["files"]) == {"src/drills/visible.py"}, "Only harness drills are pruned"
+
+
+def test_symbol_map_refuses_bad_python_in_other_drills(tmp_path):
+    source = tmp_path / "src/drills"
+    source.mkdir(parents=True)
+    (source / "broken.py").write_text("    unexpected_indent()\n")
+
+    with pytest.raises(IndentationError) as error:
+        maps.python_map(tmp_path, {})
+    assert error.value.filename == "src/drills/broken.py", "Walked source still refuses parse errors"
 
 
 def test_symbol_map_refuses_links_in_source(tmp_path):
@@ -104,6 +126,82 @@ def test_reader_miss_down_and_invalid_repo_never_indexes(tmp_path, monkeypatch):
         with pytest.raises(ValueError):
             maps.refresh(repo)
     assert calls == ["GET"], "Invalid writer requests perform no cache access"
+
+
+@pytest.mark.parametrize(("configured", "expected"), [(None, 30.0), ("12", None)])
+def test_refresh_uses_snapshot_timeout_unless_configured(tmp_path, monkeypatch, configured, expected):
+    import adapters
+
+    if configured is None:
+        monkeypatch.delenv("CACHE_TIMEOUT", raising=False)
+    else:
+        monkeypatch.setenv("CACHE_TIMEOUT", configured)
+    monkeypatch.setattr(maps, "repo_folder", lambda repo: tmp_path)
+    observed = []
+
+    def request(method, namespace, route, body=None):
+        timeout = maps.cache_helper.CALL_TIMEOUT.get()
+        if method == "GET" and route.startswith("keys?prefix="):
+            observed.append(("prune", timeout))
+            return {"keys": []}
+        assert route.startswith("values/"), "Index access uses the cache's value route"
+        observed.append(("read" if method == "GET" else "write", timeout))
+
+    def index(*args, **kwargs):
+        observed.append(("index", maps.cache_helper.CALL_TIMEOUT.get()))
+        return maps.result({}, {}, [])
+
+    monkeypatch.setattr(adapters, "load", lambda language: SimpleNamespace(call=index))
+    monkeypatch.setattr(maps.cache_helper, "request", request)
+
+    maps.refresh("fixture")
+
+    assert observed == [("read", expected), ("index", None), ("write", expected), ("prune", expected)], (
+        "Only cache requests use the longer default and the environment override takes precedence"
+    )
+    assert maps.cache_helper.CALL_TIMEOUT.get() is None, "The cache timeout is restored after refresh"
+
+
+def test_refresh_replaces_format_one_and_cached_reassembles_the_files(tmp_path, monkeypatch):
+    import adapters
+
+    owner = "values/" + maps.cache_helper.b64("fixture")
+    values = {owner: {"v": {"format": 1, "files": {"obsolete.py": {}}}}}
+    files = {name: {"sha256": name, "symbols": [], "edges": []} for name in ("a.py", "b.py")}
+    reads = []
+
+    def request(method, namespace, route, body=None):
+        assert namespace == maps.NAMESPACE, "Symbol index uses its own namespace"
+        if method == "PUT":
+            values[route] = body["value"]
+        elif route.startswith("keys?prefix="):
+            return {"keys": []}
+        else:
+            reads.append(route)
+            return {"value": values[route]}
+
+    def index(*args, previous, **kwargs):
+        assert previous == {}, "The old format must trigger a full reindex"
+        return maps.result(files, {}, list(files))
+
+    monkeypatch.setattr(maps, "repo_folder", lambda repo: tmp_path)
+    monkeypatch.setattr(maps.cache_helper, "request", request)
+    monkeypatch.setattr(maps, "CHUNK_MAX_BYTES", 70)
+    monkeypatch.setattr(adapters, "load", lambda language: SimpleNamespace(call=index))
+
+    assert maps.cached("fixture") is None, "The legacy index is absent to readers"
+    assert reads == [owner], "Legacy data needs only an owner lookup"
+    result = maps.refresh("fixture")
+    assert result["counts"]["reindexed"] == len(files), "Every file is reindexed"
+    record = values[owner]["v"]
+    assert len(record["chunk_manifest"]["chunks"]) == 2, "Each test file has its own chunk"
+    assert record["files_sha256"] == {name: name for name in files}, "The owner carries the freshness hashes"
+    assert "files" not in record and record["format"] == 2, "The owner stores only versioned metadata"
+    restored = maps.cached("fixture")
+    assert restored["files"] == files and restored["root"] == str(tmp_path), "Readers see the original symbol rows"
+    assert set(restored) == {
+        "files", "format", "repo", "root", "language", "at", "counts", "reindexed_files", "deleted_files",
+    }, "The reassembled view keeps its public shape"
 
 
 def test_dart_map_uses_analyzer_and_reuses_files(tmp_path, monkeypatch):
