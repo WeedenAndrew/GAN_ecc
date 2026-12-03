@@ -211,3 +211,78 @@ def test_real_setup_junit_and_compile_import(tmp_path):
     price.write_text("import missing_gan_fixture_dependency\n")
     errors = adapter.call("check", project=str(root), files=["src/pricing/price.py"])["errors"]
     assert errors[0]["code"] == "ModuleNotFoundError"
+
+
+@pytest.mark.parametrize("file", ["src/demo-gif/verify.py", "2run.py", "site-packages/tool.py"])
+def test_standalone_script_uses_the_project_relative_path(tmp_path, file):
+    root = source(tmp_path, {file: "def helper(): pass\ndef run(): helper()\n"})
+    adapter, _ = adapters._read(adapters.HERE / "python")
+    seed = {"file": file, "symbol": "run"}
+    records = adapter.call("index", project=str(root))["symbols"]
+    assert {r["module"] for r in records} == {file}, "script keys are full POSIX paths"
+    spans = adapter.call("slice", project=str(root), **seed)["spans"]
+    assert {(s["file"], s["symbol"]) for s in spans} == {
+        (file, "helper"), (file, "run")}, "same-file calls connect script declarations"
+    entries = adapter.call("seams", project=str(root), spans=[seed])["entries"]
+    assert {e["signature"] for e in entries} == {
+        "def helper()", "def run()"}, "script seams expose the usual signatures"
+
+
+def test_standalone_script_does_not_claim_a_package(tmp_path):
+    target = "src/pkg/verify.py"
+    script = "src/pkg/demo-gif/__init__.py"
+    index = Index(source(tmp_path, {
+        target: "def check(): pass\n",
+        script: "from ..verify import check\n"
+                "from pkg.verify import check as absolute\n"
+                "def relative_call(): check()\n"
+                "def absolute_call(): absolute()\n",
+    }))
+    assert index.modules == {"pkg.verify": target}, "scripts are absent from the module namespace"
+    assert index.exported(script + ".relative_call") is None, "a script key cannot resolve as an import"
+    assert {r["module"] for r in index.records() if r["file"] == target} == {
+        "pkg.verify"}, "identifier paths retain their dotted module names"
+    assert [(c["caller"], c["target_file"]) for c in index.calls] == [
+        ("absolute_call", target)], "only absolute imports resolve across files from a script"
+    assert [c["caller"] for c in index.unknown] == [
+        "relative_call"], "a standalone initializer has no relative import base"
+
+
+def test_standalone_scripts_leave_duplicate_module_refusals_intact(tmp_path):
+    root = source(tmp_path, {"pkg.py": "def first(): pass\n",
+                             "src/pkg/__init__.py": "def second(): pass\n"})
+    with pytest.raises(ValueError, match=r"^ambiguous Python module: pkg$"):
+        Index(root)
+
+
+def test_standalone_script_key_cannot_collide_with_a_module_name(tmp_path):
+    root = source(tmp_path, {"__init__.py": "def first(): pass\n",
+                             "__init__/py.py": "def second(): pass\n"})
+    with pytest.raises(ValueError, match=r"^ambiguous Python (module|script): __init__\.py$"):
+        Index(root)
+
+
+def test_standalone_script_parse_error_still_refuses_indexing(tmp_path):
+    root = source(tmp_path, {"bad-dir/verify.py": "def bad(:\n"})
+    with pytest.raises(SyntaxError) as exc:
+        Index(root)
+    assert exc.value.filename == "bad-dir/verify.py", "a script still has to parse"
+
+
+def test_script_check_compiles_without_importing(tmp_path, monkeypatch):
+    import sys
+    from adapters.python import command
+
+    script = "site-packages/check.py"
+    module = "src/pkg/__init__.py"
+    root = source(tmp_path, {script: "raise RuntimeError('script executed')\n",
+                             module: "import missing_gan_fixture_dependency\n"})
+    (root / ".venv").mkdir()
+    monkeypatch.setattr(command, "runner", lambda _: sys.executable)
+    errors = command.check(root, [script, module])["errors"]
+    assert [(e["file"], e["code"]) for e in errors] == [
+        (module, "ModuleNotFoundError")], "check imports modules and only compiles scripts"
+    (root / script).write_text("def bad(:\n", encoding="utf-8")
+    errors = command.check(root, [script])["errors"]
+    assert [(e["file"], e["code"]) for e in errors] == [
+        (script, "SyntaxError")], "check reports syntax errors in standalone scripts"

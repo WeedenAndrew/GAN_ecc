@@ -140,10 +140,12 @@ compile and test a project. Five are admitted.
 | language | toolchain in `adapter.toml` | grader | signed hash | how it was admitted |
 |---|---|---|---|---|
 | [Dart](harness/adapters/dart/adapter.toml) | `dart` `>=3.5.0 <4.0.0` | `dart_grade.py` | `b73d4b3e` | grandfathered |
-| [Python](harness/adapters/python/adapter.toml) | `python` `>=3.11` | pytest | `fa25e7ab` | grandfathered |
+| [Python](harness/adapters/python/adapter.toml) | `python` `>=3.11` | pytest | `c5e3007b` | re-signed 2026-12-02 after the standalone-script rule (unit suites, 149/149 drills) |
 | [TypeScript](harness/adapters/typescript/adapter.toml) | none declared (the adapter runs Node and the TypeScript compiler) | `adapter_grade.py` | `ddaae135` | trial PROVEN, then signed |
 | [Rust](harness/adapters/rust/adapter.toml) | none declared (the adapter runs Cargo) | `adapter_grade.py` | `a40f83c1` | trial PROVEN, then signed |
 | [C#](harness/adapters/csharp/adapter.toml) | `dotnet` `10.0`, inside `gan-lab` | `adapter_grade.py` | `b6bbc543` | trial PROVEN, then signed |
+
+A source file whose path is not a legal module name is indexed as a standalone script keyed by its path (see [harness/adapters/README.md](harness/adapters/README.md)).
 
 The hashes are the first 8 hex digits in
 [approved-adapters.txt](harness/adapters/approved-adapters.txt).

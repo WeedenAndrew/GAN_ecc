@@ -13,6 +13,14 @@ Paths in project are absolute. Source file paths are relative to project;
 spans have file, symbol, first and last (inclusive, baseline, 1-based).
 The shared gate, cache validation, ratchet and blame classifier retain authority.
 
+Every adapter follows the same source indexing rule. A source file whose path
+maps to a legal module or import name keeps exactly its existing name. A path
+with a non-identifier folder or file name is indexed as a standalone script
+keyed by its root-relative POSIX path. The name alone never causes a refusal.
+A script key identifies the file for indexing and is never used as an import
+name. Two files that would get the same key are refused as ambiguous. Existing
+refusals for links, parse errors and duplicate modules still apply.
+
 | Job | Request fields beyond project | Response |
 | --- | --- | --- |
 | detect | none | detected: boolean (a missing project returns false) |

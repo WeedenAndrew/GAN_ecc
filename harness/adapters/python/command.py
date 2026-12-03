@@ -100,16 +100,14 @@ CHECK = """
 import contextlib, importlib, io, json, pathlib, py_compile, sys
 root = pathlib.Path.cwd()
 errors = []
-for name in json.loads(sys.argv[1]):
+for name, import_name in json.loads(sys.argv[1]):
     try:
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             py_compile.compile(name, cfile=str(root / '.venv' / 'gan-check.pyc'), doraise=True)
-            parts = list(pathlib.Path(name).with_suffix('').parts)
-            if len(parts) > 1 and parts[0] == 'src': parts.pop(0)
-            if parts[-1] == '__init__': parts.pop()
-            module = importlib.import_module('.'.join(parts))
-            if pathlib.Path(getattr(module, '__file__', '')).resolve() != (root / name).resolve():
-                raise ImportError('touched module resolved to another source file')
+            if import_name is not None:
+                module = importlib.import_module(import_name)
+                if pathlib.Path(getattr(module, '__file__', '')).resolve() != (root / name).resolve():
+                    raise ImportError('touched module resolved to another source file')
     except BaseException as exc:
         cause = getattr(exc, 'exc_value', exc)
         errors.append(dict(file=name, line=getattr(cause, 'lineno', None) or 1,
@@ -121,8 +119,8 @@ print(json.dumps(errors))
 def check(root, names):
     for name in names:
         path_in(root, name)
-        module_name(name)
-    result = run([runner(root), "-B", "-c", CHECK, json.dumps(names)], root)
+    sources = [(name, module_name(name)) for name in names]
+    result = run([runner(root), "-B", "-c", CHECK, json.dumps(sources)], root)
     if result.returncode:
         raise RuntimeError("Python compile/import check did not finish")
     errors = []

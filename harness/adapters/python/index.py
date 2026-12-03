@@ -32,13 +32,15 @@ def source_files(root):
 
 
 def module_name(name):
+    """Return the existing dotted import name, or None for a standalone script."""
     parts = Path(name).with_suffix("").parts
     if len(parts) > 1 and parts[0] == "src":
         parts = parts[1:]
-    if parts[-1] == "__init__":
+    if parts and parts[-1] == "__init__":
         parts = parts[:-1]
+    # Andrew 2026-12-02: "lets apply 3 universally ..."
     if not parts or not all(p.isidentifier() for p in parts):
-        raise ValueError("source has no unambiguous import name: " + name)
+        return None
     return ".".join(parts)
 
 
@@ -95,18 +97,23 @@ class Index:
         self.calls, self.unknown, self.edges = [], [], {}
         self.trees = {}
         paths = source_files(self.root) if trees is None else [self.root / name for name in sorted(trees)]
+        source_keys = set()
         for path in paths:
             name = path.relative_to(self.root).as_posix()
             module = module_name(name)
-            if module in self.modules:
-                raise ValueError("ambiguous Python module: " + module)
-            self.modules[module] = name
+            key = module or name
+            if key in source_keys:
+                kind = "module" if module is not None else "script"
+                raise ValueError(f"ambiguous Python {kind}: {key}")
+            source_keys.add(key)
+            if module is not None:
+                self.modules[module] = name
             self.trees[name] = (trees[name] if trees is not None else
                                 ast.parse(path.read_text(encoding="utf-8-sig"), filename=name))
-        for module, name in self.modules.items():
+        for name, tree in self.trees.items():
             scope = (name, "")
             self.parents[scope], self.bindings[scope], self.kinds[scope] = None, {}, "module"
-            self._walk(self.trees[name], scope, module)
+            self._walk(tree, scope, module_name(name))
         for key, node in self.nodes.items():
             self.edges[key] = set()
         for name, tree in self.trees.items():
@@ -161,7 +168,8 @@ class Index:
                 raise ValueError("ambiguous declaration: " + str(key))
             self.nodes[key] = node
             self.node_symbols[id(node)] = symbol
-            self.canonical[module + "." + symbol] = key
+            if module is not None:
+                self.canonical[module + "." + symbol] = key
             self._bind(scope, node.name, ("decl", key))
             self.parents[key], self.bindings[key] = scope, {}
             self.kinds[key] = "class" if isinstance(node, ast.ClassDef) else "function"
@@ -189,7 +197,10 @@ class Index:
                            ("import", alias.name if alias.asname else alias.name.split(".")[0]))
         if isinstance(node, ast.ImportFrom):
             prefix = node.module or ""
-            if node.level:
+            if node.level and module is None:
+                # Standalone scripts have no package for a relative import.
+                prefix = ""
+            elif node.level:
                 package = module.split(".")
                 if Path(scope[0]).stem != "__init__":
                     package = package[:-1]
@@ -323,4 +334,4 @@ class Index:
 
     def records(self):
         return [{**self.span(k), "signature": signature(self.nodes[k]),
-                 "module": module_name(k[0])} for k in sorted(self.nodes)]
+                 "module": module_name(k[0]) or k[0]} for k in sorted(self.nodes)]

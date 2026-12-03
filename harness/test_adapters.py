@@ -190,3 +190,42 @@ def test_edit_dialect_and_quest_use_contract(tmp_path, monkeypatch):
     assert "mutants" in seen, "edit Quest mutation generation must use the adapter"
     assert observed == [m["source"] for m in dart_mutate.mutants(source, mutation.DART_LIMIT)]
     assert result.planted == result.killed == len(observed) and not result.problem
+
+
+@pytest.mark.parametrize(("language", "file", "symbol", "source", "manifest", "config"), [
+    ("dart", "lib/hyphen-dir/script.dart", "value", "int value() => 1;\n",
+     "pubspec.yaml", "name: standalone_script_fixture\n"),
+    ("typescript", "src/hyphen-dir/script.ts", "value", "export function value(): number { return 1; }\n",
+     "tsconfig.json", '{"include": ["src/**/*.ts"]}'),
+    ("rust", "src/hyphen-dir/script.rs", "value", "pub fn value() -> u32 { 1 }\n",
+     "Cargo.toml", '[package]\nname = "standalone_script_fixture"\nversion = "0.1.0"\n'),
+    ("csharp", "src/hyphen-dir/Script.cs", "Value", "public class Script { public static int Value() { return 1; } }\n",
+     "Fixture.csproj", '<Project Sdk="Microsoft.NET.Sdk" />'),
+])
+def test_adapter_indexes_source_under_hyphenated_folder(
+        tmp_path, language, file, symbol, source, manifest, config):
+    if language == "dart" and not DART:
+        pytest.skip("Dart SDK required for adapter indexing")
+    if language == "typescript":
+        from adapters.typescript.command import DEFAULT_TS_SOURCE
+
+        compiler = Path(os.environ.get("GAN_TYPESCRIPT_SOURCE") or DEFAULT_TS_SOURCE)
+        if not shutil.which("node") or not (compiler / "package.json").is_file():
+            pytest.skip("Node and a local TypeScript compiler required for adapter indexing")
+        modules = tmp_path / "node_modules"
+        modules.mkdir()
+        if os.name == "nt":
+            from _winapi import CreateJunction
+
+            CreateJunction(str(compiler.resolve()), str(modules / "typescript"))
+        else:
+            (modules / "typescript").symlink_to(compiler.resolve(), target_is_directory=True)
+    (tmp_path / manifest).write_text(config, encoding="utf-8")
+    path = tmp_path / file
+    path.parent.mkdir(parents=True)
+    path.write_text(source, encoding="utf-8")
+
+    spans = adapters.load(language).call("slice", project=str(tmp_path), file=file,
+                                         symbol=symbol, rings=0)["spans"]
+    assert [(s["file"], s["symbol"]) for s in spans] == [
+        (file, symbol)], "the index retains the hyphenated source path"
