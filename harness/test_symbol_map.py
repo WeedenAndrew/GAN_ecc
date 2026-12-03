@@ -4,6 +4,8 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -71,7 +73,8 @@ def test_incremental_parse_and_deleted_bindings(tmp_path, monkeypatch):
         (project / folder).mkdir(exist_ok=True)
         (project / folder / "hidden.py").write_text("not valid Python !!!")
     first = maps.python_map(project, {})
-    assert first["counts"]["reindexed"] == 4
+    assert first["counts"]["reindexed"] == 5, "Configured test files are indexed alongside sources"
+    assert "tests/pricing_cases.py" in first["files"], "pytest python_files patterns apply"
     real_parse = ast.parse
     parsed = []
     def parse(*args, **kwargs):
@@ -83,12 +86,12 @@ def test_incremental_parse_and_deleted_bindings(tmp_path, monkeypatch):
     price.write_text(price.read_text().replace("value * 2", "value * 3"))
     second = maps.python_map(project, first)
     assert parsed == ["src/pricing/price.py"], "Only changed source is parsed"
-    assert second["counts"] == {"reindexed": 1, "reused": 3, "deleted": 0}
+    assert second["counts"] == {"reindexed": 1, "reused": 4, "deleted": 0}
     assert {"file": "src/pricing/cart.py", "name": "cart_total"} in maps.lookup(second, "price")["callers"]
     price.unlink()
     parsed.clear()
     third = maps.python_map(project, second)
-    assert not parsed and third["counts"] == {"reindexed": 0, "reused": 3, "deleted": 1}
+    assert not parsed and third["counts"] == {"reindexed": 0, "reused": 4, "deleted": 1}
     assert "unknown" in maps.lookup(third, "cart_total")["callees"]
 
 
@@ -228,3 +231,65 @@ def test_dart_map_uses_analyzer_and_reuses_files(tmp_path, monkeypatch):
     fourth = adapters.load("dart").call("seams", project=str(project), symbol_map=True, previous=third)
     assert fourth["counts"]["deleted"] == 1 and "lib/price.dart" not in fourth["files"]
     assert "unknown" in maps.lookup(fourth, "cartTotal")["callees"]
+
+
+@pytest.mark.parametrize("field", ["adapter_sha256", "resolver_version", "inventory_sha256"])
+def test_stale_python_owner_is_absent_and_reindexed(tmp_path, monkeypatch, field):
+    import adapters
+    (tmp_path / "source.py").write_text("def source(): pass\n", encoding="utf-8")
+    first = maps.python_map(tmp_path, {})
+    identity = dict(first["python_identity"], **{field: "previous"})
+    stale = {"repo": "fixture", "root": str(tmp_path), "format": maps.FORMAT,
+             "language": "python", "python_identity": identity}
+    monkeypatch.setattr(maps, "repo_folder", lambda _: tmp_path)
+    monkeypatch.setattr(maps.STORE, "record", lambda _: stale)
+
+    def unexpected_read(*args):
+        pytest.fail("A stale owner must be rejected before reading chunks")
+
+    monkeypatch.setattr(maps.STORE, "read", unexpected_read)
+    assert maps.cached("fixture") is None, "Each identity field invalidates a cached owner"
+
+    def index(*args, previous, **kwargs):
+        assert previous == {}, "The refresh must fully reindex after any identity change"
+        return maps.python_map(tmp_path, previous)
+
+    def publish(owner, files, max_bytes, metadata):
+        assert metadata["python_identity"] == first["python_identity"], "The owner carries all current identity fields"
+        assert set(files) == {"source.py"}, "The new generation contains freshly indexed source"
+
+    monkeypatch.setattr(adapters, "load", lambda _: SimpleNamespace(call=index))
+    monkeypatch.setattr(maps.STORE, "publish", publish)
+    assert maps.refresh("fixture")["counts"]["reindexed"] == 1, "Refresh rebuilds the generation"
+
+
+def test_lookup_shows_file_only_import_for_change_with_no_declaration(tmp_path):
+    (tmp_path / "values.py").write_text("VALUE = 1\n", encoding="utf-8")
+    (tmp_path / "consumer.py").write_text("from values import VALUE\n", encoding="utf-8")
+    result = maps.lookup(maps.python_map(tmp_path, {}),
+                         {"changes": [{"file": "values.py", "first": 1, "last": 1}]})
+    assert [edge["target"] for edge in result["edges"]] == [{"file": "values.py"}], "File-level targets surface in lookup"
+
+
+def test_manifest_edit_reindexes_without_changing_printed_adapter_hash(tmp_path):
+    (tmp_path / "source.py").write_text("import helper\n", encoding="utf-8")
+    (tmp_path / "helper.py").write_text("pass\n", encoding="utf-8")
+    manifest = tmp_path / "python_launch_profiles.toml"
+    manifest.write_text("# Launch inventory\n", encoding="utf-8")
+    command = [sys.executable, "-B", "watcher/approve_adapter.py", "python"]
+    output = subprocess.check_output(command, cwd=maps.ROOT, text=True)
+    first = maps.python_map(tmp_path, {})
+    reused = maps.python_map(tmp_path, first)
+    assert reused["counts"]["reindexed"] == 0, "An unchanged manifest allows reuse"
+
+    manifest.write_text('[[launch]]\nscripts=["source.py"]\n', encoding="utf-8")
+    updated = maps.python_map(tmp_path, first)
+    before, after = first["python_identity"], updated["python_identity"]
+    assert after["inventory_sha256"] != before["inventory_sha256"], "Manifest edits update the cache identity"
+    assert after["resolver_version"] == before["resolver_version"], "The resolver version is stable across manifest edits"
+    assert after["adapter_sha256"] == before["adapter_sha256"], "Project data leaves the adapter identity stable"
+    assert f'sha256: {after["adapter_sha256"]}' in output.splitlines(), "The owner identifies the printed adapter hash"
+    assert subprocess.check_output(command, cwd=maps.ROOT, text=True) == output, "The hash print is identical after the edit"
+    assert updated["counts"]["reindexed"] == 2, "A changed manifest forces a full reindex"
+    edge = updated["files"]["source.py"]["edges"][0]
+    assert edge["profiles"] == ["script:.,<stdlib>"], "Reindexing applies the new launch"

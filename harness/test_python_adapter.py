@@ -286,3 +286,142 @@ def test_script_check_compiles_without_importing(tmp_path, monkeypatch):
     errors = command.check(root, [script])["errors"]
     assert [(e["file"], e["code"]) for e in errors] == [
         (script, "SyntaxError")], "check reports syntax errors in standalone scripts"
+
+
+def planning_map(root):
+    adapter, _ = adapters._read(adapters.HERE / "python")
+    return adapter.call("seams", project=str(root), symbol_map=True)["files"]
+
+
+def import_rows(files, name):
+    return {edge["name"]: edge for edge in files[name]["edges"] if edge["kind"] == "import"}
+
+
+def test_script_profile_follows_entry_and_local_stdlib_shadow(tmp_path):
+    root = source(tmp_path, {
+        "python_launch_profiles.toml": '[[launch]]\nscripts=["script-tools/cli.py"]\n',
+        "script-tools/cli.py": "from universal import H\nimport research_gate\nimport fractions\nimport decimal\n"
+                               "try:\n    import optional\nexcept ImportError:\n    import alternate\n",
+        "script-tools/universal.py": "H = 1\nimport research_gate\n",
+        "script-tools/research_gate.py": "def check(): pass\n",
+        "script-tools/fractions.py": "pass\n",
+        "other/observer.py": "import missing\n",
+    })
+    rows = planning_map(root)
+    edges = import_rows(rows, "script-tools/cli.py")
+    for name, file in (("H", "universal"), ("research_gate", "research_gate"), ("fractions", "fractions")):
+        edge = edges[name]
+        assert edge["target"] == {"file": f"script-tools/{file}.py"}, "An import can resolve without a declaration"
+        assert edge["status"] == "resolved" and edge["profiles"] == ["script:script-tools,<stdlib>"], (
+            "The script directory is first, including ahead of a source stdlib module")
+    assert edges["decimal"]["status"] == "unknown" and edges["decimal"]["target"] == "unknown", (
+        "A standard-library module without a local shadow has no project edge")
+    assert all(edges[name]["conditional"] for name in ("optional", "alternate")), "Try and handler imports are conditional"
+    inherited = import_rows(rows, "script-tools/universal.py")["research_gate"]
+    assert inherited["profiles"] == edges["H"]["profiles"], "An imported module inherits the entry profile"
+    fallback = import_rows(rows, "other/observer.py")["missing"]
+    assert fallback["profiles"] == ["fallback:other,.,<stdlib>"], "Unreached code has an explicit fallback"
+
+
+def test_package_module_and_relative_imports(tmp_path):
+    root = source(tmp_path, {
+        "python_launch_profiles.toml": '[[launch]]\nmodule="pkg.entry"\ncwd="."\n',
+        "pkg/__init__.py": "from .leaf import member as public\n__all__ = ['public']\n",
+        "pkg/entry.py": "import pkg.leaf\nfrom .leaf import member\nfrom pkg import public\nfrom pkg import *\n",
+        "pkg/leaf.py": "def member(): pass\n",
+    })
+    edges = import_rows(planning_map(root), "pkg/entry.py")
+    assert edges["pkg.leaf"]["target"] == {"file": "pkg/leaf.py"}, "A dotted import targets the whole module"
+    assert edges["member"]["target"] == {"file": "pkg/leaf.py", "name": "member"}, "Relative imports retain declarations"
+    assert edges["public"]["target"] == edges["*"]["target"] == {"file": "pkg/__init__.py"}, (
+        "Re-exports and stars retain the package file")
+    assert all(edge["profiles"] == ["module:.,<stdlib>"] for edge in edges.values()), "The package base leads a module launch"
+
+
+def test_disagreement_keeps_both_ordered_candidates(tmp_path):
+    root = source(tmp_path, {
+        "python_launch_profiles.toml": '[[launch]]\nscripts=["one/main.py"]\n'
+                                        'pythonpath=["shared"]\n[[launch]]\nscripts=["two/main.py"]\npythonpath=["shared"]\n',
+        "one/main.py": "import bridge\n", "two/main.py": "import bridge\n",
+        "one/choice.py": "pass\n", "two/choice.py": "pass\n",
+        "shared/bridge.py": "import choice\n",
+    })
+    edge = import_rows(planning_map(root), "shared/bridge.py")["choice"]
+    assert edge["status"] == "ambiguous" and edge["target"] == "unknown", "Disagreement has no confirmed target"
+    assert edge["candidates"] == [
+        {"target": {"file": "one/choice.py"}, "profiles": ["script:one,shared,<stdlib>"]},
+        {"target": {"file": "two/choice.py"}, "profiles": ["script:two,shared,<stdlib>"]},
+    ], "Both targets retain their profile provenance"
+
+
+@pytest.mark.parametrize(("mode", "status", "target"), [
+    ("prepend", "resolved", {"file": "test_area/feature.py"}),
+    ("append", "resolved", {"file": "test_area/feature.py"}),
+    ("importlib", "unknown", "unknown"),
+])
+def test_pytest_mode_controls_collection_import_path(tmp_path, mode, status, target):
+    root = source(tmp_path, {
+        "python_launch_profiles.toml": '[[pytest]]\ncwd="."\n',
+        "pytest.ini": f"[pytest]\naddopts=--import-mode={mode}\n",
+        "test_area/test_feature.py": "import feature\n",
+        "test_area/feature.py": "def feature(): pass\n",
+    })
+    edge = import_rows(planning_map(root), "test_area/test_feature.py")["feature"]
+    assert edge["status"] == status and edge["target"] == target, "The test folder is added only in path-based collection"
+    assert all(profile.startswith("pytest:") for profile in edge["profiles"]), "An indexed test keeps pytest provenance"
+
+
+def test_no_launch_manifest_uses_generic_fallback_profiles(tmp_path):
+    root = source(tmp_path, {
+        "tools/cli.py": "import helper\n",
+        "tools/helper.py": "pass\n",
+        "src/pkg/__init__.py": "import pkg.leaf\n",
+        "src/pkg/leaf.py": "pass\n",
+        "tests/test_feature.py": "import test_helper\n",
+        "tests/test_helper.py": "pass\n",
+    })
+    files = planning_map(root)
+    for importer, name, target, profile in (
+        ("tools/cli.py", "helper", "tools/helper.py", "fallback:tools,.,<stdlib>"),
+        ("src/pkg/__init__.py", "pkg.leaf", "src/pkg/leaf.py", "fallback:src,<stdlib>"),
+        ("tests/test_feature.py", "test_helper", "tests/test_helper.py", "fallback:tests,.,<stdlib>"),
+    ):
+        edge = import_rows(files, importer)[name]
+        assert edge["target"] == {"file": target}, "Generic import roots resolve local files"
+        assert edge["profiles"] == [profile], "Inferred path order is marked as fallback"
+
+
+def test_repeated_manifest_paths_preserve_profiles(tmp_path):
+    manifest = "python_launch_profiles.toml"
+    root = source(tmp_path, {
+        manifest: '[evidence]\nfiles=["tools/cli.py"]\n'
+                  '[[launch]]\nscripts=["tools/cli.py"]\npythonpath=["shared"]\n'
+                  '[[pytest]]\ncwd="."\npaths=["tests"]\npythonpath=["shared"]\n',
+        "tools/cli.py": "import helper\n",
+        "shared/helper.py": "pass\n",
+        "tests/test_feature.py": "import helper\n",
+    })
+    first = planning_map(root)
+    path = root / manifest
+    text = path.read_text(encoding="utf-8")
+    for name in ("tools/cli.py", "shared", "tests"):
+        text = text.replace(f'["{name}"]', f'["{name}", "{name}"]')
+    path.write_text(text, encoding="utf-8")
+    second = planning_map(root)
+    for importer in ("tools/cli.py", "tests/test_feature.py"):
+        assert import_rows(first, importer) == import_rows(second, importer), "Repeated paths leave import provenance intact"
+
+
+@pytest.mark.parametrize(("section", "field", "entry"), [
+    ("evidence", "files", '[evidence]\nfiles=["absent.py"]\n'),
+    ("launch", "scripts", '[[launch]]\nscripts=["absent.py"]\n'),
+    ("launch", "cwd", '[[launch]]\nmodule="module"\ncwd="absent.py"\n'),
+    ("launch", "pythonpath", '[[launch]]\nscripts=["present.py"]\npythonpath=["absent.py"]\n'),
+    ("pytest", "cwd", '[[pytest]]\ncwd="absent.py"\n'),
+    ("pytest", "paths", '[[pytest]]\ncwd="."\npaths=["absent.py"]\n'),
+    ("pytest", "pythonpath", '[[pytest]]\ncwd="."\npythonpath=["absent.py"]\n'),
+])
+def test_missing_manifest_path_is_refused(tmp_path, section, field, entry):
+    root = source(tmp_path, {"python_launch_profiles.toml": entry, "present.py": "pass\n"})
+    with pytest.raises(ValueError, match=rf"python_launch_profiles\.toml: {section}\.{field} .*: absent\.py"):
+        planning_map(root)

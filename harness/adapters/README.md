@@ -181,3 +181,52 @@ Dart and Python each include a tiny fixture in `probe.json`; existing Dart
 sources and commands are unchanged. All dependency installs belong to the
 fixture's own environment. Keep retained probe output out of production trees.
 
+
+## Python symbol-map imports
+
+The planning map walks test files and conftest.py as well as source. Pytest
+filename patterns can also select tests. GAN-mode index, seams and slice use
+their existing source policy and output.
+
+The resolver reads `python_launch_profiles.toml` at the project root. The
+manifest is outside the signed adapter and changes to it invalidate the cached
+symbol map. Each `[[launch]]` table gives `scripts`, or `module` and `cwd`,
+with optional ordered `pythonpath` roots. Each `[[pytest]]` table gives
+`cwd`, optional collection `paths`, ordered `pythonpath` roots and `args`.
+An optional `[evidence]` table lists `files` whose contents also affect cache
+freshness. Paths are relative to the project root and must exist within it.
+The resolver refuses invalid paths and uses repeated path entries once, in
+their original order.
+
+Without a manifest, import edges carry `fallback` provenance. The resolver
+uses the file's own directory, the inferred package base and project-root
+`python -m pytest` with its discovered configuration and default `prepend`
+mode. Launch profiles propagate along local imports. Files unreached by a
+launch also use the fallback search.
+
+Script roots start with the entry script directory. Module roots start with
+the invocation cwd or the inferred package base. Static path additions are
+applied in source order. Pytest prepend and append place the collection base
+at the corresponding end of the search path, and importlib adds no collection
+root. Local roots can shadow filesystem-backed standard-library modules,
+subject to built-in and frozen module precedence. Relative imports use their
+package context. Dynamic path mutations, environment paths from an unknown
+caller, and ambient installation or import state are outside the inventory.
+
+An import edge has kind "import", source {file, name}, line, module, name,
+status, profiles, conditional, and target. A confirmed target has {file}
+plus an optional name for a declaration directly imported from that file.
+Packages point to __init__.py. Whole-module imports, constants without
+declaration records, star imports, and re-exports can all point to a file.
+Status resolved means the profiles agree. Status ambiguous keeps every
+candidate as {target, profiles}, with target set to "unknown" on the edge
+itself. Status unknown also uses target "unknown". An unresolved list records
+{reason, profiles} for profiles without a local target. The conditional flag
+marks imports under if, try or except. Profile strings carry the profile kind
+and ordered roots, with <stdlib> marking the standard-library position.
+
+The file map can consume target.file for a confirmed edge. Symbol lookup
+includes file-level imports for matching declaration files or changed files
+and exposes ambiguity as candidate evidence. The cache owner records the
+adapter SHA-256, resolver version and inventory digest. A change to any of
+these invalidates the previous Python generation.

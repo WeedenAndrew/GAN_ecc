@@ -55,10 +55,27 @@ def repo_folder(repo):
     return matches[0]
 
 
-def _cached_record(repo):
+def python_identity(root, inventory=None):
+    from adapters import HERE, digest
+    from adapters.python.profile_inputs import Inventory, VERSION
+    if inventory is None:
+        inventory = Inventory(root, list(source_paths(root, "python", candidates=True)))
+    return {"adapter_sha256": digest(HERE / "python"), "resolver_version": VERSION,
+            "inventory_sha256": inventory.digest}
+
+
+def _cached_record(repo, root=None):
     record = STORE.record(repo)
     version = record.get("format") if isinstance(record, dict) else None
-    return record if type(version) is int and version == FORMAT else None
+    if type(version) is not int or version != FORMAT:
+        return None
+    if record.get("language") == "python":
+        root = root if root is not None else repo_folder(repo)
+        if record.get("root") != str(root) or record.get("python_identity") != python_identity(root):
+            return None
+    elif record.get("language") != "dart":
+        return None
+    return record
 
 
 def cached_metadata(repo):
@@ -70,22 +87,27 @@ def cached_metadata(repo):
         return record
 
 
-def cached(repo):
+def cached(repo, root=None, *, for_refresh=False):
     with cache_timeout():
-        record = _cached_record(repo)
+        record = _cached_record(repo, root)
         if record is None:
             return None
         files = STORE.read(repo, record)
     value = dict(record, files=files)
     del value[chunk_store.MANIFEST_FIELD]
     value.pop("files_sha256", None)
+    if not for_refresh:
+        value.pop("python_identity", None)
     return value
 
 
-def source_paths(root, language):
+def source_paths(root, language, candidates=False):
     """Adapter source policy, additionally pruning runtime artifacts and hidden envs."""
-    from adapters.python.index import SKIP, source_name
+    from adapters.python.index import SKIP
     excluded = SKIP | {"run", "integration_test", "_to_delete", "_reference"}
+    if language == "python":
+        excluded -= {"test", "tests"}
+    paths = []
     for folder, dirs, names in os.walk(root, followlinks=False):
         folder = Path(folder)
         excluded_here = excluded | {"drills"} if folder == root / "harness" else excluded
@@ -96,10 +118,18 @@ def source_paths(root, language):
                 raise ValueError("symbol index refuses links: " + str(path))
         for name in sorted(names):
             path = folder / name
-            rel = path.relative_to(root)
-            if ((language == "python" and source_name(rel)) or
-                    (language == "dart" and name.endswith(".dart") and not name.endswith("_test.dart"))):
+            if language == "python" and name.endswith(".py"):
+                rel = path.relative_to(root)
+                if not any(part.endswith(".egg-info") for part in rel.parts[:-1]):
+                    paths.append(path)
+            if language == "dart" and name.endswith(".dart") and not name.endswith("_test.dart"):
                 yield path
+    if language == "python":
+        if candidates:
+            yield from paths
+        else:
+            from adapters.python.profile_inputs import Inventory
+            yield from Inventory(root, paths).indexed(paths)
 
 
 def pack(node):
@@ -148,42 +178,44 @@ def unpack(value):
 def python_map(root, previous):
     """Incremental parse, followed by global conservative binding resolution.
 
-    Uses the same Index.slices/Index.seams as the adapter commands. Re-resolve
-    cached syntax too: deleting/rebinding an export must invalidate old edges.
+    Re-resolve cached syntax too: deleting or rebinding an export invalidates old edges.
     """
-    from adapters.python.index import Index, annotation
-    old = previous.get("files", {})
+    from adapters.python.index import Index, annotation, signature
+    from adapters.python.import_resolver import Resolver
+    from adapters.python.profile_inputs import Inventory, local_path_updates
+    paths = list(source_paths(root, "python", candidates=True))
+    inventory = Inventory(root, paths)
+    identity = python_identity(root, inventory)
+    old = previous.get("files", {}) if previous.get("python_identity") == identity else {}
     files, trees, changed = {}, {}, []
-    for path in source_paths(root, "python"):
+    for path in inventory.indexed(paths):
         name = path.relative_to(root).as_posix()
         raw = path.read_bytes()
         digest = hashlib.sha256(raw).hexdigest()
         prior = old.get(name, {})
-        reused = prior.get("sha256") == digest and "syntax" in prior
+        reused = prior.get("sha256") == digest and "syntax" in prior and "path_updates" in prior
         if reused:
             tree = unpack(prior["syntax"])
             syntax = prior["syntax"]
+            updates = prior["path_updates"]
         else:
             tree = ast.parse(raw.decode("utf-8-sig"), filename=name)
+            updates = local_path_updates(root, name, tree)
             syntax = pack(tree)
             tree = unpack(syntax)
             changed.append(name)
         trees[name] = tree
-        files[name] = {"sha256": digest, "syntax": syntax,
+        files[name] = {"sha256": digest, "syntax": syntax, "path_updates": updates,
                        "symbols": prior["symbols"] if reused else [], "edges": []}
     index = Index(root, trees=trees)
-    seeds = [{"file": f, "symbol": "*"} for f in changed]
-    # Exercise the exact slice and seam operations used by edit mode.
-    index.slices(seeds, 0)
-    seams = index.seams(seeds)
-    signatures = {(r["file"], r["symbol"]): r["signature"] for r in seams}
+    changed_set = set(changed)
     def ref(key):
         return {"file": key[0], "name": key[1]}
     for key, node in index.nodes.items():
-        if key[0] in changed:
+        if key[0] in changed_set:
             span = index.span(key)
             files[key[0]]["symbols"].append({"name": key[1], "kind": index.kinds[key],
-                "first": span["first"], "last": span["last"], "signature": signatures[key]})
+                "first": span["first"], "last": span["last"], "signature": signature(node)})
         annotations = (node.bases if isinstance(node, ast.ClassDef) else
             [a.annotation for a in node.args.posonlyargs + node.args.args + node.args.kwonlyargs]
             + [node.returns] + [a.annotation for a in (node.args.vararg, node.args.kwarg) if a])
@@ -208,17 +240,10 @@ def python_map(root, previous):
     for call in index.unknown:
         files[call["file"]]["edges"].append({"kind": "call",
             "source": ref((call["file"], call["caller"])), "target": "unknown", "line": call["line"]})
-    for name, tree in trees.items():
-        for node in ast.walk(tree):
-            if isinstance(node, (ast.Import, ast.ImportFrom)):
-                scope = index.scopes[id(node)]
-                for alias in node.names:
-                    binding_name = alias.asname or (alias.name.split(".")[0] if isinstance(node, ast.Import) else alias.name)
-                    target = index.resolve(ast.Name(id=binding_name), scope)
-                    files[name]["edges"].append({"kind": "import", "source": ref(scope),
-                        "target": ref(target) if target in index.nodes else "unknown",
-                        "module": getattr(node, "module", "") or "", "name": alias.name, "line": node.lineno})
-    return result(files, old, changed)
+    # Andrew 2026-12-03 (Overseer chat): "2" and "a". Resolve the import gap using
+    # research/runs/fail-fs_links_extract_1203-1-20261203-033303/map.md.
+    Resolver(index, inventory, files).resolve()
+    return {**result(files, old, changed), "python_identity": identity}
 
 
 def result(files, old, changed):
@@ -266,12 +291,14 @@ def dart_map(root, previous):
 def refresh(repo):
     root = repo_folder(repo)  # Must precede any cache read or write.
     import adapters
-    previous = cached(repo) or {}
+    previous = cached(repo, root, for_refresh=True) or {}
     language = "dart" if (root / "pubspec.yaml").is_file() else "python"
     value = adapters.load(language).call("seams", project=str(root), symbol_map=True, previous=previous)
     value.update(format=FORMAT, repo=repo, root=str(root), language=language,
                  at=datetime.now(timezone.utc).isoformat())
     files = value.pop("files")
+    if language == "python" and "python_identity" not in value:
+        value["python_identity"] = python_identity(root)
     value["files_sha256"] = {path: row["sha256"] for path, row in files.items()}
     with cache_timeout():
         STORE.publish(repo, files, CHUNK_MAX_BYTES, value)
@@ -301,9 +328,21 @@ def lookup(value, query):
     callees = [e["target"] for e in edges if e["kind"] == "call" and e["source"] in ids]
     def unique(rows):
         return list({json.dumps(r, sort_keys=True): r for r in rows}.values())
+    files_found = {s["file"] for s in found}
+    if isinstance(query, dict):
+        files_found.update(change["file"] for change in changes)
+
+    def touches(edge):
+        if edge["source"] in ids or edge["target"] in ids:
+            return True
+        if edge["kind"] != "import":
+            return False
+        targets = [edge["target"]] + [row["target"] for row in edge.get("candidates", [])]
+        return edge["source"]["file"] in files_found or any(
+            isinstance(target, dict) and target["file"] in files_found for target in targets)
+
     return {"definitions": found, "callers": unique(callers), "callees": unique(callees),
-            "affected_symbols": unique(ids + callers),
-            "edges": [e for e in edges if e["source"] in ids or e["target"] in ids]}
+            "affected_symbols": unique(ids + callers), "edges": [e for e in edges if touches(e)]}
 
 
 def symbols(repo, query):

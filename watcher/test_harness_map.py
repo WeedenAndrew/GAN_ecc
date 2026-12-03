@@ -32,7 +32,9 @@ def test_symbols_current_checks_manifest_hashes_with_no_chunk_get(tmp_path, monk
     source.write_text("def first(): pass\n")
     route = "values/" + reader.cache_helper.b64("fixture")
     record = {
-        "format": 2, "root": str(tmp_path), "files_sha256": {"a.py": reader.file_sha(source)},
+        "format": 2, "root": str(tmp_path), "language": "python",
+        "python_identity": reader.symbol_map.python_identity(tmp_path),
+        "files_sha256": {"a.py": reader.file_sha(source)},
         "chunk_manifest": {"format": 1, "chunks": ["a" * 64]},
     }
     calls = []
