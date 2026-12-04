@@ -16,6 +16,7 @@ import tomllib
 from urllib.parse import unquote
 
 import symbol_map
+import fsdag_roots
 
 
 # Patterns without slashes match a single component anywhere in the tree.
@@ -73,15 +74,17 @@ def matches(path, pattern):
     )
 
 
+# Andrew 2026-12-03: "move forward with A". Apply the shared exclusions before
+# enumerating children, reading sources or emitting a reference.
 def excluded(path, directory=False):
     parts = path.split("/")
     end = len(parts) if directory else len(parts) - 1
-    return (any(matches("/".join(parts[:i]), pattern)
+    return (fsdag_roots.excluded(path, directory) or any(matches("/".join(parts[:i]), pattern)
                 for i in range(1, end + 1) for pattern in DIRECTORIES)
             or (not directory and any(matches(path, pattern) for pattern in FILE_PATTERNS)))
 
 
-def inventory(root):
+def inventory(root, stats=None):
     files = []
     links = []
 
@@ -94,8 +97,15 @@ def inventory(root):
             relative = path.relative_to(root).as_posix()
             directory = name in dirs
             skip = excluded(relative, directory)
+            if skip and stats is not None:
+                stats["excluded_path_count"] += 1
             if not skip and (path.is_symlink() or path.is_junction()):
-                links.append(relative)
+                reason = link_reason(root, path)
+                if reason == "private":
+                    if stats is not None:
+                        stats["excluded_path_count"] += 1
+                else:
+                    links.append(relative)
                 skip = True
             if directory and skip:
                 dirs.remove(name)
@@ -104,22 +114,36 @@ def inventory(root):
     return sorted(files), sorted(links)
 
 
+def link_reason(root, path):
+    try:
+        target = path.resolve()
+        relative = target.relative_to(root)
+    except ValueError:
+        return "escapes root"
+    except (OSError, RuntimeError):
+        return "excluded"
+    if fsdag_roots.excluded(relative, directory=True):
+        return "private"
+    return "excluded"
+
+
 class SymbolIndexUnavailable(RuntimeError):
     """The current repository cannot be mapped from the existing snapshot."""
 
 
-def current_symbols(root):
+def current_symbols(root, repo=None):
     try:
-        snapshot = symbol_map.cached(root.name)
+        snapshot = symbol_map.cached(root.name) if repo is None else symbol_map.cached(repo, root)
+        repo = repo or root.name
         if snapshot is None:
-            raise SymbolIndexUnavailable("no readable current-format snapshot for " + root.name)
+            raise SymbolIndexUnavailable("no readable current-format snapshot for " + repo)
         language = "dart" if (root / "pubspec.yaml").is_file() else "python"
-        if (snapshot["repo"] != root.name or snapshot["root"] != str(root)
+        if (snapshot["repo"] != repo or not symbol_map.same_root(snapshot["root"], root)
                 or snapshot["language"] != language):
             raise SymbolIndexUnavailable("snapshot repository, root or language differs")
         rows = snapshot["files"]
         disk = {path.relative_to(root).as_posix(): path
-                for path in symbol_map.source_paths(root, language)}
+                for path in symbol_map.source_paths(root, language, reject_links=False)}
         added = sorted(disk.keys() - rows.keys())
         removed = sorted(rows.keys() - disk.keys())
         changed = sorted(
@@ -142,10 +166,10 @@ def record(kind, source, line, raw, base, extractor, target=None, reason=None):
 
 
 class Paths:
-    def __init__(self, root, files, links):
+    def __init__(self, root, files, *, escapes="outside_repo"):
         self.root = root
         self.files = set(files)
-        self.links = set(links)
+        self.escapes = escapes
         self.folded = defaultdict(list)
         for path in files:
             self.folded[path.casefold()].append(path)
@@ -157,12 +181,25 @@ class Paths:
         if not value:
             return None, "missing"
         if ntpath.splitdrive(value)[0] and os.name != "nt":
-            return None, "outside_repo"
+            return None, self.escapes
+        lexical = self.root / base / value
         try:
-            candidate = Path(os.path.abspath(self.root / base / value))
-            relative = candidate.relative_to(self.root).as_posix()
+            parts = lexical.relative_to(self.root).parts
         except ValueError:
-            return None, "outside_repo"
+            return None, self.escapes
+        # Inspect lexical ancestors first, including those a later '..' could
+        # erase. Never probe a descendant through a symlink or junction.
+        candidate = self.root
+        for part in parts:
+            candidate = candidate.parent if part == ".." else candidate / part
+            if not candidate.is_relative_to(self.root):
+                return None, self.escapes
+            if fsdag_roots.excluded(candidate.relative_to(self.root), directory=True):
+                return None, "private"
+            if candidate.is_symlink() or candidate.is_junction():
+                status = link_reason(self.root, candidate)
+                return None, self.escapes if status == "escapes root" else status
+        relative = candidate.relative_to(self.root).as_posix()
         if relative in self.files:
             return relative, None
         if os.name == "nt":
@@ -171,15 +208,20 @@ class Paths:
                 return folded[0], None
             if folded:
                 return None, "case_collision"
-        if excluded(relative, directory=True) or excluded(relative) or any(
-                relative == link or relative.startswith(link + "/") for link in self.links):
+        if excluded(relative, directory=True) or excluded(relative):
             return None, "excluded"
         if candidate.is_dir():
             return None, "directory"
         return None, "missing"
 
     def edge(self, kind, source, line, raw, base, extractor, *, path=None, reason=None):
+        if any(fsdag_roots.private_reference(value) for value in (raw, path) if value is not None):
+            return None
         result = (None, reason) if reason else self.resolve(raw if path is None else path, base)
+        if result[1] == "private":
+            return None
+        if result[1] == "escapes root":
+            raw = ""
         return record(kind, source, line, raw, base, extractor, *result)
 
 
@@ -245,7 +287,8 @@ def markdown_edges(paths, source, content):
     for line, raw in markdown_destinations(plain.splitlines()):
         path = unquote(re.split(r"[?#]", raw, maxsplit=1)[0])
         path = re.sub(r"\\([()<> ])", r"\1", path)
-        reason = "external" if SCHEME.match(raw) or raw.startswith("//") else None
+        drive_path = bool(re.match(r"^[A-Za-z]:[/\\]", path))
+        reason = "external" if (SCHEME.match(raw) and not drive_path) or raw.startswith("//") else None
         if not reason and not path:
             path = PurePosixPath(source).name
         yield paths.edge("markdown_link", source, line, raw, base, "markdown",
@@ -273,7 +316,8 @@ def import_edges(paths, snapshot):
                 yield paths.edge(*args, str(PurePosixPath(file).parent), "symbol_map",
                                  path=unquote(raw))
             else:
-                yield paths.edge(*args, ".", "symbol_map", reason="unresolved_symbol")
+                if not fsdag_roots.private_reference(raw.replace(".", "/")):
+                    yield paths.edge(*args, ".", "symbol_map", reason="unresolved_symbol")
 
 
 SCRIPT_SUFFIX = re.compile(r"\.(?:cmd|bat|sh|ps1|psm1|py|exe|js|cjs|mjs|dart)$", re.I)
@@ -458,18 +502,22 @@ def config_edges(paths, source, content):
                              reason="project_root_unavailable" if scaffold else None)
 
 
-def extract(root):
+def extract(root, *, snapshot=True, escapes="outside_repo"):
     """Return sorted in-scope files, reference records and inventory diagnostics."""
-    root = Path(root).resolve(strict=True)
-    snapshot = current_symbols(root)
-    files, links = inventory(root)
-    paths = Paths(root, files, links)
+    root = Path(os.path.normcase(Path(root).resolve(strict=True)))
+    if snapshot is True:
+        snapshot = current_symbols(root)
+    stats = {"excluded_path_count": 0}
+    files, links = inventory(root, stats)
+    paths = Paths(root, files, escapes=escapes)
     exclusions = [
         {"pattern": pattern + ("/" if table is DIRECTORIES else ""), "reason": reason}
         for table in (DIRECTORIES, FILE_PATTERNS) for pattern, reason in table.items()
     ]
-    exclusions.extend({"pattern": link, "reason": "symlink or junction"} for link in links)
-    edges = list(import_edges(paths, snapshot))
+    exclusions.extend({"pattern": link, "reason": "escapes root" if
+                       link_reason(root, root / link) == "escapes root" else "symlink or junction"}
+                      for link in links)
+    edges = list(import_edges(paths, snapshot)) if snapshot else []
     powershell = []
     for source in files:
         suffix = PurePosixPath(source).suffix.lower()
@@ -484,9 +532,10 @@ def extract(root):
             else:
                 edges.extend(script_edges(paths, source, content, batch=suffix != ".sh"))
     edges.extend(powershell_edges(paths, powershell))
+    edges = [edge for edge in edges if edge is not None]
     edges.sort(key=lambda edge: (edge["source"], edge["line"] or 0, edge["kind"], edge["raw"]))
     collisions = sorted(group for group in paths.folded.values() if len(group) > 1)
-    return {"files": files, "edges": edges, "excluded": exclusions, "collisions": collisions}
+    return {"files": files, "edges": edges, "excluded": exclusions, "collisions": collisions, **stats}
 
 
 def main(argv=None):

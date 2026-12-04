@@ -209,18 +209,24 @@ run_one() {
       printf '%s\n' "$rc" > "$out/exit"; : > "$LOCK/current"; say "$name finished, exit $rc"; return ;;
   esac
   if ! job_cmd "$job"; then refuse "$f" "unknown job '$job' (known: $JOBS)"; return; fi
-  # Andrew 2026-12-03: "yes stage a3 with the commit". Both indexes require the same repo allowlist.
+  # Andrew 2026-12-03: "move forward with A". Both indexes use the map's root IDs.
   if [ "$job" = symbols-index ] || [ "$job" = fsdag-index ]; then
     local validation
     if ! validation="$("$VPY" -B "$ROOT/harness/symbol_map.py" --validate "$filter" 2>&1)"; then
       refuse "$f" "$validation"; return
     fi
+    if [ "$job" = symbols-index ]; then CMD+=(--root); fi
     CMD+=("$filter"); filter_done=1
   fi
   if [ "$job" = fsdag-drift ]; then
     local handoffs="${HANDOFF_DIR:-$ROOT/research/handoffs}"
-    if [ -n "$filter" ] && { ! [[ "$filter" =~ ^[A-Za-z0-9._-]{1,80}$ ]] || [[ "$filter" = . || "$filter" = .. ]] || [ ! -d "$handoffs/$filter" ] || [ -L "$handoffs/$filter" ]; }; then
-      refuse "$f" "fsdag-drift filter must be an existing handoff job name or empty"; return
+    if [ -n "$filter" ]; then
+      if "$VPY" -B "$ROOT/harness/symbol_map.py" --validate "$filter" >/dev/null 2>&1; then
+        [ "$filter" = GAN_ecc ] && filter=gan_ecc
+        CMD+=(--root)
+      elif ! [[ "$filter" =~ ^[A-Za-z0-9._-]{1,80}$ ]] || [[ "$filter" = . || "$filter" = .. ]] || [ ! -d "$handoffs/$filter" ] || [ -L "$handoffs/$filter" ]; then
+        refuse "$f" "fsdag-drift filter must be an allowed root ID, an existing handoff job, or empty"; return
+      fi
     fi
     CMD+=("$filter"); filter_done=1
   fi

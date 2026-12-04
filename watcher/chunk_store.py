@@ -72,17 +72,26 @@ class ChunkStore:
                 raise ValueError(f"HTTP body exceeds {MAX_HTTP_BODY} bytes")
         return key, body, size
 
-    def publish(self, owner, items, max_bytes, metadata):
+    def publish(self, owner, items, max_bytes, metadata, *, generation=None):
         manifest, chunks = chunk_manifest.pack(items, max_bytes)
-        prefix = owner + CHUNK_PATH
+        key_owner = owner if generation is None else owner + "/" + generation
+        prefix = key_owner + CHUNK_PATH
         puts = [self._put_body(prefix + digest, encode_json_value(text)) for digest, text in chunks.items()]
-        puts.append(self._put_body(owner, {**metadata, MANIFEST_FIELD: manifest}))
+        puts.append(self._put_body(key_owner, {**metadata, MANIFEST_FIELD: manifest}))
+        # Andrew 2026-12-03: "move forward with A". Advance the pointer only
+        # after the immutable generation's chunks and manifest are readable.
+        if generation is not None:
+            puts.append(self._put_body(owner, {"generation": generation}))
 
         # Publish the manifest only after its chunks exist, then prune older generations.
         with self._refuse("PUT", owner, puts[-1][2]), publication_lock(self.namespace, owner):
             for key, body, size in puts:
                 with self._refuse("PUT", key, size):
                     self.helper.request("PUT", self.namespace, "values/" + self.helper.b64(key), body)
+            if generation is not None:
+                return {"chunk_count": len(chunks),
+                        "largest_chunk_body": max((size for _, _, size in puts[:-2]), default=0),
+                        "owner_body": puts[-2][2], "total_body_bytes": sum(size for _, _, size in puts)}
             with self._refuse("GET", prefix):
                 response = self.helper.request("GET", self.namespace, "keys?prefix=" + self.helper.b64(prefix))
                 keys = response["keys"] if isinstance(response, dict) else None

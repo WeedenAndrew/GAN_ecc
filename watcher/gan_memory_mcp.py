@@ -22,6 +22,7 @@ from symbol_map import symbols  # noqa: E402
 sys.path.insert(0, str(WATCHER))
 import harness_map  # noqa: E402
 import fsdag_index  # noqa: E402
+import fsdag_roots  # noqa: E402
 from chunk_store import CacheRefusal  # noqa: E402
 import journal_map  # noqa: E402
 from harness_map import COMPONENT_SUMMARIES, harness_index, section_text, snapshot  # noqa: E402
@@ -245,16 +246,23 @@ def cached_symbols(repo, query, if_sha=None):
 
 
 # Andrew 2026-12-03: "replace the watcher window with an ascii redner of the current filesystem with opportunity to click into it to display the dictionary within in a legible way"
-def fsdag(folder, file=None, offset=0, max_chars=8000, if_sha=None):
+# Andrew 2026-12-03: "all 3 will have access"
+def fsdag(folder, file=None, offset=0, max_chars=8000, if_sha=None, root=fsdag_roots.DEFAULT):
     """Page dependency records directly from gan-fsdag without refilling lookup caches."""
     check_page(offset, max_chars)
     if not isinstance(folder, str) or (file is not None and not isinstance(file, str)):
         raise ValueError("folder and file must be repo-relative paths")
     if file is not None and (not file or file.rpartition("/")[0] != folder):
         raise ValueError("file must be a repo-relative path directly in folder")
+    fsdag_roots.folder_name(root)
+    for path in (folder, file):
+        if path and ("\\" in path or ":" in path or any(part in ("", ".", "..") for part in path.split("/"))):
+            raise ValueError("folder and file must be repo-relative paths")
+    if fsdag_roots.excluded(folder, directory=True) or (file and fsdag_roots.excluded(file)):
+        return {"status": "missing", "reason": "path not indexed"}
     try:
         with symbol_map.cache_timeout():
-            index = fsdag_index.Reader()
+            index = fsdag_index.Reader() if root == fsdag_roots.DEFAULT else fsdag_index.Reader(root)
             data = index.folder_entry(folder)["files"] if file is None else index.read_file(file)
     except fsdag_index.MissingMap as error:
         return {"status": "missing", "reason": str(error)}
@@ -458,8 +466,9 @@ TOOLS = [
                  "last": {"type": "integer", "minimum": 1}}, "required": ["file", "first", "last"]}}},
              "required": ["changes"]}]}, "if_sha": IF_SHA}, "required": ["repo", "query"]}},
     # Andrew 2026-12-03: "yes stage a3 with the commit".
-    {"name": "fsdag", "description": "Read GAN_ecc dependency summaries by folder (empty for root) or a full file record. Use repo-relative paths and next_offset to page. Read-only.",
+    {"name": "fsdag", "description": "Read dependency summaries by folder (empty for the root folder) or a full file record. Use repo-relative paths and next_offset to page. Read-only.",
      "inputSchema": {"type": "object", "properties": {"folder": {"type": "string"},
+         "root": {"type": "string", "enum": list(fsdag_roots.ROOTS), "default": fsdag_roots.DEFAULT},
          "file": {"type": "string"}, **PAGE, "if_sha": IF_SHA}, "required": ["folder"]}},
     {"name": "harness", "description": "Read the Overseer harness index with architecture and file hashes, current jobs, version and sync time.",
      "inputSchema": {"type": "object", "properties": {"if_sha": IF_SHA}, "required": []}},
@@ -511,7 +520,7 @@ def call(name, args):
     # Andrew 2026-12-03: "yes stage a3 with the commit".
     if name == "fsdag":
         return fsdag(args.get("folder"), args.get("file"), args.get("offset", 0),
-                     args.get("max_chars", 8000), if_sha)
+                     args.get("max_chars", 8000), if_sha, root=args.get("root", fsdag_roots.DEFAULT))
     if name == "harness":
         return harness(if_sha)
     if name == "harness_section":

@@ -22,6 +22,7 @@ from prompt_toolkit.styles import Style
 from prompt_toolkit.widgets import TextArea
 
 import fsdag_index
+import fsdag_roots
 from fsdag_index import fs_links, symbol_map
 from tree_render import format_dict, tree_rows
 
@@ -155,26 +156,30 @@ class Snapshot:
     reason: str = ""
 
 
-def load_graph(root):
-    reader = fsdag_index.Reader(root.name)
+# Andrew 2026-12-03: "I want it to be able to host the map at whatever codebase or structure I point it at"
+def load_graph(root, root_id=fsdag_roots.DEFAULT):
+    if fsdag_roots.resolve(root_id) != root:
+        raise fsdag_index.MissingMap("repository outside cache coverage")
+    reader = fsdag_index.Reader(root_id)
     # Read every manifest chunk once. Inspector navigation stays local.
     reader.read_items(reader.starts)
     return Snapshot("fresh", reader)
 
 
-def load_symbols(root):
-    owner = symbol_map.STORE.record(root.name)
+def load_symbols(root, root_id=None):
+    repo = fsdag_roots.folder_name(root_id) if root_id else root.name
+    owner = symbol_map.STORE.record(repo)
     if owner is None:
         return Snapshot("missing")
     language = owner.get("language")
-    if (owner.get("format") != symbol_map.FORMAT or owner.get("root") != str(root) or
+    if (owner.get("format") != symbol_map.FORMAT or not symbol_map.same_root(owner.get("root"), root) or
             language not in ("python", "dart") or (language == "python" and
             owner.get("python_identity") != symbol_map.python_identity(root))):
         return Snapshot("stale", reason="symbol index format, root, or adapter identity changed")
     hashes = {path.relative_to(root).as_posix(): fsdag_index.file_digest(path)
               for path in symbol_map.source_paths(root, language)}
     expected = owner["files_sha256"]
-    files = symbol_map.STORE.read(root.name, owner)
+    files = symbol_map.STORE.read(repo, owner)
     names = {path: [symbol["name"] for symbol in row["symbols"]]
              for path, row in files.items() if hashes.get(path) == row["sha256"] == expected.get(path)}
     if hashes != expected or names.keys() != expected.keys():
@@ -199,15 +204,16 @@ def cache_failure(error):
 
 
 # Andrew 2026-12-03: "replace the watcher window with an ascii redner of the current filesystem with opportunity to click into it to display the dictionary within in a legible way"
-def read_cache(root, loader):
+def read_cache(root, loader, root_id=None):
     try:
-        if symbol_map.repo_folder(root.name) != root:
+        covered = fsdag_roots.resolve(root_id) if root_id else symbol_map.repo_folder(root.name)
+        if covered != root:
             return Snapshot("missing", reason="repository outside cache coverage")
     except ValueError:
         return Snapshot("missing", reason="repository outside cache coverage")
     try:
         with symbol_map.cache_timeout():
-            return loader(root)
+            return loader(root, root_id) if root_id else loader(root)
     except fsdag_index.MissingMap as error:
         return Snapshot("missing", reason=str(error))
     except fsdag_index.StaleMap as error:
@@ -350,7 +356,8 @@ class Pane(UIControl):
 
 
 class Explorer:
-    def __init__(self, root, mouse=False, input=None, output=None):
+    def __init__(self, root, mouse=False, input=None, output=None, *, root_id=None):
+        self.root_id = root_id
         output = create_output() if output is None else output
         self.tree = Tree(root)
         self.mouse = mouse
@@ -530,7 +537,7 @@ class Explorer:
         while True:
             # Each HTTP request has a timeout. A full snapshot needs several
             # requests, and the application can exit while its daemon reads.
-            snapshot = await background_call(read_cache, self.tree.root, loader)
+            snapshot = await background_call(read_cache, self.tree.root, loader, self.root_id)
             if getattr(self, field) != snapshot:
                 setattr(self, field, snapshot)
                 self.app.invalidate()
@@ -544,13 +551,19 @@ class Explorer:
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("repo_root", type=Path, nargs="?", default=ROOT)
+    parser.add_argument("repo_root", type=Path, nargs="?")
+    parser.add_argument("--root", help="show the disk tree and map for this allowed root ID")
     parser.add_argument("--mouse", action="store_true", help="Enable click and wheel input.")
     args = parser.parse_args(argv)
-    root = args.repo_root.resolve()
+    if args.root is not None and args.repo_root is not None:
+        parser.error("choose --root or a disk directory")
+    try:
+        root = fsdag_roots.resolve(args.root) if args.root is not None else (args.repo_root or ROOT).resolve()
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
     if not root.is_dir():
         parser.error(f"directory not found: {root}")
-    explorer = Explorer(root, mouse=args.mouse)
+    explorer = Explorer(root, mouse=args.mouse, root_id=args.root)
     explorer.app.run(pre_run=explorer.start)
 
 

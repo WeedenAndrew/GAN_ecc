@@ -1,0 +1,10 @@
+# Andrew 2026-12-03: "I want it to be able to host the map at whatever codebase or structure I point it at"
+[roots]
+gan_ecc = "GAN_ecc"
+fantasy_blackjack = "Fantasy_Blackjack"
+goblin_flip = "Goblin-Flip"
+custom_database = "custom_Database"
+
+[exclude]
+patterns = [".env*", "*.pem", "*.key", "id_*", "credentials*", "*secret*"]
+directories = ["Daily", "Feelings"]

@@ -24,6 +24,7 @@ sys.path.insert(0, str(ROOT.parent / "custom_Database" / "tools"))
 import cache_helper
 sys.path.insert(0, str(ROOT / "watcher"))
 import chunk_store
+import fsdag_roots
 
 STORE = chunk_store.ChunkStore(cache_helper, NAMESPACE)
 
@@ -57,11 +58,36 @@ def repo_folder(repo):
 
 def python_identity(root, inventory=None):
     from adapters import HERE, digest
-    from adapters.python.profile_inputs import Inventory, VERSION
+    from adapters.python.profile_inputs import VERSION
     if inventory is None:
-        inventory = Inventory(root, list(source_paths(root, "python", candidates=True)))
+        inventory = python_inventory(root, list(source_paths(root, "python", candidates=True,
+                                                             reject_links=False)))
     return {"adapter_sha256": digest(HERE / "python"), "resolver_version": VERSION,
             "inventory_sha256": inventory.digest}
+
+
+def same_root(value, root):
+    return isinstance(value, str) and os.path.normcase(value) == os.path.normcase(root)
+
+
+# Andrew 2026-12-03: "move forward with A". Guard the signed Inventory's direct
+# evidence reads at the call site, including a manifest that is itself a link.
+def python_inventory(root, paths):
+    from adapters.python.profile_inputs import Inventory, PROJECT
+    manifest = root / PROJECT
+    if manifest.is_symlink() or manifest.is_junction():
+        raise ValueError("Python launch profiles must be a local regular file")
+    if manifest.is_file():
+        data = tomllib.loads(manifest.read_text(encoding="utf-8"))
+        for name in data.get("evidence", {}).get("files", ()):
+            path = root / name
+            if fsdag_roots.excluded(name, directory=True) or not path.is_relative_to(root):
+                raise ValueError("Python launch profile evidence is outside the allowed scope")
+            physical = path.resolve()
+            if (not physical.is_relative_to(root) or physical != Path(os.path.abspath(path))
+                    or fsdag_roots.excluded(physical.relative_to(root), directory=True)):
+                raise ValueError("Python launch profile evidence is outside the allowed scope")
+    return Inventory(root, paths)
 
 
 def _cached_record(repo, root=None):
@@ -71,17 +97,17 @@ def _cached_record(repo, root=None):
         return None
     if record.get("language") == "python":
         root = root if root is not None else repo_folder(repo)
-        if record.get("root") != str(root) or record.get("python_identity") != python_identity(root):
+        if not same_root(record.get("root"), root) or record.get("python_identity") != python_identity(root):
             return None
     elif record.get("language") != "dart":
         return None
     return record
 
 
-def cached_metadata(repo):
+def cached_metadata(repo, root=None):
     """Read the current index's file hashes without downloading its chunks."""
     with cache_timeout():
-        record = _cached_record(repo)
+        record = _cached_record(repo, root)
         if record is not None:
             STORE.manifest(repo, record)
         return record
@@ -101,7 +127,7 @@ def cached(repo, root=None, *, for_refresh=False):
     return value
 
 
-def source_paths(root, language, candidates=False):
+def source_paths(root, language, candidates=False, *, reject_links=True):
     """Adapter source policy, additionally pruning runtime artifacts and hidden envs."""
     from adapters.python.index import SKIP
     excluded = SKIP | {"run", "integration_test", "_to_delete", "_reference"}
@@ -111,11 +137,15 @@ def source_paths(root, language, candidates=False):
     for folder, dirs, names in os.walk(root, followlinks=False):
         folder = Path(folder)
         excluded_here = excluded | {"drills"} if folder == root / "harness" else excluded
-        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in excluded_here)
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in excluded_here
+                         and not fsdag_roots.excluded((folder / d).relative_to(root), directory=True))
+        names = [n for n in names if not fsdag_roots.excluded((folder / n).relative_to(root))]
         for name in dirs + names:
             path = folder / name
             if path.is_symlink() or path.is_junction():
-                raise ValueError("symbol index refuses links: " + str(path))
+                if reject_links:
+                    raise ValueError("symbol index refuses links: " + str(path))
+                (dirs if name in dirs else names).remove(name)
         for name in sorted(names):
             path = folder / name
             if language == "python" and name.endswith(".py"):
@@ -128,8 +158,7 @@ def source_paths(root, language, candidates=False):
         if candidates:
             yield from paths
         else:
-            from adapters.python.profile_inputs import Inventory
-            yield from Inventory(root, paths).indexed(paths)
+            yield from python_inventory(root, paths).indexed(paths)
 
 
 def pack(node):
@@ -182,9 +211,9 @@ def python_map(root, previous):
     """
     from adapters.python.index import Index, annotation, signature
     from adapters.python.import_resolver import Resolver
-    from adapters.python.profile_inputs import Inventory, local_path_updates
+    from adapters.python.profile_inputs import local_path_updates
     paths = list(source_paths(root, "python", candidates=True))
-    inventory = Inventory(root, paths)
+    inventory = python_inventory(root, paths)
     identity = python_identity(root, inventory)
     old = previous.get("files", {}) if previous.get("python_identity") == identity else {}
     files, trees, changed = {}, {}, []
@@ -288,8 +317,15 @@ def dart_map(root, previous):
     return result(files, old, changed)
 
 
-def refresh(repo):
-    root = repo_folder(repo)  # Must precede any cache read or write.
+def refresh(repo, *, root_id=None):
+    if root_id is None:
+        root = repo_folder(repo)
+    else:
+        root = fsdag_roots.resolve(root_id)
+        if repo != fsdag_roots.folder_name(root_id):
+            raise ValueError("symbol index owner differs from its allowed root")
+        if (root / "pubspec.yaml").is_file():
+            raise ValueError("Dart symbols are outside this dependency-map refresh")
     import adapters
     previous = cached(repo, root, for_refresh=True) or {}
     language = "dart" if (root / "pubspec.yaml").is_file() else "python"
@@ -368,8 +404,15 @@ def symbols(repo, query):
 
 def main():
     try:
-        if len(sys.argv) == 3 and sys.argv[1] == "--validate":
-            print(repo_folder(sys.argv[2]))
+        if len(sys.argv) == 3 and sys.argv[1] in ("--validate", "--root"):
+            root_id = sys.argv[2]
+            if root_id == fsdag_roots.folder_name(fsdag_roots.DEFAULT):
+                root_id = fsdag_roots.DEFAULT
+            root = fsdag_roots.resolve(root_id)
+            if sys.argv[1] == "--validate":
+                print(root)
+            else:
+                print(json.dumps(refresh(fsdag_roots.folder_name(root_id), root_id=root_id)))
         elif len(sys.argv) == 2:
             print(json.dumps(refresh(sys.argv[1])))
         else:

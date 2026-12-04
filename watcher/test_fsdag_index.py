@@ -24,8 +24,9 @@ def world(tmp_path, monkeypatch):
         (root / path).write_text("fixture\n", encoding="utf-8")
     symbols = {"language": "python", "at": "generation 1",
                "files_sha256": {path: dag.file_digest(root / path) for path in ("y/b.py", "self.py")}}
-    monkeypatch.setattr(dag.symbol_map, "repo_folder", lambda repo: root)
-    monkeypatch.setattr(dag.symbol_map, "cached_metadata", lambda repo: symbols)
+    monkeypatch.setattr(dag.fsdag_roots, "PROJECTS", tmp_path)
+    monkeypatch.setattr(dag.symbol_map, "cached_metadata", lambda repo, root: symbols)
+    monkeypatch.setattr(dag.fs_links, "current_symbols", lambda root, repo: {"files": symbols["files_sha256"]})
     monkeypatch.setattr(dag.chunk_store.tempfile, "gettempdir", lambda: str(tmp_path))
     monkeypatch.setattr(test_chunk_store, "NAMESPACE", dag.NAMESPACE)
     monkeypatch.setattr(dag, "CHUNK_BYTES", 430)
@@ -38,6 +39,7 @@ def report():
     ref = dag.fs_links.record
     return {
         "files": ["x/a.md", "y/b.py", "self.py", "isolated.txt"],
+        "excluded": [], "excluded_path_count": 0,
         "edges": [
             ref("markdown_link", "x/a.md", 3, "../y/b.py", "x", "markdown", target="y/b.py"),
             ref("import", "y/b.py", 4, "x", "y", "python", target="x/a.md"),
@@ -50,7 +52,7 @@ def report():
 @pytest.fixture
 def published(world, monkeypatch):
     root, symbols, fake = world
-    monkeypatch.setattr(dag.fs_links, "extract", lambda root: report())
+    monkeypatch.setattr(dag.fs_links, "extract", lambda root, **kwargs: report())
     monkeypatch.setattr(dag, "ping_cache", lambda: fake.calls.append(("PING", "", None)))
     metrics = dag.refresh(dag.REPO)
     return root, symbols, fake, metrics
@@ -65,9 +67,10 @@ def test_graph_records_and_lazy_folder_projection(published):
     fake.calls.clear()
     index = dag.Reader()
     folder = index.folder_entry("x")
-    owner_get, chunk_get = fake.calls
-    assert owner_get == ("GET", dag.REPO, None)
-    assert chunk_get[0] == "GET" and chunk_get[1].startswith(dag.REPO + "/chunks/")
+    pointer_get, owner_get, chunk_get = fake.calls
+    assert pointer_get == ("GET", dag.owner_key(dag.fsdag_roots.DEFAULT), None)
+    assert owner_get == ("GET", index.repo, None)
+    assert chunk_get[0] == "GET" and chunk_get[1].startswith(index.repo + "/chunks/")
     assert len(index.loaded) == 1 < metrics["chunk_count"]
     summary, = folder["files"]
     assert summary == {"path": "x/a.md", "group": 2, "component": 2, "cycle": True,
@@ -96,19 +99,22 @@ def test_staleness_refuses_before_chunk_reads(published, monkeypatch, input_name
         (root / path).write_text("changed", encoding="utf-8")
     fake.calls.clear()
     assert memory.fsdag("x")["status"] == "stale"
-    assert fake.calls == [("GET", dag.REPO, None)]
+    pointer = dag.owner_key(dag.fsdag_roots.DEFAULT)
+    manifest = pointer + "/" + fake.data[pointer]["v"]["generation"]
+    assert fake.calls == [("GET", pointer, None), ("GET", manifest, None)]
 
 
 def test_missing_owner_path_and_chunk(world, monkeypatch):
     _, _, fake = world
     assert memory.fsdag("x")["status"] == "missing"
-    monkeypatch.setattr(dag.fs_links, "extract", lambda root: report())
+    monkeypatch.setattr(dag.fs_links, "extract", lambda root, **kwargs: report())
     monkeypatch.setattr(dag, "ping_cache", lambda: None)
     dag.refresh(dag.REPO)
     assert memory.fsdag("x", "x/unknown.md")["status"] == "missing"
-    owner = fake.data[dag.REPO]["v"]
+    key = dag.Reader().repo
+    owner = fake.data[key]["v"]
     for digest in owner["chunk_manifest"]["chunks"]:
-        fake.data.pop(dag.REPO + "/chunks/" + digest)
+        fake.data.pop(key + "/chunks/" + digest)
     assert memory.fsdag("x") == {"status": "missing", "reason": "dependency map chunk is missing"}
 
 
@@ -117,15 +123,17 @@ def test_publication_sizes_and_order(published):
     writes = [(key, len(json.dumps(body, allow_nan=False).encode("utf-8")))
               for method, key, body in fake.calls if method == "PUT"]
     assert fake.calls[0][0] == "PING"
-    assert len(writes) == metrics["chunk_count"] + 1
+    assert len(writes) == metrics["chunk_count"] + 2
     assert max(size for _, size in writes) <= 1_048_576
-    assert max(size for _, size in writes[:-1]) == metrics["largest_chunk_body"]
-    assert writes[-1] == (dag.REPO, metrics["owner_body"])
+    assert max(size for _, size in writes[:-2]) == metrics["largest_chunk_body"]
+    pointer = dag.owner_key(dag.fsdag_roots.DEFAULT)
+    assert writes[-2] == (pointer + "/" + fake.data[pointer]["v"]["generation"], metrics["owner_body"])
+    assert writes[-1][0] == pointer
 
 
 def test_cache_health_and_single_timeout_retry(world, monkeypatch):
     _, _, fake = world
-    monkeypatch.setattr(dag.fs_links, "extract", lambda root: report())
+    monkeypatch.setattr(dag.fs_links, "extract", lambda root, **kwargs: report())
 
     def unhealthy():
         raise dag.UnhealthyCache("cache unhealthy")
@@ -140,14 +148,14 @@ def test_cache_health_and_single_timeout_retry(world, monkeypatch):
     monkeypatch.setattr(dag.time, "sleep", events.append)
     real_publish = dag.STORE.publish
 
-    def timeout_once(*args):
+    def timeout_once(*args, **kwargs):
         events.append("publish")
         if events.count("publish") == 1:
             try:
                 raise TimeoutError("timed out")
             except TimeoutError as error:
                 raise dag.chunk_store.CacheRefusal("REFUSED: cache PUT fixture") from error
-        return real_publish(*args)
+        return real_publish(*args, **kwargs)
 
     monkeypatch.setattr(dag.STORE, "publish", timeout_once)
     dag.refresh(dag.REPO)

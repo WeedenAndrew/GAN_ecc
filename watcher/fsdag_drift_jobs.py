@@ -12,6 +12,8 @@ import tempfile
 import threading
 import time
 
+import fsdag_roots
+
 
 REPO = Path(__file__).resolve().parent.parent
 DIRECTORY = "fsdag-drift"
@@ -19,6 +21,7 @@ REPORT = "drift-report.md"
 RELEASED = ".released"
 BEFORE = ".before.json.gz"
 ERROR = ".before_error"
+ROOT_FILE = "fsdag_root"
 # Andrew 2026-12-03 12:03 PM: "implement B2 and B3 as a dry run and gurantee A4 as a finalized check"
 # A3's 181 s run included publication. A4 Part 1's disk-only builds took about 6 s.
 SNAPSHOT_LIMIT = 45
@@ -82,6 +85,24 @@ def read_baseline(path):
         return json.load(stream)
 
 
+# Andrew 2026-12-03: "I want it to be able to host the map at whatever codebase or structure I point it at"
+def job_root(folder):
+    selection = folder / ROOT_FILE
+    if selection.is_symlink() or selection.is_junction():
+        raise ValueError("job root selection must be a local regular file")
+    try:
+        root_id = selection.read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        root_id = fsdag_roots.DEFAULT
+    return root_id, fsdag_roots.resolve(root_id)
+
+
+def compare_job(baseline, latest, root_id):
+    if baseline.get("root_id", fsdag_roots.DEFAULT) != root_id:
+        raise ValueError("job root selection differs from its baseline")
+    return comparison(baseline, latest)
+
+
 def capture(repo):
     """Put a hard deadline on extraction, including a stuck filesystem scan."""
     try:
@@ -118,7 +139,10 @@ class DriftJobs:
             try:
                 if ended is not None:
                     raise RuntimeError("job ended before its baseline could start")
-                data = self.snapshot(self.repo)
+                root_id, root = job_root(folder)
+                data = self.snapshot(self.repo if root_id == fsdag_roots.DEFAULT else root)
+                if root_id != fsdag_roots.DEFAULT:
+                    data = {**data, "root_id": root_id}
                 atomic_write(baseline, gzip.compress(json.dumps(data).encode("utf-8"), mtime=0))
             except Exception as error:
                 try:
@@ -133,7 +157,9 @@ class DriftJobs:
             if failure.is_file():
                 result = failure.read_text(encoding="utf-8")
             else:
-                result = comparison(read_baseline(baseline), self.snapshot(self.repo))
+                root_id, root = job_root(folder)
+                result = compare_job(read_baseline(baseline),
+                                     self.snapshot(self.repo if root_id == fsdag_roots.DEFAULT else root), root_id)
         except Exception as error:
             result = unavailable(error)
         atomic_write(report, result.encode("utf-8"))
@@ -201,7 +227,7 @@ def head_tree(repo, folder):
         meta, name = item.split(b"\t", 1)
         mode, kind, digest = meta.split()
         path = PurePosixPath(name.decode("utf-8"))
-        if kind == b"blob" and {"daily", "feelings"}.isdisjoint(p.lower() for p in path.parts[:-1]):
+        if kind == b"blob" and not fsdag_roots.excluded(path):
             entries.append((path, mode, digest))
 
     blobs = git("cat-file", "--batch", data=b"".join(digest + b"\n" for _, _, digest in entries))
@@ -226,18 +252,24 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("check", "snapshot"))
     parser.add_argument("value", nargs="?", default="")
+    parser.add_argument("--root", help="allowed root ID for the snapshot or HEAD comparison")
     args = parser.parse_args()
     if args.action == "snapshot":
         try:
             from fsdag_drift import snapshot
 
-            print(json.dumps(snapshot(args.value)))
+            root_id = args.root or (args.value if args.value in fsdag_roots.ROOTS else None)
+            data = snapshot(root_id=root_id) if root_id else snapshot(args.value or None)
+            print(json.dumps(data))
         except Exception as error:
             print(str(error), file=sys.stderr)
             return 1
         return 0
 
-    job = args.value
+    root_id = args.root or (args.value if args.value in fsdag_roots.ROOTS else fsdag_roots.DEFAULT)
+    job = "" if not args.root and args.value in fsdag_roots.ROOTS else args.value
+    if args.root and job:
+        parser.error("choose a root ID or a handoff job")
     handoffs = Path(os.environ.get("HANDOFF_DIR") or REPO / "research" / "handoffs")
     state = Path(os.environ.get("UNIVERSAL_STATE") or REPO / "watcher" / "state")
     if job and (job in {".", ".."} or not JOB_NAME.fullmatch(job) or not (handoffs / job).is_dir()
@@ -246,17 +278,15 @@ def main():
     try:
         if job:
             before = read_baseline(state / DIRECTORY / (job + BEFORE))
-            result = comparison(before, capture(REPO))
+            root_id, repo = job_root(handoffs / job)
+            result = compare_job(before, capture(repo), root_id)
         else:
-            folder = Path(tempfile.mkdtemp(prefix="fsdag_drift_head_"))
-            try:
-                head_tree(REPO, folder)
-                result = comparison(capture(folder), capture(REPO))
-            finally:
-                archive = REPO / "_to_delete" / "fsdag_drift_a4_1203"
-                archive.mkdir(parents=True, exist_ok=True)
-                # The copy is disposable, but local cleanup is move-only.
-                folder.rename(archive / folder.name)
+            repo = fsdag_roots.resolve(root_id)
+            archive = REPO / "_to_delete" / "fsdag_roots_c2a_1203"
+            archive.mkdir(parents=True, exist_ok=True)
+            folder = Path(tempfile.mkdtemp(prefix="fsdag_drift_head_", dir=archive))
+            head_tree(repo, folder)
+            result = comparison(capture(folder), capture(repo))
     except Exception as error:
         result = unavailable(error)
     sys.stdout.reconfigure(encoding="utf-8")

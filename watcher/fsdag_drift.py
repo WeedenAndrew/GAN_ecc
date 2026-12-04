@@ -1,17 +1,20 @@
 """Compare the repository's file dependencies using disk snapshots."""
 
+import argparse
 import ast
 from collections import Counter, defaultdict
 from pathlib import Path, PurePosixPath
+import json
 import sys
 
 import fs_dag_views
+import fsdag_roots
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "harness"))
 import fs_links
 from adapters.python.index import Index
 from adapters.python.import_resolver import Resolver
-from adapters.python.profile_inputs import Inventory, local_path_updates
+from adapters.python.profile_inputs import local_path_updates
 
 
 MAX_ITEMS = 50
@@ -22,11 +25,11 @@ ORPHAN_FOLDERS = {"test", "tests", "__tests__", "integration_test"} | RUN_FOLDER
 
 def disk_imports(root, paths):
     if (root / "pubspec.yaml").is_file():
-        return "dart", fs_links.symbol_map.dart_map(root, {})["files"], set()
+        return "dart", {}, set()
 
     candidates = [root / name for name in sorted(paths.files)
                   if name.endswith(".py") and not in_run_folder(name)]
-    inventory = Inventory(root, candidates)
+    inventory = fs_links.symbol_map.python_inventory(root, candidates)
     trees = {path.relative_to(root).as_posix(): ast.parse(path.read_bytes(), filename=str(path))
              for path in inventory.indexed(candidates)}
     rows = {name: {"edges": [], "path_updates": local_path_updates(root, name, tree)}
@@ -48,30 +51,18 @@ def orphan_candidate(name):
 
 
 # Andrew 2026-12-03 12:03 PM: "implement B2 and B3 as a dry run and gurantee A4 as a finalized check"
-def snapshot(repo) -> dict:
+# Andrew 2026-12-03: "move forward with A". Use the same scope and edge
+# filtering as cached maps, including for HEAD trees materialized in scratch.
+def snapshot(repo=None, *, root_id=fsdag_roots.DEFAULT) -> dict:
     """Capture files and references without reading or publishing a cache namespace."""
-    root = Path(repo).resolve(strict=True)
+    root = fsdag_roots.resolve(root_id) if repo is None else Path(repo).resolve(strict=True)
     if not root.is_dir():
         raise NotADirectoryError(root)
-    files, links = fs_links.inventory(root)
-    paths = fs_links.Paths(root, files, links)
+    files, _ = fs_links.inventory(root)
+    paths = fs_links.Paths(root, files, escapes="escapes root")
     language, rows, tests = disk_imports(root, paths)
-    edges = list(fs_links.import_edges(paths, {"files": rows, "language": language}))
-    powershell = []
-    for source in files:
-        suffix = PurePosixPath(source).suffix.lower()
-        if suffix in {".ps1", ".psm1"}:
-            powershell.append(source)
-        elif suffix in {".md", ".toml", ".cmd", ".bat", ".sh"}:
-            content = (root / source).read_text(encoding="utf-8-sig", errors="replace")
-            if suffix == ".md":
-                edges.extend(fs_links.markdown_edges(paths, source, content))
-            elif suffix == ".toml":
-                edges.extend(fs_links.config_edges(paths, source, content))
-            else:
-                edges.extend(fs_links.script_edges(paths, source, content, batch=suffix != ".sh"))
-    edges.extend(fs_links.powershell_edges(paths, powershell))
-    edges.sort(key=lambda edge: (edge["source"], edge["line"] or 0, edge["kind"], edge["raw"]))
+    report = fs_links.extract(root, snapshot={"files": rows, "language": language}, escapes="escapes root")
+    files, edges = report["files"], report["edges"]
 
     resolved = [edge for edge in edges if edge["target"] is not None]
     pairs = [(edge["source"], edge["target"]) for edge in resolved]
@@ -93,6 +84,9 @@ def snapshot(repo) -> dict:
 def reference_groups(snapshot):
     groups = defaultdict(lambda: defaultdict(list))
     for edge in snapshot["references"]:
+        if (fsdag_roots.excluded(edge["source"]) or fsdag_roots.private_reference(edge["raw"])
+                or (edge["target"] is not None and fsdag_roots.excluded(edge["target"]))):
+            continue
         key = (edge["source"], edge["kind"], edge["raw"])
         reason = edge["reason"]
         if edge["target"] is not None:
@@ -142,8 +136,9 @@ def broken_items(items):
 def diff(before, after) -> dict:
     """Return six ordered lists with uncapped totals and up to 50 items each."""
     new_broken, fixed_broken = broken_changes(before, after)
-    old_cycles = {tuple(files) for files in before["cycles"]}
-    current_cycles = {tuple(files) for files in after["cycles"]}
+    old_cycles, current_cycles = ({tuple(files) for files in state["cycles"]
+                                  if not any(fsdag_roots.excluded(path) for path in files)}
+                                 for state in (before, after))
     old_files, current_files = set(before["files"]), set(after["files"])
     old_isolated, current_isolated = set(before["isolated"]), set(after["isolated"])
     new_orphans = (current_isolated - old_isolated) | (set(after["no_incoming"]) - old_files)
@@ -151,8 +146,18 @@ def diff(before, after) -> dict:
     return {
         "new": {"broken": broken_items(new_broken),
                 "cycles": capped([list(files) for files in sorted(current_cycles - old_cycles)]),
-                "orphans": capped(sorted(new_orphans))},
+                "orphans": capped(sorted(path for path in new_orphans if not fsdag_roots.excluded(path)))},
         "fixed": {"broken": broken_items(fixed_broken),
                   "cycles": capped([list(files) for files in sorted(old_cycles - current_cycles)]),
-                  "orphans": capped(sorted(fixed_orphans))},
+                  "orphans": capped(sorted(path for path in fixed_orphans if not fsdag_roots.excluded(path)))},
     }
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root_id", nargs="?", default=fsdag_roots.DEFAULT)
+    args = parser.parse_args()
+    try:
+        print(json.dumps(snapshot(root_id=args.root_id)))
+    except (OSError, ValueError) as error:
+        parser.error(str(error))

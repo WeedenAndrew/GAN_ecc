@@ -1,4 +1,4 @@
-"""Cache a repository's file dependency graph in gan-fsdag, owned by repo name.
+"""Cache a repository's file dependency graph in gan-fsdag, owned by root ID.
 
 Each file has links_out, links_in and unresolved_out with typed references and
 source path:line locations (just the path when the extractor has no line).
@@ -16,14 +16,17 @@ from bisect import bisect_right
 from datetime import datetime, timezone
 import hashlib
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
 import time
+from uuid import uuid4
 
 import chunk_manifest
 import chunk_store
 import fs_dag_views
+import fsdag_roots
 
 WATCHER = Path(__file__).resolve().parent
 ROOT = WATCHER.parent
@@ -36,7 +39,8 @@ import symbol_map  # noqa: E402
 NAMESPACE = "gan-fsdag"
 STORE = chunk_store.ChunkStore(symbol_map.cache_helper, NAMESPACE)
 REPO = "GAN_ecc"
-FORMAT = 1
+FORMAT = 2
+LEGACY_EXTRACTOR = "9d67bed11046c3226a2c4b1e835034bcf0fc071d10338ea335dfdf5bdf86b6f4"
 CHUNK_BYTES = 256 * 1024
 KINDS = ("import", "markdown_link", "script_call", "config_path")
 LINK_SUFFIXES = {".md", ".cmd", ".bat", ".sh", ".toml", ".ps1", ".psm1"}
@@ -63,28 +67,46 @@ def file_digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def identities(root):
-    symbols = symbol_map.cached_metadata(root.name)
-    if not symbols:
+def root_id_for(value):
+    return fsdag_roots.DEFAULT if value == REPO else value
+
+
+def owner_key(root_id):
+    return f"{root_id}/v{FORMAT}"
+
+
+def identities(root, root_id, *, legacy=False):
+    repo = fsdag_roots.folder_name(root_id)
+    symbols = None
+    if not (root / "pubspec.yaml").is_file():
+        symbols = symbol_map.cached_metadata(repo, root)
+    if symbols is None and root_id == fsdag_roots.DEFAULT:
         raise StaleMap("symbol index is missing or stale")
     files, links = fs_links.inventory(root)
-    source_paths = {path.relative_to(root).as_posix()
-                    for path in symbol_map.source_paths(root, symbols["language"])}
-    expected = symbols["files_sha256"]
-    if source_paths != expected.keys():
-        raise StaleMap("symbol index source inventory differs from disk")
-    observed = {path: file_digest(root / path) for path in source_paths}
-    if observed != expected:
-        raise StaleMap("symbol index source bytes differ from disk")
+    observed = {}
+    if symbols is not None:
+        source_paths = {path.relative_to(root).as_posix() for path in
+                        symbol_map.source_paths(root, symbols["language"], reject_links=False)}
+        expected = symbols["files_sha256"]
+        if source_paths != expected.keys():
+            raise StaleMap("symbol index source inventory differs from disk")
+        observed = {path: file_digest(root / path) for path in source_paths}
+        if observed != expected:
+            raise StaleMap("symbol index source bytes differ from disk")
     for path in files:
         if path not in observed and Path(path).suffix.lower() in LINK_SUFFIXES:
             observed[path] = file_digest(root / path)
-    return {
-        "fs_links_sha256": file_digest(Path(fs_links.__file__)),
+    values = {
+        "fs_links_sha256": LEGACY_EXTRACTOR if legacy else file_digest(Path(fs_links.__file__)),
         "fs_dag_views_sha256": file_digest(Path(fs_dag_views.__file__)),
-        "symbol_owner_sha256": digest(symbols),
+        # Andrew 2026-12-03: "move forward with A". The cache rejects null
+        # values, including in the identities of roots without a symbol snapshot.
+        "symbol_owner_sha256": digest(symbols) if symbols is not None else "",
         "disk_sha256": digest([files, links, observed]),
     }
+    if not legacy:
+        values["root_policy_sha256"] = digest([file_digest(Path(fsdag_roots.__file__)), fsdag_roots.CONFIG])
+    return values
 
 
 def build_items(report):
@@ -147,51 +169,83 @@ def ping_cache():
         raise UnhealthyCache("cache unhealthy")
 
 
-def publish(repo, items, metadata):
+def publish(owner, generation, items, metadata):
     try:
-        STORE.publish(repo, items, CHUNK_BYTES, metadata)
+        return STORE.publish(owner, items, CHUNK_BYTES, metadata, generation=generation)
     except chunk_store.CacheRefusal as error:
         write_failure = str(error).startswith(("REFUSED: cache PUT ", "REFUSED: cache DELETE "))
         if not write_failure or not isinstance(error.__cause__, TimeoutError):
             raise
         time.sleep(60)
         ping_cache()
-        STORE.publish(repo, items, CHUNK_BYTES, metadata)
+        return STORE.publish(owner, items, CHUNK_BYTES, metadata, generation=generation)
 
 
-def refresh(repo):
-    root = symbol_map.repo_folder(repo)
-    with symbol_map.cache_timeout():
-        before = identities(root)
-        items, metrics = build_items(fs_links.extract(root))
-        manifest, chunks = chunk_manifest.pack(items, CHUNK_BYTES)
-        starts = [next(iter(json.loads(body))) for body in chunks.values()]
-        metadata = {"format": FORMAT, "root": str(root), "identities": before,
-                    "built_at": datetime.now(timezone.utc).isoformat(), "chunk_starts": starts, **metrics}
-        if before != identities(root):
-            raise StaleMap("graph inputs changed during extraction")
+# Andrew 2026-12-03: "all 3 will have access". Only locks for the same root
+# contend, including when refreshes come from separate watcher processes.
+def refresh(root_id=fsdag_roots.DEFAULT):
+    root_id = root_id_for(root_id)
+    root = fsdag_roots.resolve(root_id)
+    repo = fsdag_roots.folder_name(root_id)
+    owner = owner_key(root_id)
+    with chunk_store.publication_lock(NAMESPACE, root_id), symbol_map.cache_timeout():
         ping_cache()
-        publish(repo, items, metadata)
-        owner = {**metadata, chunk_store.MANIFEST_FIELD: manifest}
-        sizes = [STORE._put_body(repo + chunk_store.CHUNK_PATH + key, chunk_store.encode_json_value(body))[2]
-                 for key, body in chunks.items()]
-        return {**metrics, "chunk_count": len(chunks), "largest_chunk_body": max(sizes, default=0),
-                "owner_body": STORE._put_body(repo, owner)[2]}
+        before = identities(root, root_id)
+        snapshot = fs_links.current_symbols(root, repo) if before["symbol_owner_sha256"] else None
+        report = fs_links.extract(root, snapshot=snapshot, escapes="escapes root")
+        items, metrics = build_items(report)
+        metrics.update(excluded_path_count=report["excluded_path_count"],
+                       escapes_root_count=sum(edge["reason"] == "escapes root" for edge in report["edges"]),
+                       escaping_link_count=sum(row["reason"] == "escapes root" for row in report["excluded"]),
+                       imports_not_extracted=imports_not_extracted(report["files"], snapshot))
+        _, chunks = chunk_manifest.pack(items, CHUNK_BYTES)
+        starts = [next(iter(json.loads(body))) for body in chunks.values()]
+        generation = uuid4().hex
+        metadata = {"format": FORMAT, "root": str(root), "root_id": root_id,
+                    "generation": generation, "identities": before,
+                    "built_at": datetime.now(timezone.utc).isoformat(), "chunk_starts": starts, **metrics}
+        if root != fsdag_roots.resolve(root_id) or before != identities(root, root_id):
+            raise StaleMap("graph inputs changed during extraction")
+        return {**metrics, **publish(owner, generation, items, metadata)}
+
+
+IMPORT_LANGUAGES = {"python": {".py"}, "dart": {".dart"}, "rust": {".rs"},
+                    "csharp": {".cs"}, "typescript": {".ts", ".tsx", ".mts", ".cts"},
+                    "javascript": {".js", ".jsx", ".cjs", ".mjs"}}
+
+
+def imports_not_extracted(files, snapshot):
+    """Count source files awaiting import extraction, without parsing imports."""
+    covered = snapshot["files"] if snapshot else {}
+    suffixes = [Path(path).suffix.lower() for path in files if path not in covered]
+    return {language: sum(suffix in extensions for suffix in suffixes)
+            for language, extensions in IMPORT_LANGUAGES.items()}
 
 
 class Reader:
     """Read a current owner and fetch only chunks addressed by the requested keys."""
 
-    def __init__(self, repo=REPO):
-        root = symbol_map.repo_folder(repo)
-        self.repo = repo
-        self.record = STORE.record(repo)
+    def __init__(self, root_id=fsdag_roots.DEFAULT):
+        root_id = root_id_for(root_id)
+        root = fsdag_roots.resolve(root_id)
+        owner = owner_key(root_id)
+        pointer = STORE.record(owner)
+        self.legacy = pointer is None and root_id == fsdag_roots.DEFAULT
+        generation = pointer.get("generation") if isinstance(pointer, dict) else None
+        if pointer is not None and (not isinstance(generation, str) or not re.fullmatch(r"[a-f0-9]{32}", generation)):
+            raise ValueError("invalid dependency map generation")
+        self.repo = REPO if self.legacy else f"{owner}/{generation}"
+        self.record = STORE.record(self.repo) if self.legacy or generation is not None else None
         if self.record is None:
             raise MissingMap("dependency map is missing")
-        if (self.record.get("format") != FORMAT or self.record.get("root") != str(root)
-                or self.record.get("identities") != identities(root)):
+        expected = identities(root, root_id, legacy=self.legacy)
+        if (self.record.get("format") != (1 if self.legacy else FORMAT)
+                or not symbol_map.same_root(self.record.get("root"), root)
+                or (not self.legacy and (self.record.get("root_id") != root_id
+                                         or self.record.get("generation") != generation))
+                or self.record.get("identities") != expected):
             raise StaleMap("dependency map inputs changed")
-        self.manifest = STORE.manifest(repo, self.record)
+        self.manifest = STORE.manifest(self.repo, self.record)
         self.starts = self.record["chunk_starts"]
         if (len(self.starts) != len(self.manifest["chunks"])
                 or any(not isinstance(key, str) for key in self.starts)
@@ -216,9 +270,21 @@ class Reader:
         return [self.items[key] for key in keys]
 
     def read_file(self, path):
-        return self.read_items([f"file/{path}"])[0]
+        if fsdag_roots.excluded(path):
+            raise MissingMap("path or graph entry is absent from the dependency map")
+        row = self.read_items([f"file/{path}"])[0]
+        if self.legacy:
+            unresolved = []
+            for link in row["unresolved_out"]:
+                if not fsdag_roots.private_reference(link["raw"]):
+                    unresolved.append({**link, "reason": "escapes root", "raw": ""}
+                                      if link["reason"] == "outside_repo" else link)
+            row = {**row, "unresolved_out": unresolved}
+        return row
 
     def folder_entry(self, folder):
+        if fsdag_roots.excluded(folder, directory=True):
+            raise MissingMap("path or graph entry is absent from the dependency map")
         return self.read_items([f"folder/{folder}"])[0]
 
     def read_folder(self, folder):
@@ -233,17 +299,18 @@ class Reader:
 def main(argv=None):
     parser = ArgumentParser(description="Refresh the cached file dependency map.")
     parser.add_argument("--validate", action="store_true", help="Validate the repo filter without cache access.")
-    parser.add_argument("repo", help="repository folder name")
+    parser.add_argument("root_id", nargs="?", default=fsdag_roots.DEFAULT, help="allowed root ID")
     args = parser.parse_args(argv)
     try:
         if args.validate:
-            symbol_map.repo_folder(args.repo)
+            fsdag_roots.resolve(root_id_for(args.root_id))
         else:
             started = time.monotonic()
-            result = refresh(args.repo)
-            print(json.dumps({"repo": args.repo, **result, "elapsed_seconds": round(time.monotonic() - started, 3)}))
+            result = refresh(args.root_id)
+            print(json.dumps({"root_id": root_id_for(args.root_id), **result,
+                              "elapsed_seconds": round(time.monotonic() - started, 3)}))
     except UnhealthyCache:
-        print("PART RESULT: STOPPED — cache unhealthy", file=sys.stderr)
+        print("PART RESULT: STOPPED — cache not answering", file=sys.stderr)
         return 2
     except (OSError, ValueError, fs_links.SymbolIndexUnavailable, subprocess.SubprocessError) as error:
         print(str(error), file=sys.stderr)
