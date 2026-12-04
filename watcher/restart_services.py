@@ -6,9 +6,9 @@ queues it as the fixed checks `restart-cache` / `restart-vm` (submit_check), so 
 checks lane, one check at a time; it is never a model and writes no code.
 
   cache  stop the "Andrew research cache" window (nitric start) and its process tree, start it again the
-         way start-gan.cmd does (start_gan_panes.start_cache), wait for cache_helper ping, then run the
-         detached sweep + 3-day prefill + snapshot (sync_overseer_harness.py --sweep) to re-warm L2.
-         Postgres keeps its data in the named Docker volume, so nothing stored is lost; only L1 is cold.
+         way start-gan.cmd does (start_gan_panes.start_cache) after removing the old Postgres container
+         and verifying its named volume. After a good ping, checks run the detached sweep, prefill and
+         snapshot. A cache-only --allow-job NAME restart skips those writes for the active handoff.
   vm     `wsl --terminate gan-lab`, then linux_vm_mcp.py --check, which boots the distro again and proves
          isolation (no Windows drives, no interop). Never `wsl --shutdown`: that would stop every WSL
          distro, Docker Desktop and the cache's Postgres with it (recover-wsl.cmd is Andrew's, not this).
@@ -39,6 +39,10 @@ LAST = STATE / "restart-services.json"
 HANDOFFS = REPO / "research" / "handoffs"
 DISTRO = "gan-lab"
 CACHE_TITLE = "Andrew research cache"
+# The name: andre-research-cache project in tools/cache-service/nitric.yaml.
+CACHE_VOLUME = "andre-research-cache-local-sql"
+CACHE_CONTAINER = f"nitric-{CACHE_VOLUME}"
+CACHE_START_WAIT = 300
 COOLDOWN = int(os.environ.get("GAN_RESTART_COOLDOWN", "600"))
 STOP_WAIT = 30
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -70,18 +74,25 @@ def run(args, timeout=60):
 
 
 # --- guards ---------------------------------------------------------------------------------------
-def busy(fetch=None, handoffs=None):
+def busy(fetch=None, handoffs=None, allow_job=None):
     """'' when nothing is running, else what is."""
     handoffs = Path(handoffs or HANDOFFS)
-    running = sorted(p.parent.name for p in handoffs.glob("*/.running")) if handoffs.is_dir() else []
+    running = sorted(p.parent.name for p in handoffs.glob("*/.running") if p.parent.name != allow_job)
     if running:
         return "job running: " + ", ".join(running)
     try:
         status = fetch() if fetch else json.load(urllib.request.urlopen(STATUS_URL, timeout=10))
     except Exception as exc:
         return f"cannot read the watcher's status ({type(exc).__name__}); not restarting blind"
-    lanes = [f"{name}: {lane.get('current_job')}" for name, lane in (status.get("lanes") or {}).items()
-             if name != "checks" and lane.get("current_job")]
+    lanes = []
+    for name, lane in (status.get("lanes") or {}).items():
+        job = lane.get("current_job")
+        if name == "checks" and allow_job is None:
+            continue  # The normal Overseer restart is itself a check.
+        if name == "handoff" and allow_job is not None and job == allow_job:
+            continue
+        if job or lane.get("busy"):
+            lanes.append(f"{name}: {job or 'busy'}")
     return ("lane busy: " + "; ".join(lanes)) if lanes else ""
 
 
@@ -115,15 +126,57 @@ def docker_up():
         return False
 
 
-def restart_cache(dry_run=False, sleep=time.sleep):
+def docker_checked(*args, timeout=30, missing_container_ok=False):
+    result = run(["docker", *args], timeout=timeout)
+    if result.returncode:
+        error = (result.stderr or result.stdout).strip()
+        if missing_container_ok and error.lower().endswith((f"no such container: {CACHE_CONTAINER}",
+                                                             f"no such object: {CACHE_CONTAINER}")):
+            return None
+        raise RuntimeError(f"docker {' '.join(args)} failed: {error}")
+    return result.stdout.strip()
+
+
+def remove_cache_container(sleep):
+    def status():
+        return docker_checked("container", "inspect", "--format", "{{.State.Status}}", CACHE_CONTAINER,
+                              missing_container_ok=True)
+
+    state = status()
+    if state in {"running", "restarting", "paused"}:
+        docker_checked("stop", CACHE_CONTAINER, missing_container_ok=True)
+        state = status()
+    if state is not None and state != "removing":
+        try:
+            docker_checked("rm", CACHE_CONTAINER, missing_container_ok=True)
+        except RuntimeError as exc:
+            if "already in progress" not in str(exc):
+                raise
+    deadline = time.monotonic() + STOP_WAIT
+    while state is not None:
+        state = status()
+        if state is None:
+            break
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"{CACHE_CONTAINER} still exists after cleanup ({state})")
+        sleep(1)
+
+
+def restart_cache(dry_run=False, sleep=time.sleep, *, warm=True):
     import start_gan_panes as sgp
     if not docker_up():
         return 2, "Docker is not answering; the cache needs it. Andrew: run watcher\\recover-wsl.cmd."
     plan = [f"stop the '{CACHE_TITLE}' window and its process tree (taskkill /T)",
-            "start it as start-gan.cmd does and wait for cache_helper ping (up to 150 s)",
-            "run sync_overseer_harness.py --sweep detached (sweep, 3-day prefill, snapshot)"]
+            f"remove {CACHE_CONTAINER} if present and verify {CACHE_VOLUME}",
+            f"start it as start-gan.cmd does and wait for cache_helper ping (up to {CACHE_START_WAIT} s)"]
+    if warm:
+        plan.append("run sync_overseer_harness.py --sweep detached (sweep, 3-day prefill, snapshot)")
     if dry_run:
         return 0, "dry run, cache: " + "; ".join(plan) + f" (cache answering now: {sgp.cache_up()})"
+    try:
+        docker_checked("volume", "inspect", "--format", "{{.Name}}", CACHE_VOLUME)
+    except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+        return 2, f"cannot verify cache volume before stopping: {exc}"
     stop = run(["taskkill", "/FI", f"WINDOWTITLE eq {CACHE_TITLE}*", "/T", "/F"], timeout=60)
     deadline = time.monotonic() + STOP_WAIT
     while sgp.cache_up() and time.monotonic() < deadline:
@@ -131,13 +184,22 @@ def restart_cache(dry_run=False, sleep=time.sleep):
     if sgp.cache_up():
         return 1, "the cache still answers after taskkill; another nitric is serving it. Left it running. " \
                   + (stop.stdout or stop.stderr).strip()[:200]
-    result = sgp.start_cache()
+    try:
+        remove_cache_container(sleep)
+        docker_checked("volume", "inspect", "--format", "{{.Name}}", CACHE_VOLUME)
+    except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+        return 1, f"cache cleanup failed before launch: {exc}"
+    start = time.monotonic()
+    result = sgp.start_cache(wait=CACHE_START_WAIT)
     if result == "not answering":
-        return 1, "cache restarted but not answering after 150 s; check Docker Desktop, then research\\check-cache.cmd"
+        return 1, f"cache restarted but not answering after {CACHE_START_WAIT} s; check Docker Desktop, then research\\check-cache.cmd"
+    msg = f"cache restarted ({result}); first good ping {time.monotonic() - start:.2f} s after starting the launch routine"
+    if not warm:
+        return 0, msg
     subprocess.Popen([sys.executable, str(WATCHER / "sync_overseer_harness.py"), "--sweep"],
                      cwd=str(WATCHER), creationflags=DETACHED | NO_WINDOW,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
-    return 0, f"cache restarted ({result}); sweep + prefill + snapshot started in the background"
+    return 0, msg + "; sweep + prefill + snapshot started in the background"
 
 
 def restart_vm(dry_run=False):
@@ -161,9 +223,12 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("target", choices=["cache", "vm", "all"])
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--allow-job", metavar="NAME", help="allow this exact handoff job for a cache-only restart")
     a = ap.parse_args(argv)
+    if a.allow_job is not None and (not a.allow_job.strip() or a.target != "cache"):
+        ap.error("--allow-job requires a job name and the cache target")
     targets = ["cache", "vm"] if a.target == "all" else [a.target]
-    why = busy()
+    why = busy(allow_job=a.allow_job)
     if why:
         log(f"{a.target}: REFUSED ({why})")
         notify("Restart refused", why)
@@ -179,7 +244,7 @@ def main(argv=None):
             print(f"REFUSED: {msg}")
             worst = max(worst, 2)
             continue
-        rc, msg = restart_cache(a.dry_run) if target == "cache" else restart_vm(a.dry_run)
+        rc, msg = restart_cache(a.dry_run, warm=a.allow_job is None) if target == "cache" else restart_vm(a.dry_run)
         if not a.dry_run and rc != 2:
             mark(target)
         log(f"{target}: exit {rc} {msg}")
