@@ -362,15 +362,28 @@ class Universal:
 
     def claude_cmd(self, d: Path, prompt: str) -> list[str]:
         model, effort = "opus", "medium"
+        limits = []
         if (d / "claude-model").is_file():
             parts = (d / "claude-model").read_text(encoding="utf-8").split()
+            # Andrew 2026-12-03 9:29 PM: "I bought 5 dollars of usage credits see if we can use fable 5.2".
+            # Optional tokens after model and effort: budget=<usd> -> --max-budget-usd, turns=<n> -> --max-turns.
+            extra = [x for x in parts if "=" in x]
+            parts = [x for x in parts if "=" not in x]
             model, effort = (parts + [effort])[:2] if parts else (model, effort)
+            for item in extra:
+                key, _, value = item.partition("=")
+                if key == "budget" and re.fullmatch(r"\d{1,3}(\.\d{1,2})?", value):
+                    limits += ["--max-budget-usd", value]
+                elif key == "turns" and re.fullmatch(r"\d{1,4}", value):
+                    limits += ["--max-turns", value]
+                else:
+                    raise ValueError(f"claude-model: unknown or malformed {item!r} (budget=<usd> or turns=<n>)")
         env = os.environ.get("UNIVERSAL_CLAUDE_BIN", "")
         exe = json.loads(env) if env.startswith("[") else [env or shutil.which("claude") or "claude"]
         # Andrew 2026-12-02 3:58 PM: "the research runs are supposed to strictly live off of it" (Codex). Claude-lane
         # jobs build watcher and infrastructure code from a research map; they do not browse. UNIVERSAL_CLAUDE_WEB=1 undoes it.
         web = [] if os.environ.get("UNIVERSAL_CLAUDE_WEB") == "1" else ["--disallowedTools", "WebFetch,WebSearch"]
-        return exe + ["-p", prompt, "--model", model, "--effort", effort, "--dangerously-skip-permissions"] + web
+        return exe + ["-p", prompt, "--model", model, "--effort", effort, "--dangerously-skip-permissions"] + web + limits
 
     def claude_limit(self, lane: Lane, text: str) -> bool:
         m = re.search(r"usage limit reached\|(\d{9,10})\b", text, re.I) or re.search(
