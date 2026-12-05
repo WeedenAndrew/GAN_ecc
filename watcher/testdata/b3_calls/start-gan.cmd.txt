@@ -15,9 +15,9 @@ If cache down, rotate history (newline on stdin) (subprocess timeout 60 s): ["cm
 Ignore rotation's exit code. A rotation or launch exception aborts recovery.
 If cache down, start cache and repeat ping: ["cmd", "/c", "start", "Andrew research cache", "/min", "/D", "<MACHINE>/projects\\custom_Database\\tools\\cache-service", "cmd", "/k", "nitric start --no-browser"]
 Allow 150 s for recovery, sleeping 5 s before each ping.
-Notify the cache result. If it still does not answer, exit 1 before sync.
+Notify the cache result. If it still does not answer or recovery raises an error, exit 1 before sync.
 Sync harness (subprocess timeout 45 s): ["<MACHINE>/projects\\GAN_ecc\\watcher\\.venv\\Scripts\\python.exe", "<MACHINE>/projects\\GAN_ecc\\watcher\\sync_overseer_harness.py"]
-Notify sync outcome with stdout on success or the last 200 stderr characters on failure. A nonzero exit returns 1. A subprocess exception aborts this starter.
+Notify sync outcome with stdout on success or the last 200 stderr characters on failure. A nonzero exit or subprocess error fails the starter.
 Resolve pane IDs by label (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "list"]
 If pane list fails or its JSON cannot supply panes, notify and exit 1.
 If Overview is missing (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "split", "<Watcher id or last pane id>", "--direction", "down", "--cwd", "<MACHINE>/projects\\GAN_ecc"]
@@ -44,7 +44,7 @@ A nonzero pane run, OS error, runtime error or subprocess error notifies and con
 Shell mode propagates per-pane value, key and type errors, including malformed split JSON.
 Detached notifier: ["<MACHINE>/projects\\GAN_ecc\\watcher\\.venv\\Scripts\\pythonw.exe", "<MACHINE>/projects\\GAN_ecc\\watcher\\job_notifier.py"]
 Use pythonw.exe if present, otherwise use python.exe. Notify and record failure on launch error.
-Notify GAN_ecc ready with the started panes or already-running message. Exit 1 if any pane or notifier failed, otherwise exit 0.
+On any pane or notifier failure, notify GAN_ecc startup incomplete and exit 1. On success, notify GAN_ecc ready with the started panes or already-running message and exit 0.
 In the wrapper, independently of the background starter, probe for an attached gan-ecc client:
 powershell -NoProfile -Command "if (Get-CimInstance Win32_Process -Filter \"Name='herdr.exe'\" | Where-Object { ($_.CommandLine -replace [char]34) -match '\battach\s+gan-ecc(?:\s|$)|\s--session(?:=|\s+)gan-ecc\s*$' }) { exit 0 } else { exit 1 }"
 If attached, print status, wait via timeout /t 3 >nul and exit 0.

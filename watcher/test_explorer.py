@@ -172,14 +172,37 @@ def test_stale_graph_keeps_returned_record():
     assert "cycle  true" in lines
 
 
-def test_status_heartbeat_precedence_and_staleness(tmp_path):
+@pytest.mark.parametrize(("lanes", "expected"), [
+    ({}, "Watcher idle"),
+    ({"handoff": {"busy": True, "current_job": "index_docs"}}, "handoff | index_docs"),
+    ({"research": {"busy": True, "current_job": "map_dependencies"},
+      "handoff": {"busy": True, "current_job": "index_docs"}},
+     "handoff | index_docs / research | map_dependencies"),
+    ({"research": {"busy": True}}, "research | starting or finishing"),
+    ({"research": {"busy": True, "current_job": " \r\n "}}, "research | starting or finishing"),
+    ({"checks": {"busy": False, "held": "old watcher"},
+      "claude": {"busy": False, "waiting_until": "later"}}, "checks | held / claude | waiting"),
+    ({"checks": {"busy": True, "current_job": "verify_index", "held": "old watcher"},
+      "claude": {"busy": True, "current_job": "review_index", "waiting_until": "later"}},
+     "checks | verify_index (held) / claude | review_index (waiting)"),
+    ({"overseer": None, "claude": {"busy": "false"}}, "claude | unknown / overseer | unknown"),
+])
+def test_status_heartbeat_activity(tmp_path, lanes, expected):
     path = tmp_path / "_alive.json"
-    path.write_text(json.dumps({"lanes": {"handoff": {"busy": True}, "research": {"busy": False},
-                                         "checks": {"busy": True, "held": "usage limit"},
-                                         "claude": {"busy": False, "waiting_until": "later"}}}), encoding="utf-8")
+    heartbeat_lanes = {name: {"busy": False} for name in explorer.LANES}
+    heartbeat_lanes.update(lanes)
+    path.write_text(json.dumps({"lanes": heartbeat_lanes}), encoding="utf-8")
+    os.utime(path, (100, 100))
+    assert explorer.watcher_status(path, now=105) == expected
+
+
+def test_status_heartbeat_stale_and_unavailable(tmp_path):
+    path = tmp_path / "_alive.json"
+    path.write_text(json.dumps({"lanes": {"handoff": {"busy": True, "current_job": "index_docs"}}}),
+                    encoding="utf-8")
     os.utime(path, (100, 100))
     assert explorer.watcher_status(path, now=105) == (
-        "Watcher handoff:active research:idle checks:held claude:waiting overseer:unknown")
+        "handoff | index_docs / research | unknown / checks | unknown / claude | unknown / overseer | unknown")
     assert explorer.watcher_status(path, now=131) == "Watcher stale"
     path.write_text("{}", encoding="utf-8")
     assert explorer.watcher_status(path, now=105) == "Watcher unavailable"

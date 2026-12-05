@@ -189,6 +189,10 @@ COMPONENT_SUMMARIES = {
     "reports": "Overseer, watcher and handoff reporting rules.",
 }
 
+INDEX_MAX_CHARS = 8000
+JOB_PREVIEW_PRIORITY = {state: rank for rank, state in enumerate(
+    ("running", "released", "scheduled", "stopped", "done"))}
+
 
 def section_text(value):
     return json.dumps(value, ensure_ascii=False)
@@ -309,3 +313,49 @@ def harness_index(value):
         "version": value["version"],
         "sync_time": value["sync_time"],
     }
+
+
+def bound_harness_index(index, metadata):
+    """Fit the serialized tool response while keeping complete jobs in their section."""
+    jobs = index["current_jobs"]
+    result = {**index, "current_jobs": []}
+    remaining = INDEX_MAX_CHARS - len(section_text({**result, **metadata}))
+    if len(section_text(jobs)) - 2 <= remaining:
+        return index
+
+    # Keep the actual lookup diagnostic unless it alone crowds out the index.
+    if remaining < 0 and "lookup_reason" in metadata:
+        metadata["lookup_reason"] = "gan-lookup cache unreachable; served from disk"
+        remaining = INDEX_MAX_CHARS - len(section_text({**result, **metadata}))
+    if remaining < 0:
+        # Source sections still carry every reference. Keep one line per path
+        # in the index if the reference lists alone exhaust the response budget.
+        result["component_map"] = {
+            name: {**component, "sources": [ref.split(",", 1)[0] for ref in component["sources"]]}
+            for name, component in index["component_map"].items()
+        }
+        remaining = INDEX_MAX_CHARS - len(section_text({**result, **metadata}))
+    if remaining < 0:
+        # Paths alone can overflow. Keep the component metadata and as many
+        # whole citations as fit, independent of the cache's object key order.
+        components = result["component_map"]
+        result["component_map"] = {
+            name: {**component, "sources": []} for name, component in components.items()
+        }
+        remaining = INDEX_MAX_CHARS - len(section_text({**result, **metadata}))
+        for name in sorted(components):
+            sources = result["component_map"][name]["sources"]
+            for ref in components[name]["sources"]:
+                chars = len(section_text(ref)) + (2 if sources else 0)
+                if chars <= remaining:
+                    sources.append(ref)
+                    remaining -= chars
+
+    # Stable sorting keeps the existing name and recent-finish order within each state.
+    preview = result["current_jobs"]
+    for job in sorted(jobs, key=lambda entry: JOB_PREVIEW_PRIORITY[entry["state"]]):
+        chars = len(section_text(job)) + (2 if preview else 0)
+        if chars <= remaining:
+            preview.append(job)
+            remaining -= chars
+    return result

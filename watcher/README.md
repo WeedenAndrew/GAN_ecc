@@ -38,6 +38,51 @@ backups. Restart waits for a fresh heartbeat and live status before preparing
 the explorer pane. CLI updates still check lane state, attached windows, and
 CLI processes.
 
+### Guided Explorer restart
+
+For an authorized live activation, use a separate interactive Windows PowerShell
+console at the repo root with access to the existing `gan-ecc` Herdr session.
+Set Explorer mode and preview the guarded restart.
+
+```powershell
+$env:GAN_WATCHER_PANE = 'explorer'
+.\Gan_Herd_restart.cmd --dry-run --guided-explorer
+```
+
+An idle preview exits 0 with `SUMMARY: DRY RUN; nothing stopped`. A preview
+with busy lanes exits 2 and lists the blockers. Once handoff, research, checks,
+Claude, and Overseer are all idle, capture the immediate pre-activation
+baseline and run `.\Gan_Herd_restart.cmd --guided-explorer` from the same
+console with its input and output attached to the console. The live restart
+checks the lanes again before stopping the watchers.
+
+The guide runs during pane startup, after teardown and hidden watcher
+readiness. It keeps a confirmed running Explorer. If a verified sole
+foreground PowerShell in Directory (or legacy Watcher) still shows
+`Watcher idle` as its last visible line, the restart prints the pane and
+PowerShell PID and offers one 60-second recheck. In the existing Herdr
+window, take sole control of that pane's input. Confirm a visible bare primary
+PowerShell prompt with no selection, search, pending edit, or continuation.
+Avoid Enter while input is hidden or uncertain. Use a known cancel-line binding
+only when it is safe to discard the edit. If a bare prompt cannot be established
+safely, press **C** in the restart console or let the prompt time out. The
+prompt reveal was modeled in an isolated test and remains to be verified on
+the activation machine.
+
+When the bare prompt is visible, press **R** once in the restart console within
+60 seconds and leave Directory input untouched until the restart finishes. The
+guard rechecks pane identity, the same foreground PowerShell, and the visible
+bare primary prompt before launching Explorer. Success exits 0 with
+`SUMMARY: DONE; GAN herd restarted`. Cancellation, timeout, or a failed
+recheck refuses Explorer launch. The starter reports
+`GAN_ecc startup incomplete` for partial startup and the wrapper exits 1 with
+`SUMMARY: FAILED at ...` and the cause. Earlier restart steps can already have
+taken effect.
+
+For the existing guarded shell rollback, verify idle lanes again, set
+`$env:GAN_WATCHER_PANE = 'shell'`, and run `.\Gan_Herd_restart.cmd` from the
+operator console without the guide flag.
+
 ## Terminal workflow
 
 Use `watcher\gan-schedule.cmd` with `status`, `schedules`, or

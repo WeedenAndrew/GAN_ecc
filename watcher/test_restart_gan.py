@@ -95,6 +95,7 @@ def test_dry_run_never_changes_anything(job):
 
 
 def test_real_capture_reuses_switch_before_chat_exit(tmp_path, monkeypatch):
+    monkeypatch.setenv('GAN_WATCHER_PANE', 'explorer')
     monkeypatch.setattr(r.ov, 'STATE', tmp_path)
     events = []
     monkeypatch.setattr(r, 'processes', lambda: [])
@@ -156,16 +157,23 @@ def test_starter_errors_propagate(monkeypatch):
 
 def test_start_uses_existing_path_without_second_attached_window(monkeypatch):
     machine = object.__new__(r.Machine)
+    machine.mode = 'shell'
     machine.pane = 'w1:p1'
+    machine.universal = [{'ProcessId': 42}]
+    machine.shell_panes = {'Watcher': 'w1:p3', 'Overview': 'w1:p2', 'Overseer': 'w1:p1'}
     calls = []
     monkeypatch.setattr(r, 'wait_until', lambda *a: None)
-    monkeypatch.setattr(r.starter, 'main', lambda: calls.append('starter') or 0)
+    monkeypatch.setattr(r.starter, 'pane_list', lambda: [
+        {'pane_id': pane, 'label': label} for label, pane in machine.shell_panes.items()])
+    monkeypatch.setattr(r.starter, 'watcher_pane_state', lambda pane: 'shell')
+    monkeypatch.setattr(r.starter, 'main', lambda **kw: calls.append(kw) or 0)
     monkeypatch.setattr(r.ov, 'herdr', lambda *a: calls.append(a))
     monkeypatch.setattr(r, 'processes', lambda: [
         {'Name': 'herdr.exe', 'CommandLine': 'herdr.exe session attach gan-ecc'}])
     monkeypatch.setattr(r.subprocess, 'Popen', lambda *a, **kw: pytest.fail('second window'))
     machine.start()
-    assert calls == ['starter', ('send-keys', 'w1:p1', 'enter')]
+    assert calls == [{'shell_panes': machine.shell_panes, 'raise_on_failure': True},
+                     ('send-keys', 'w1:p1', 'enter')]
 
 
 def test_cache_restart_targets_only_verified_cache_process(monkeypatch):

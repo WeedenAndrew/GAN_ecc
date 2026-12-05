@@ -126,7 +126,140 @@ def test_default_harness_fits_on_current_repo(monkeypatch):
                for entry in result["component_map"].values())
 
 
-def test_sync_round_trip_keeps_full_values_and_paginates(monkeypatch):
+@pytest.mark.parametrize("source", ["disk", "cache", "lookup-error"])
+def test_over_budget_preview_preserves_priority_and_full_jobs(tmp_path, monkeypatch, source):
+    handoffs = tmp_path / "handoffs"
+    state = tmp_path / "state"
+    handoffs.mkdir()
+    state.mkdir()
+    monkeypatch.setenv("HANDOFF_DIR", str(handoffs))
+    monkeypatch.setenv("UNIVERSAL_STATE", str(state))
+    monkeypatch.setattr(reader, "section_pages", {})
+
+    schedules = {}
+    for number in range(80):
+        name = f"a_scheduled_{number:02}_é"
+        schedules[name] = {"job": name, "sha256": "a" * 64, "lane": "handoff",
+                           "run_at": "2030-01-01T00:00:00+00:00"}
+    (state / "schedules.json").write_text(json.dumps(schedules), encoding="utf-8")
+    for name, marker in (("b_stopped", "STOPPED"), ("c_done", "DONE"),
+                         ("y_released", "READY"), ("z_running", ".running")):
+        folder = handoffs / name
+        folder.mkdir()
+        (folder / "common.md").write_text("common")
+        (folder / "part-01.md").write_text("part")
+        (folder / marker).touch()
+
+    stored = {}
+    monkeypatch.setattr(reader.cache_helper, "request", lambda *args: stored or None)
+    monkeypatch.setattr(writer.cache_helper, "put", lambda ns, key, value: stored.update(value={"v": value}))
+    full = writer.sync() if source == "cache" else reader.disk_harness("fixture")
+    if source == "lookup-error":
+        def unavailable(key):
+            raise OSError("connection unavailable " * 35)
+
+        monkeypatch.setattr(reader.CACHE.store, "get", unavailable)
+
+    unbounded = maps.harness_index(full)
+    assert len(maps.section_text(unbounded)) > 8000
+    result = reader.harness()
+    assert result["fallback"] is (source != "cache")
+    assert len(json.dumps(result, ensure_ascii=False)) <= 8000
+    if source == "lookup-error":
+        assert "connection unavailable" in result["lookup_reason"]
+    preview = result["current_jobs"]
+    assert [entry["name"] for entry in preview[:3]] == ["z_running", "y_released", "a_scheduled_00_é"]
+    assert len(preview) < len(unbounded["current_jobs"])
+    assert all(entry in unbounded["current_jobs"] for entry in preview)
+    assert result["component_map"] == unbounded["component_map"]
+    assert reader.harness(if_sha=result["sha"])["unchanged"] is True
+
+    parts, offset = [], 0
+    while offset is not None:
+        page = reader.harness_section("jobs", offset, max_chars=913)
+        parts.append(page["content"])
+        offset = page.get("next_offset")
+    assert len(parts) > 1
+    expected = full["current_jobs"]["value"]
+    jobs = json.loads("".join(parts))["jobs"]
+    assert jobs == expected["jobs"]
+    assert set(schedules) < {entry["job"] for entry in jobs}
+
+
+@pytest.mark.parametrize("source", ["disk", "published", "lookup-error"])
+def test_fixed_fields_fit_after_source_line_lists_are_shortened(tmp_path, monkeypatch, source):
+    handoffs = tmp_path / "handoffs"
+    handoffs.mkdir()
+    job = handoffs / "running_job"
+    job.mkdir()
+    (job / "common.md").write_text("common", encoding="utf-8")
+    (job / "part-01.md").write_text("part", encoding="utf-8")
+    (job / ".running").touch()
+    monkeypatch.setenv("HANDOFF_DIR", str(handoffs))
+    monkeypatch.setenv("UNIVERSAL_STATE", str(tmp_path / "state"))
+    monkeypatch.setattr(maps, "now", lambda: "2030-01-01T00:00:00+00:00")
+    monkeypatch.setattr(reader, "section_pages", {})
+    component_map = maps.component_map
+
+    def with_extra_sources():
+        components = component_map()
+        components["reports"]["additional"] = [
+            {"source": f"reports/{number:03}_{'é' * 60}.md", "line": line, "definition": "report"}
+            for number in range(120) for line in (1, 2)
+        ]
+        return components
+
+    monkeypatch.setattr(maps, "component_map", with_extra_sources)
+    stored = {}
+    monkeypatch.setattr(reader.cache_helper, "request", lambda *args: stored or None)
+    monkeypatch.setattr(writer.cache_helper, "put", lambda ns, key, value: stored.update(value={"v": value}))
+    if source == "published":
+        writer.sync()
+    if source == "lookup-error":
+        def unavailable(key):
+            raise OSError("connection unavailable " * 350)
+
+        monkeypatch.setattr(reader.CACHE.store, "get", unavailable)
+    full = reader.full_harness()
+    unbounded = maps.harness_index(full)
+    first_lines = {
+        name: {**component, "sources": [ref.split(",", 1)[0] for ref in component["sources"]]}
+        for name, component in unbounded["component_map"].items()
+    }
+    fixed_fields = {**unbounded, "component_map": first_lines, "current_jobs": []}
+    assert len(maps.section_text(fixed_fields)) > maps.INDEX_MAX_CHARS
+
+    result = reader.harness()
+    assert len(maps.section_text(result)) <= maps.INDEX_MAX_CHARS
+    assert result["fallback"] is (source != "published")
+    if source == "lookup-error":
+        assert result["lookup_reason"] == "gan-lookup cache unreachable; served from disk"
+    assert isinstance(result["current_jobs"], list)
+    assert result["files"] == unbounded["files"]
+    assert result["version"] == unbounded["version"] and result["sync_time"] == unbounded["sync_time"]
+    assert result["component_map"].keys() == first_lines.keys()
+    assert result["component_map"]["lanes"] == first_lines["lanes"]
+    for name, component in result["component_map"].items():
+        assert isinstance(component["sources"], list)
+        assert all(ref in first_lines[name]["sources"] for ref in component["sources"])
+        assert {**component, "sources": first_lines[name]["sources"]} == first_lines[name]
+    unchanged = reader.harness(if_sha=result["sha"])
+    assert unchanged["unchanged"] is True and unchanged["sha"] == result["sha"]
+    assert unchanged["tier"] == ("L1" if source == "published" else "L3")
+
+    for name, expected in (("reports", full["component_map"]["value"]["reports"]),
+                           ("jobs", full["current_jobs"]["value"])):
+        parts, offset = [], 0
+        while offset is not None:
+            page = reader.harness_section(name, offset, max_chars=997)
+            parts.append(page["content"])
+            offset = page.get("next_offset")
+        assert "".join(parts) == maps.section_text(expected)
+
+
+def test_sync_round_trip_keeps_full_values_and_paginates(tmp_path, monkeypatch):
+    monkeypatch.setenv("HANDOFF_DIR", str(tmp_path / "handoffs"))
+    monkeypatch.setenv("UNIVERSAL_STATE", str(tmp_path / "state"))
     payload = {}
     monkeypatch.setattr(reader.cache_helper, "request", lambda *args: payload or None)
     monkeypatch.setattr(writer.cache_helper, "put", lambda ns, key, value: payload.update(value={"v": value}))

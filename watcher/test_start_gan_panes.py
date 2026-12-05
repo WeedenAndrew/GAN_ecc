@@ -39,6 +39,7 @@ class FakeHerdr:
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
+    monkeypatch.setenv("GAN_WATCHER_PANE", "shell")
     monkeypatch.setattr(sgp, "LOG", tmp_path / "start-gan.log")
     monkeypatch.setattr(sgp, "wait_for_session", lambda: True)
     monkeypatch.setattr(sgp, "start_cache", lambda: "already up")

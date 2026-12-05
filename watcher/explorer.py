@@ -275,17 +275,25 @@ def watcher_status(path, now=None):
         for name in LANES:
             lane = lanes.get(name)
             if not isinstance(lane, dict) or not isinstance(lane.get("busy"), bool):
-                state = "unknown"
-            elif lane.get("held"):
-                state = "held"
-            elif lane["busy"]:
-                state = "active"
+                states.append(f"{name} | unknown")
+                continue
+
+            status = None
+            if lane.get("held"):
+                status = "held"
             elif lane.get("waiting_until"):
-                state = "waiting"
-            else:
-                state = "idle"
-            states.append(f"{name}:{state}")
-        return "Watcher " + " ".join(states)
+                status = "waiting"
+
+            if lane["busy"]:
+                job = lane.get("current_job")
+                job = " ".join(job.split()) if isinstance(job, str) else ""
+                activity = f"{name} | {job or 'starting or finishing'}"
+                if status:
+                    activity += f" ({status})"
+                states.append(activity)
+            elif status:
+                states.append(f"{name} | {status}")
+        return " / ".join(states) if states else "Watcher idle"
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return "Watcher unavailable"
 

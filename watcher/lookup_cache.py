@@ -569,27 +569,30 @@ class Cascade:
         return payload, sha, "L3", l2_error
 
     def read(self, tool, args, fingerprint, build, if_sha=None, storable=lambda payload: True,
-             shape=lambda payload: payload, held=None):
+             shape=lambda payload: payload, held=None, shape_with_metadata=None):
         """One gan-memory read: cascade, then if_sha, then stats. shape() pages a cached text;
-        held is the payload an earlier page of the same read already holds in this process (L1)."""
+        held is the payload an earlier page of the same read already holds in this process (L1).
+        shape_with_metadata() can fit a payload against the response metadata before hashing it.
+        """
         if held is not None:
             payload, sha, tier, l2_error = held, digest(held), "L1", None
             self.count("l1_hits")
         else:
             payload, sha, tier, l2_error = self.lookup(tool, args, fingerprint, build, storable)
-        result = shape(payload)
+        metadata = {"sha": sha, "tier": tier}
+        if l2_error:
+            metadata.update(fallback=True,
+                            lookup_reason=f"gan-lookup cache unreachable ({l2_error}); served from disk")
+        result = shape(payload) if shape_with_metadata is None else shape_with_metadata(payload, metadata)
         if result is not payload:
             sha = digest(result)
+            metadata["sha"] = sha
         if if_sha is not None and if_sha == sha:
             self.count("unchanged")
             self.count("bytes_avoided", len(canonical(result).encode("utf-8")))
-            response = {"unchanged": True, "sha": sha, "tier": tier}
+            response = {"unchanged": True, **metadata}
         else:
-            response = {**result, "sha": sha, "tier": tier} if isinstance(result, dict) else \
-                {"value": result, "sha": sha, "tier": tier}
-        if l2_error:
-            response.update(fallback=True,
-                            lookup_reason=f"gan-lookup cache unreachable ({l2_error}); served from disk")
+            response = {**result, **metadata} if isinstance(result, dict) else {"value": result, **metadata}
         self.count("bytes_served", len(canonical(response).encode("utf-8")))
         if self.flushed_at is None or self.clock() - self.flushed_at >= FLUSH_SECONDS:
             self.flush()

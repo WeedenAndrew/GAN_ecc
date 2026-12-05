@@ -1,14 +1,17 @@
 Restart plan (shell; runtime IDs shown as placeholders)
 Read _alive.json and GET http://127.0.0.1:8765/status (HTTP timeout 5 s). Require all five lanes, each with busy and current_job. Missing or invalid state, or an unavailable endpoint, fails the check.
-The preview itself performs only this lane read and returns 2 for busy lanes or 0 for idle lanes.
+The preview reads pane identities and lane state. Return 2 for busy lanes or 0 for idle lanes.
 Discover process identities (subprocess timeout 45 s): ["powershell.exe", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine,@{n='WindowTitle';e={if ($_.Name -eq 'cmd.exe') {(Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue).MainWindowTitle}}} | ConvertTo-Json -Compress"]
-Read overseer-active.json for the provider and pane. Resolve the pane from active state, overseer-panes.json auto, then w1:p1. Read checks/runs/_lock/pid if present and require digits.
+Read overseer-active.json for the provider and pane. Read checks/runs/_lock/pid if present and require digits.
 Identify local universal Python processes and cache cmd.exe launchers by command line and window title.
 Discovery cache ping (subprocess timeout 20 s): ["<MACHINE>/projects\\custom_Database\\tools\\.venv-nitric\\Scripts\\python.exe", "<MACHINE>/projects\\custom_Database\\tools\\cache_helper.py", "ping"]
 A ping failure or subprocess error marks cache unavailable.
 For busy lanes, refuse unless --force is passed and confirmation is exactly yes after trimming whitespace.
 Require heartbeat age at most 30 s and exactly one matching universal PID from process discovery.
-If a provider is active, read its prompt and require an empty chat input (subprocess timeout 10 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "read", "--source", "visible", "<Overseer id>"]
+Resolve rollback panes before stopping processes (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "list"]
+Require one Directory or legacy Watcher, one Overview and one Overseer with distinct IDs. Refuse unreadable or ambiguous identities or disagreement with the active Overseer pane.
+Check the Watcher foreground before teardown (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "process-info", "--pane", "w1:p3"]
+If a provider is active, read its prompt and require an empty chat input (subprocess timeout 10 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "read", "--source", "visible", "w1:p1"]
 Repeat the heartbeat and /status lane read immediately before any stop. Refuse if the busy-job list changed.
 All restart polls below allow 25 s and sleep 0.5 s after a false predicate. A timed-out wait or a handled error reports the failed step and returns 1.
 Stop checks watcher when the lock PID is alive and matches checks/watch.sh (subprocess timeout 45 s): ["C:/Program Files/Git/bin/bash.exe", "-c", "pid=\"$1\"; if kill -0 \"$pid\" 2>/dev/null; then args=\"$(ps -p \"$pid\" -f)\"; case \"$args\" in *checks/watch.sh*) ;; *) echo \"checks PID identity unverified\"; exit 1;; esac; kill -TERM \"$pid\" || exit 1; for i in {1..40}; do kill -0 \"$pid\" 2>/dev/null || exit 0; sleep .25; done; exit 1; fi", "_", "<checks PID>"]
@@ -17,16 +20,16 @@ Skip universal children whose parent is already in the universal process set.
 Before each top-level kill, repeat CIM and require identical command line for the PID (subprocess timeout 45 s): ["powershell.exe", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine,@{n='WindowTitle';e={if ($_.Name -eq 'cmd.exe') {(Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue).MainWindowTitle}}} | ConvertTo-Json -Compress"]
 Stop verified universal process tree (subprocess timeout 45 s): ["taskkill.exe", "/PID", "<universal PID>", "/T", "/F"]
 Wait for watchers exit by repeating CIM until none of the original watcher PIDs remain.
-If a provider is active, capture chat (subprocess timeout 10 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "read", "--source", "recent", "--lines", "120", "<Overseer id>"]
+If a provider is active, capture chat (subprocess timeout 10 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "read", "--source", "recent", "--lines", "120", "w1:p1"]
 Save the captured tail to watcher/state/overseer-switch.md. Read or write failure aborts before close.
-Close active Claude (subprocess timeout 10 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "run", "<Overseer id>", "/exit"]
-Close active Codex (subprocess timeout 10 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "send-keys", "<Overseer id>", "ctrl+d"]
+Close active Claude (subprocess timeout 10 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "run", "w1:p1", "/exit"]
+Close active Codex (subprocess timeout 10 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "send-keys", "w1:p1", "ctrl+d"]
 If a provider was active, wait for Overseer chat exit by reading overseer-active.json until it has no provider.
-If a provider was active, wait for old Overseer launcher standby (or Q to leave standby:) (subprocess timeout 10 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "read", "--source", "visible", "<Overseer id>"]
-Read Overseer prompt to detect old launcher standby (subprocess timeout 10 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "read", "--source", "visible", "<Overseer id>"]
-Exit old launcher if standby is visible (subprocess timeout 10 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "run", "<Overseer id>", "q"]
-Wait for Overseer shell prompt (starter.idle) (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "read", "--source", "visible", "<Overseer id>"]
-The starter idle check uses empty output or a bare last shell-prompt line, with the historical Overseer ID protected by the active-chat guard.
+If a provider was active, wait for old Overseer launcher standby (or Q to leave standby:) (subprocess timeout 10 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "read", "--source", "visible", "w1:p1"]
+Read Overseer prompt to detect old launcher standby (subprocess timeout 10 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "read", "--source", "visible", "w1:p1"]
+Exit old launcher if standby is visible (subprocess timeout 10 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "run", "w1:p1", "q"]
+Wait for Overseer shell prompt (starter.idle) (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "read", "--source", "visible", "w1:p1"]
+Require a readable Overseer pane with empty output or a bare last shell-prompt line. The active-chat guard uses the resolved Overseer ID.
 Cache restart branch (only with --cache). Refuse if the cache answers but no local launcher was verified.
 Stop each verified cache launcher (subprocess timeout 45 s): ["taskkill.exe", "/PID", "<cache PID>", "/T", "/F"]
 If launchers were stopped, wait until cache stops answering (subprocess timeout 20 s): ["<MACHINE>/projects\\custom_Database\\tools\\.venv-nitric\\Scripts\\python.exe", "<MACHINE>/projects\\custom_Database\\tools\\cache_helper.py", "ping"]
@@ -41,6 +44,10 @@ Best-effort CLI update with idle checks (subprocess timeout 350 s): ["<MACHINE>/
 On updater error or nonzero exit, print a warning and continue.
 Sync harness (subprocess timeout 45 s): ["<MACHINE>/projects\\GAN_ecc\\watcher\\.venv\\Scripts\\python.exe", "<MACHINE>/projects\\GAN_ecc\\watcher\\sync_overseer_harness.py"]
 Abort on sync failure.
+Recheck rollback pane identities (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "list"]
+Recheck Watcher foreground (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "process-info", "--pane", "w1:p3"]
+Quit only a confirmed foreground Explorer (subprocess timeout 10 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "send-keys", "w1:p3", "ctrl+c"]
+After quitting Explorer, wait for the Watcher shell to own the foreground again.
 Before pane starter, wait for Watcher shell prompt (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "read", "--source", "visible", "w1:p3"]
 Call start_gan_panes.main() in process:
 DRY RUN: GAN_WATCHER_PANE=shell
@@ -55,43 +62,40 @@ If cache down, rotate history (newline on stdin) (subprocess timeout 60 s): ["cm
 Ignore rotation's exit code. A rotation or launch exception aborts recovery.
 If cache down, start cache and repeat ping: ["cmd", "/c", "start", "Andrew research cache", "/min", "/D", "<MACHINE>/projects\\custom_Database\\tools\\cache-service", "cmd", "/k", "nitric start --no-browser"]
 Allow 150 s for recovery, sleeping 5 s before each ping.
-Notify the cache result. If it still does not answer, exit 1 before sync.
+Notify the cache result. If it still does not answer or recovery raises an error, exit 1 before sync.
 Sync harness (subprocess timeout 45 s): ["<MACHINE>/projects\\GAN_ecc\\watcher\\.venv\\Scripts\\python.exe", "<MACHINE>/projects\\GAN_ecc\\watcher\\sync_overseer_harness.py"]
-Notify sync outcome with stdout on success or the last 200 stderr characters on failure. A nonzero exit returns 1. A subprocess exception aborts this starter.
+Notify sync outcome with stdout on success or the last 200 stderr characters on failure. A nonzero exit or subprocess error fails the starter.
 Resolve pane IDs by label (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "list"]
 If pane list fails or its JSON cannot supply panes, notify and exit 1.
-If Overview is missing (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "split", "<Watcher id or last pane id>", "--direction", "down", "--cwd", "<MACHINE>/projects\\GAN_ecc"]
-A nonzero split exit fails Overview startup.
-After split, find new pane ID (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "list"]
-Require exactly one new pane ID. Any other count fails Overview startup.
-Rename new pane (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "rename", "<new pane id>", "Overview"]
-Use the new ID for Overview and continue after a nonzero rename exit. Missing Watcher or Overseer labels fail those panes.
-Layout (resolve by label; historical IDs shown):
+Require the same resolved pane IDs before starting any pane. Preserve the layout and labels.
+Layout (resolved IDs):
   Watcher w1:p3: pwsh -NoProfile -File '<MACHINE>/projects\GAN_ecc\watcher\run-watcher-in-herdr.ps1'
-    Idle check (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "read", "--source", "visible", "<Watcher id>"]
-    An empty pane or a last nonblank line matching the bare shell-prompt pattern is idle. Use stdout even on a nonzero read exit. Leave a non-idle pane alone.
-    Start if idle (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "run", "<Watcher id>", "pwsh -NoProfile -File '<MACHINE>/projects\\GAN_ecc\\watcher\\run-watcher-in-herdr.ps1'"]
+    Idle check (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "read", "--source", "visible", "w1:p3"]
+    An empty pane or a last nonblank line matching the bare shell-prompt pattern is idle. A failed read fails startup for that pane. Leave a non-idle pane alone.
+    Start if idle (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "run", "w1:p3", "pwsh -NoProfile -File '<MACHINE>/projects\\GAN_ecc\\watcher\\run-watcher-in-herdr.ps1'"]
   Overview w1:p2: pwsh -NoProfile -File '<MACHINE>/projects\GAN_ecc\watcher\show-herdr-overview.ps1'
-    Idle check (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "read", "--source", "visible", "<Overview id>"]
-    An empty pane or a last nonblank line matching the bare shell-prompt pattern is idle. Use stdout even on a nonzero read exit. Leave a non-idle pane alone.
-    Start if idle (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "run", "<Overview id>", "pwsh -NoProfile -File '<MACHINE>/projects\\GAN_ecc\\watcher\\show-herdr-overview.ps1'"]
+    Idle check (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "read", "--source", "visible", "w1:p2"]
+    An empty pane or a last nonblank line matching the bare shell-prompt pattern is idle. A failed read fails startup for that pane. Leave a non-idle pane alone.
+    Start if idle (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "run", "w1:p2", "pwsh -NoProfile -File '<MACHINE>/projects\\GAN_ecc\\watcher\\show-herdr-overview.ps1'"]
   Overseer w1:p1: & '<MACHINE>/projects\GAN_ecc\watcher\.venv\Scripts\python.exe' '<MACHINE>/projects\GAN_ecc\watcher\herdr_overseer.py' auto w1:p1
     Read overseer-active.json first. A provider leaves the pane alone. Unreadable or malformed state is treated as no open chat.
-    Idle check (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "read", "--source", "visible", "<Overseer id>"]
-    An empty pane or a last nonblank line matching the bare shell-prompt pattern is idle. Use stdout even on a nonzero read exit. Leave a non-idle pane alone.
-    Start if idle (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "run", "<Overseer id>", "& '<MACHINE>/projects\\GAN_ecc\\watcher\\.venv\\Scripts\\python.exe' '<MACHINE>/projects\\GAN_ecc\\watcher\\herdr_overseer.py' auto <Overseer id>"]
+    Idle check (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "read", "--source", "visible", "w1:p1"]
+    An empty pane or a last nonblank line matching the bare shell-prompt pattern is idle. A failed read fails startup for that pane. Leave a non-idle pane alone.
+    Start if idle (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "run", "w1:p1", "& '<MACHINE>/projects\\GAN_ecc\\watcher\\.venv\\Scripts\\python.exe' '<MACHINE>/projects\\GAN_ecc\\watcher\\herdr_overseer.py' auto w1:p1"]
 A nonzero pane run, OS error, runtime error or subprocess error notifies and continues with the next pane. Record failure for the final exit.
 Shell mode propagates per-pane value, key and type errors, including malformed split JSON.
 Detached notifier: ["<MACHINE>/projects\\GAN_ecc\\watcher\\.venv\\Scripts\\pythonw.exe", "<MACHINE>/projects\\GAN_ecc\\watcher\\job_notifier.py"]
 Use pythonw.exe if present, otherwise use python.exe. Notify and record failure on launch error.
-Notify GAN_ecc ready with the started panes or already-running message. Exit 1 if any pane or notifier failed, otherwise exit 0.
-Abort restart if the pane starter fails.
+On any pane or notifier failure, notify GAN_ecc startup incomplete and exit 1. On success, notify GAN_ecc ready with the started panes or already-running message and exit 0.
+Abort restart if the pane starter fails, and include its component and cause in SUMMARY.
 Wait for Watcher to leave the shell prompt (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "read", "--source", "visible", "w1:p3"]
 Wait for Overview to leave the shell prompt (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "read", "--source", "visible", "w1:p2"]
 Wait for Overseer to leave the shell prompt (subprocess timeout 15 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "read", "--source", "visible", "w1:p1"]
-Wait for fresh Overseer launcher standby (or Q to leave standby:) (subprocess timeout 10 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "read", "--source", "visible", "<Overseer id>"]
-Reopen chat (subprocess timeout 10 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "send-keys", "<Overseer id>", "enter"]
-Wait for fresh Overseer chat by reading overseer-active.json until it reports a provider.
+Wait for fresh Overseer launcher standby (or Q to leave standby:) (subprocess timeout 10 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "read", "--source", "visible", "w1:p1"]
+Reopen chat (subprocess timeout 10 s): ["<MACHINE>/localappdata\\herdr\\bin\\v0.9.5\\herdr.exe", "--session", "gan-ecc", "pane", "send-keys", "w1:p1", "enter"]
+Wait for fresh Overseer chat by reading overseer-active.json until it reports a provider in the resolved Overseer pane.
+Watcher ready: new PID in _alive.json (age <= 30 s), HTTP 200 from http://127.0.0.1:8765/status with all five lanes (HTTP timeout 5 s), and exactly one listener at 127.0.0.1:8765 owned by that PID.
+Read port 8765 listeners (subprocess timeout 5 s): ["powershell.exe", "-NoProfile", "-Command", "Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object LocalPort -eq 8765 | ForEach-Object { '{0} {1}' -f $_.LocalAddress, $_.OwningProcess }"]
 Repeat CIM to check for an attached gan-ecc herdr client (subprocess timeout 45 s): ["powershell.exe", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine,@{n='WindowTitle';e={if ($_.Name -eq 'cmd.exe') {(Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue).MainWindowTitle}}} | ConvertTo-Json -Compress"]
 If attached, print status and keep the existing window.
 Attach in a new console only if detached: cmd.exe /d /c title Gan_Herd & <MACHINE>/localappdata\herdr\bin\v0.9.5\herdr.exe session attach gan-ecc

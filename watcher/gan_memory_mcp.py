@@ -123,7 +123,8 @@ def build_harness():
 
 def harness(if_sha=None):
     return CACHE.read("harness", {}, harness_fingerprint, build_harness, if_sha,
-                      storable=lambda payload: disk_files_match(payload.get("files", {})))
+                      storable=lambda payload: disk_files_match(payload.get("files", {})),
+                      shape_with_metadata=harness_map.bound_harness_index)
 
 
 def build_section(name):

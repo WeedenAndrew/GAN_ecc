@@ -19,7 +19,10 @@ REPO = starter.REPO
 PYTHON = starter.WATCHER / '.venv/Scripts/python.exe'
 BASH = 'C:/Program Files/Git/bin/bash.exe'
 STATUS = 'http://127.0.0.1:8765/status'
+GUIDE_SECONDS = 60
 PROCESS_QUERY = "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine,@{n='WindowTitle';e={if ($_.Name -eq 'cmd.exe') {(Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue).MainWindowTitle}}} | ConvertTo-Json -Compress"
+LISTENER_QUERY = ("Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object LocalPort -eq 8765 | "
+                  "ForEach-Object { '{0} {1}' -f $_.LocalAddress, $_.OwningProcess }")
 STOP_CHECKS = ('pid="$1"; if kill -0 "$pid" 2>/dev/null; then '
                'args="$(ps -p "$pid" -f)"; case "$args" in *checks/watch.sh*) ;; '
                '*) echo "checks PID identity unverified"; exit 1;; esac; '
@@ -39,12 +42,14 @@ def processes(*, timeout=45):
     return rows if isinstance(rows, list) else [rows]
 
 
-def lane_state(*, heartbeat_fallback=False):
+def lane_state(*, heartbeat_fallback=False, require_http_200=False):
     # The watcher writes this atomically, including jobs owned by the old bash loops.
     value = json.loads((ov.STATE / '_alive.json').read_text(encoding='utf-8'))
     # Query the live owner's in-memory lanes too, avoiding a heartbeat interval gap.
     try:
         with urlopen(STATUS, timeout=5) as response:
+            if require_http_200 and response.status != 200:
+                raise ValueError('watcher /status did not return HTTP 200')
             value['lanes'] = json.load(response)['lanes']
     except OSError:
         if not heartbeat_fallback:
@@ -84,15 +89,28 @@ def wait_until(predicate, description):
 
 
 # Andrew 2026-12-03: "implement B2 and B3 as a dry run and gurantee A4 as a finalized check"
-def watcher_ready(previous_pids):
+def watcher_ready(previous_pids, *, require_listener=False):
     try:
         heartbeat = ov.STATE / '_alive.json'
         if time.time() - heartbeat.stat().st_mtime > 30:
             return False
-        state = lane_state()
-        return type(state['pid']) is int and state['pid'] > 0 and state['pid'] not in previous_pids
-    except (OSError, ValueError, KeyError, TypeError):
+        state = lane_state(require_http_200=True) if require_listener else lane_state()
+        pid = state['pid']
+        if type(pid) is not int or pid <= 0 or pid in previous_pids:
+            return False
+        if require_listener:
+            listeners = run(['powershell.exe', '-NoProfile', '-Command', LISTENER_QUERY], timeout=5)
+            return listeners.split() == ['127.0.0.1', str(pid)]
+        return True
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
         return False
+
+
+def shell_rollback_panes(active):
+    panes = starter.resolve_shell_panes(starter.pane_list())
+    if active.get('provider') and active.get('pane') != panes['Overseer']:
+        raise RuntimeError('active Overseer pane conflicts with the Overseer label')
+    return panes
 
 
 def attach_command():
@@ -100,33 +118,77 @@ def attach_command():
     return f'cmd.exe /d /c title Gan_Herd & {attach}'
 
 
-def describe_dry_run(args):
+def guide_directory(label, pane, shell_pid):
+    import msvcrt
+
+    deadline = time.monotonic() + GUIDE_SECONDS
+    print(f'Guided Explorer recovery for {label} ({pane}), PowerShell PID {shell_pid}.\n'
+          'In the existing Herdr window, inspect that pane and take sole control of its input.\n'
+          'If you can safely discard any pending edit, use your known PowerShell cancel-line binding. '
+          'Avoid submitting hidden input.\n'
+          'Once a bare primary PowerShell prompt is visible, stop typing there and return to this console.\n'
+          f'Press R here to recheck or C to cancel within {GUIDE_SECONDS} seconds. '
+          'Keep Directory input untouched until restart finishes.', flush=True)
+    try:
+        while time.monotonic() < deadline:
+            if msvcrt.kbhit():
+                key = msvcrt.getwch().lower()
+                if key in ('\x00', '\xe0'):
+                    msvcrt.getwch()  # Consume the second code of a function or arrow key.
+                elif key == 'r':
+                    return
+                elif key == 'c':
+                    break
+            time.sleep(.1)
+        else:
+            raise RuntimeError('guided Explorer recovery timed out before the operator requested a recheck')
+    except KeyboardInterrupt:
+        pass
+    raise RuntimeError('guided Explorer recovery cancelled by operator')
+
+
+def describe_dry_run(args, shell_panes=None):
     mode = watcher_host.pane_mode()
+    guided = getattr(args, 'guided_explorer', False)
     show = starter.show_command
     herdr = starter.herdr_command
     print(f"Restart plan ({mode}; runtime IDs shown as placeholders)")
     if getattr(args, 'from_restart_cmd', False):
         show("Gan_Herd_restart.cmd delegates to Python", [str(PYTHON), str(starter.WATCHER / 'restart_gan.py'), '%*'])
         print("The wrapper saves and propagates Python's exit code, pausing only when invoked without arguments.")
+    if guided:
+        print("With --guided-explorer, require an interactive Windows restart console before live restart.")
 
     def overseer_command(label, *argv):
         show(label, [str(ov.HERDR), '--session', starter.SESSION, 'pane', *argv], timeout=10)
 
     cim = ['powershell.exe', '-NoProfile', '-Command', PROCESS_QUERY]
-    pane = '<Overseer id>'
+    pane = shell_panes['Overseer'] if shell_panes is not None else '<Overseer id>'
     visible = ('read', '--source', 'visible', pane)
     cache_branch = 'selected' if args.cache else 'only with --cache'
     print(f"Read _alive.json and GET {STATUS} (HTTP timeout 5 s). Require all five lanes, each with "
           "busy and current_job. Missing or invalid state, or an unavailable endpoint, fails the check.")
-    print("The preview itself performs only this lane read and returns 2 for busy lanes or 0 for idle lanes.")
+    if shell_panes is not None:
+        print("The preview reads pane identities and lane state. Return 2 for busy lanes or 0 for idle lanes.")
+    else:
+        print("The preview itself performs only this lane read and returns 2 for busy lanes or 0 for idle lanes.")
     show("Discover process identities", cim, timeout=45)
-    print("Read overseer-active.json for the provider and pane. Resolve the pane from active state, "
-          "overseer-panes.json auto, then w1:p1. Read checks/runs/_lock/pid if present and require digits.")
+    if shell_panes is not None:
+        print("Read overseer-active.json for the provider and pane. Read checks/runs/_lock/pid if present and require digits.")
+    else:
+        print("Read overseer-active.json for the provider and pane. Resolve the pane from active state, "
+              "overseer-panes.json auto, then w1:p1. Read checks/runs/_lock/pid if present and require digits.")
     print("Identify local universal Python processes and cache cmd.exe launchers by command line and window title.")
     show("Discovery cache ping", starter.CACHE_PING, timeout=20)
     print("A ping failure or subprocess error marks cache unavailable.")
     print("For busy lanes, refuse unless --force is passed and confirmation is exactly yes after trimming whitespace.")
     print("Require heartbeat age at most 30 s and exactly one matching universal PID from process discovery.")
+    if shell_panes is not None:
+        show("Resolve rollback panes before stopping processes", herdr('pane', 'list'), timeout=15)
+        print("Require one Directory or legacy Watcher, one Overview and one Overseer with distinct IDs. "
+              "Refuse unreadable or ambiguous identities or disagreement with the active Overseer pane.")
+        show("Check the Watcher foreground before teardown",
+             herdr('pane', 'process-info', '--pane', shell_panes['Watcher']), timeout=15)
     overseer_command("If a provider is active, read its prompt and require an empty chat input", *visible)
     print("Repeat the heartbeat and /status lane read immediately before any stop. Refuse if the busy-job list changed.")
     print("All restart polls below allow 25 s and sleep 0.5 s after a false predicate. A timed-out wait "
@@ -149,8 +211,12 @@ def describe_dry_run(args):
     overseer_command("Read Overseer prompt to detect old launcher standby", *visible)
     overseer_command("Exit old launcher if standby is visible", 'run', pane, 'q')
     show("Wait for Overseer shell prompt (starter.idle)", herdr('pane', *visible), timeout=15)
-    print("The starter idle check uses empty output or a bare last shell-prompt line, with the historical "
-          "Overseer ID protected by the active-chat guard.")
+    if shell_panes is not None:
+        print("Require a readable Overseer pane with empty output or a bare last shell-prompt line. "
+              "The active-chat guard uses the resolved Overseer ID.")
+    else:
+        print("The starter idle check uses empty output or a bare last shell-prompt line, with the historical "
+              "Overseer ID protected by the active-chat guard.")
     print(f"Cache restart branch ({cache_branch}). Refuse if the cache answers but no local launcher was verified.")
     show("Stop each verified cache launcher", ['taskkill.exe', '/PID', '<cache PID>', '/T', '/F'], timeout=45)
     show("If launchers were stopped, wait until cache stops answering", starter.CACHE_PING, timeout=20)
@@ -160,28 +226,40 @@ def describe_dry_run(args):
     print("On updater error or nonzero exit, print a warning and continue.")
     show("Sync harness", starter.SYNC, timeout=45)
     print("Abort on sync failure.")
-    if mode == 'shell':
+    if shell_panes is not None:
+        target = shell_panes['Watcher']
+        show("Recheck rollback pane identities", herdr('pane', 'list'), timeout=15)
+        show("Recheck Watcher foreground",
+             herdr('pane', 'process-info', '--pane', target), timeout=15)
+        overseer_command("Quit only a confirmed foreground Explorer", 'send-keys', target, 'ctrl+c')
+        print("After quitting Explorer, wait for the Watcher shell to own the foreground again.")
         show("Before pane starter, wait for Watcher shell prompt",
-             herdr('pane', 'read', '--source', 'visible', 'w1:p3'), timeout=15)
+             herdr('pane', 'read', '--source', 'visible', target), timeout=15)
     print("Call start_gan_panes.main() in process:")
     readiness = (f"Watcher ready: new PID (positive integer) in _alive.json (age <= 30 s) and "
                  f"GET {STATUS} (HTTP timeout 5 s) with all lanes. Retry on invalid or unavailable state."
                  if mode == 'explorer' else None)
-    starter.describe(mode, watcher_readiness=readiness)
-    print("Abort restart if the pane starter fails.")
+    starter.describe(mode, watcher_readiness=readiness, shell_panes=shell_panes,
+                     guide_seconds=GUIDE_SECONDS if guided else None)
+    print("Abort restart if the pane starter fails, and include its component and cause in SUMMARY.")
     if mode == 'explorer':
         labels = ('Overview', 'Overseer')
         print("Reuse Overview and Overseer IDs from the pane starter. Abort on a missing ID.")
     else:
         labels = ('Watcher', 'Overview', 'Overseer')
-    for pane, label, _ in starter.PANES:
+    for target, label, _ in starter.pane_commands(mode, shell_panes):
         if label in labels:
             show(f"Wait for {label} to leave the shell prompt",
-                 herdr('pane', 'read', '--source', 'visible', pane if mode == 'shell' else f'<{label} id>'),
+                 herdr('pane', 'read', '--source', 'visible', target if mode == 'shell' else f'<{label} id>'),
                  timeout=15)
     overseer_command("Wait for fresh Overseer launcher standby (or Q to leave standby:)", *visible)
-    overseer_command("Reopen chat", 'send-keys', '<Overseer id>', 'enter')
-    print("Wait for fresh Overseer chat by reading overseer-active.json until it reports a provider.")
+    overseer_command("Reopen chat", 'send-keys', pane, 'enter')
+    print("Wait for fresh Overseer chat by reading overseer-active.json until it reports a provider"
+          + (" in the resolved Overseer pane." if shell_panes is not None else "."))
+    if shell_panes is not None:
+        print(f"Watcher ready: new PID in _alive.json (age <= 30 s), HTTP 200 from {STATUS} with "
+              "all five lanes (HTTP timeout 5 s), and exactly one listener at 127.0.0.1:8765 owned by that PID.")
+        show("Read port 8765 listeners", ['powershell.exe', '-NoProfile', '-Command', LISTENER_QUERY], timeout=5)
     show("Repeat CIM to check for an attached gan-ecc herdr client", cim, timeout=45)
     print("If attached, print status and keep the existing window.")
     print(f"Attach in a new console only if detached: {attach_command()}")
@@ -189,10 +267,14 @@ def describe_dry_run(args):
 
 
 class Machine:
+    explorer_guide = None
+
     def __init__(self):
+        self.mode = watcher_host.pane_mode()
         self.rows = processes()
         self.active = ov.read_state('overseer-active')
-        self.pane = self.active.get('pane') or ov.read_state('overseer-panes').get('auto', 'w1:p1')
+        self.pane = (self.active.get('pane') or ov.read_state('overseer-panes').get('auto', 'w1:p1')
+                     if self.mode == 'explorer' else None)
         self.checks_pid = None
         lock = REPO / 'checks/runs/_lock/pid'
         if lock.exists():
@@ -218,17 +300,18 @@ class Machine:
             print(f"Universal: PID {p['ProcessId']} {p['CommandLine']}")
             if not any(parent['ProcessId'] == p['ParentProcessId'] for parent in self.universal):
                 print(f"  Would run: taskkill.exe /PID {p['ProcessId']} /T /F (includes child processes)")
-        print(f"Overseer: pane {self.pane}, provider {self.active.get('provider') or 'standby'}")
-        if self.active.get('provider'):
+        print(f"Overseer: pane {self.pane or 'resolved at preflight'}, provider {self.active.get('provider') or 'standby'}")
+        if self.active.get('provider') and self.pane is not None:
             print(f"  Would capture: herdr --session gan-ecc pane read --source recent --lines {switch.HANDOFF_LINES} {self.pane}")
             ending = 'run ' + self.pane + ' /exit' if self.active['provider'] == 'claude' else 'send-keys ' + self.pane + ' ctrl+d'
             print('  Would close: herdr --session gan-ecc pane ' + ending + '; then q at launcher standby')
         print(f'  Would sync: "{PYTHON}" "{starter.WATCHER / "sync_overseer_harness.py"}"')
         print('  Would attempt Claude Code then Codex updates after closing the panes, if idle and detached.')
         print(f'  Would start: start_gan_panes.main() from {starter.WATCHER / "start_gan_panes.py"}')
-        for pane, label, command in starter.pane_commands(watcher_host.pane_mode()):
-            print(f'    Empty {label} {pane}: {command}')
-        print(f'  Would reopen chat: herdr --session gan-ecc pane send-keys {self.pane} enter')
+        if self.mode == 'explorer':
+            for pane, label, command in starter.pane_commands(self.mode):
+                print(f'    Empty {label} {pane}: {command}')
+            print(f'  Would reopen chat: herdr --session gan-ecc pane send-keys {self.pane} enter')
         print(f"Cache ping: {'answers; keep running' if self.cache_ok else 'not answering; starter will recover'}")
         for p in self.cache:
             print(f"Cache candidate (--cache only): PID {p['ProcessId']} {p['CommandLine']}")
@@ -239,6 +322,12 @@ class Machine:
         owners = [p for p in self.universal if p['ProcessId'] == state['pid']]
         if len(owners) != 1:
             raise RuntimeError('watcher heartbeat owner cannot be verified')
+        if self.mode == 'shell':
+            self.shell_panes = shell_rollback_panes(self.active)
+            self.pane = self.shell_panes['Overseer']
+            starter.watcher_pane_state(self.shell_panes['Watcher'])
+            for pane, label, command in starter.pane_commands(self.mode, self.shell_panes):
+                print(f'    Empty {label} {pane}: {command}')
         if self.active.get('provider'):
             visible = ov.herdr('read', '--source', 'visible', self.pane)
             if not ov.empty_prompt(visible, self.active['provider']):
@@ -277,7 +366,10 @@ class Machine:
         visible = ov.herdr('read', '--source', 'visible', self.pane)
         if 'or Q to leave standby:' in visible:
             ov.herdr('run', self.pane, 'q')
-        wait_until(lambda: starter.idle(self.pane), 'Overseer shell prompt')
+        if self.mode == 'shell':
+            wait_until(lambda: starter.idle(self.pane, 'Overseer', strict=True), 'Overseer shell prompt')
+        else:
+            wait_until(lambda: starter.idle(self.pane), 'Overseer shell prompt')
 
     def restart_cache(self):
         if self.cache_ok and not self.cache:
@@ -296,32 +388,53 @@ class Machine:
                            timeout=350, creationflags=starter.NO_WINDOW, check=True)
         except (OSError, subprocess.SubprocessError) as error:
             print(f'CLI updater unavailable; continuing restart ({type(error).__name__})')
-        print(run(starter.SYNC).strip())
+        try:
+            print(run(starter.SYNC).strip())
+        except subprocess.CalledProcessError as error:
+            detail = (error.stderr or '').strip()
+            raise RuntimeError(f'Overseer harness sync failed: {detail or error}') from error
 
     def start(self):
-        if watcher_host.pane_mode() == 'explorer':
-            previous_pids = {p['ProcessId'] for p in self.universal}
+        previous_pids = {p['ProcessId'] for p in self.universal}
+        if self.mode == 'explorer':
 
             def wait_for_watcher():
                 wait_until(lambda: watcher_ready(previous_pids), 'fresh watcher heartbeat and /status')
 
             resolved_panes = {}
-            if starter.main(watcher_readiness=wait_for_watcher, resolved_panes=resolved_panes) != 0:
-                raise RuntimeError('start_gan_panes failed')
+            guided = {'explorer_guide': self.explorer_guide} if self.explorer_guide else {}
+            starter.main(watcher_readiness=wait_for_watcher, resolved_panes=resolved_panes,
+                         raise_on_failure=True, **guided)
             readiness = [(resolved_panes.get(label), label) for label in ('Overview', 'Overseer')]
         else:
-            wait_until(lambda: starter.idle('w1:p3'), 'Watcher shell prompt')
-            if starter.main() != 0:
-                raise RuntimeError('start_gan_panes failed')
-            readiness = [(pane, label) for pane, label, _ in starter.PANES]
+            if starter.resolve_shell_panes(starter.pane_list()) != self.shell_panes:
+                raise RuntimeError('rollback pane identities changed')
+            target = self.shell_panes['Watcher']
+            if starter.watcher_pane_state(target) == 'explorer':
+                ov.herdr('send-keys', target, 'ctrl+c')
+                wait_until(lambda: starter.watcher_pane_state(target) == 'shell', 'Explorer exits to shell')
+            wait_until(lambda: starter.idle(target, 'Watcher', strict=True), 'Watcher shell prompt')
+            starter.main(shell_panes=self.shell_panes, raise_on_failure=True)
+            readiness = [(pane, label) for label, pane in self.shell_panes.items()]
         for pane, label in readiness:
             if pane is None:
                 raise RuntimeError(f'no pane is labelled {label}')
-            wait_until(lambda: not starter.idle(pane), f'{label} leaves shell prompt')
+            if self.mode == 'shell':
+                wait_until(lambda: not starter.idle(pane, label, strict=True), f'{label} leaves shell prompt')
+            else:
+                wait_until(lambda: not starter.idle(pane), f'{label} leaves shell prompt')
         wait_until(lambda: 'or Q to leave standby:' in ov.herdr('read', '--source', 'visible', self.pane),
                    'fresh Overseer launcher')
         ov.herdr('send-keys', self.pane, 'enter')
-        wait_until(lambda: bool(ov.read_state('overseer-active').get('provider')), 'fresh Overseer chat')
+
+        def chat_ready():
+            active = ov.read_state('overseer-active')
+            return bool(active.get('provider')) and (self.mode == 'explorer' or active.get('pane') == self.pane)
+
+        wait_until(chat_ready, 'fresh Overseer chat')
+        if self.mode == 'shell':
+            wait_until(lambda: watcher_ready(previous_pids, require_listener=True),
+                       'fresh watcher heartbeat, /status and sole listener')
         if window_attached(processes()):
             print('Existing gan-ecc window attached; no second window.')
         else:
@@ -332,10 +445,21 @@ class Machine:
 def restart(args, machine_factory=None, read_lanes=lane_state, answer=input):
     step = 'lane safety check'
     try:
+        guided = getattr(args, 'guided_explorer', False)
+        if guided:
+            step = 'guided Explorer preflight'
+            if watcher_host.pane_mode() != 'explorer':
+                raise RuntimeError('--guided-explorer requires GAN_WATCHER_PANE=explorer')
+            if not args.dry_run and (sys.platform != 'win32' or not sys.stdin.isatty() or not sys.stdout.isatty()):
+                raise RuntimeError('--guided-explorer requires an interactive Windows restart console')
+            step = 'lane safety check'
         if args.dry_run and machine_factory is None:
-            # Show the plan even if the heartbeat is offline. Process discovery,
-            # cache ping and herdr inspection are live-only.
-            describe_dry_run(args)
+            shell_panes = None
+            if watcher_host.pane_mode() == 'shell':
+                step = 'rollback pane preflight'
+                shell_panes = shell_rollback_panes(ov.read_state('overseer-active'))
+            describe_dry_run(args, shell_panes)
+            step = 'lane safety check'
             busy = busy_jobs(read_lanes())
             print('SUMMARY: DRY RUN; ' + ('REFUSED busy lanes: ' + '; '.join(busy) if busy else 'nothing stopped'))
             return 2 if busy else 0
@@ -344,6 +468,8 @@ def restart(args, machine_factory=None, read_lanes=lane_state, answer=input):
         if busy:
             print('Running jobs: ' + '; '.join(busy))
         machine = (machine_factory or Machine)()
+        if guided:
+            machine.explorer_guide = guide_directory
         machine.describe()
         steps = [('stop checks and universal watchers', machine.stop_watchers),
                  ('save Overseer chat tail to watcher/state/overseer-switch.md', machine.capture),
@@ -363,6 +489,7 @@ def restart(args, machine_factory=None, read_lanes=lane_state, answer=input):
             print('WARNING: the running job(s) will be killed: ' + '; '.join(busy))
             if answer('Type yes to kill the running job(s) and restart: ').strip() != 'yes':
                 raise RuntimeError('force confirmation was not yes')
+        step = 'restart preflight'
         machine.preflight(state)
         # Re-read immediately before the first stop; new jobs also require explicit consent.
         latest = busy_jobs(read_lanes())
@@ -384,6 +511,8 @@ def main():
     parser.add_argument('--dry-run', action='store_true')
     parser.add_argument('--force', action='store_true')
     parser.add_argument('--cache', action='store_true')
+    parser.add_argument('--guided-explorer', action='store_true',
+                        help='offer one interactive Directory prompt recheck when a stale Explorer footer obscures PowerShell')
     parser.add_argument('--from-restart-cmd', action='store_true', help=argparse.SUPPRESS)
     return restart(parser.parse_args())
 
